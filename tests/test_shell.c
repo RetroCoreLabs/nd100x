@@ -75,6 +75,21 @@ int machine_prog_map_two_bank(const char *image_file, uint32_t phys_base, bool v
     return g_map2_return;
 }
 
+/* SET-/GET-TERMINAL-TYPE go to ndmonlib (nd100x_ndmon.c); recorded here, tested in
+ * test_ndmon_shell.c with ndmonlib. */
+static int g_set_term_calls = 0;
+static char g_set_term_last[32];
+void nd100x_ndmon_set_terminal_type(int argc, char **argv)
+{
+    g_set_term_calls++;
+    snprintf(g_set_term_last, sizeof g_set_term_last, "%s", argc >= 2 ? argv[argc - 1] : "");
+}
+static int g_get_term_calls = 0;
+void nd100x_ndmon_get_terminal_type(void)
+{
+    g_get_term_calls++;
+}
+
 /* STARTADDR is a real global in cpu.c; define it here so the test links. */
 uint16_t g_start_addr = 0;
 
@@ -397,6 +412,18 @@ static void check_run_missing_file(char *sink, size_t sink_size)
     CHECK(g_run_mode == CPU_STOPPED, "missing file must NOT arm the CPU");
 }
 
+static void test_terminal_type_commands(void)
+{
+    printf("TEST: SET-TERMINAL-TYPE / GET-TERMINAL-TYPE reach ndmonlib\n");
+    char line[MAX_CMD_LEN];
+    snprintf(line, sizeof line, "SET-TERMINAL-TYPE ,,93");
+    CHECK(execute_command(".", line) == 0, "SET-TERMINAL-TYPE returns 0");
+    CHECK(g_set_term_calls == 1 && strcmp(g_set_term_last, ",,93") == 0,
+          "SET-TERMINAL-TYPE passes its words on (got %d, '%s')", g_set_term_calls, g_set_term_last);
+    snprintf(line, sizeof line, "GET-TERMINAL-TYPE");
+    CHECK(execute_command(".", line) == 0 && g_get_term_calls == 1, "GET-TERMINAL-TYPE runs");
+}
+
 static void test_run_program_path(void)
 {
     printf("TEST: RUN-PROGRAM resolve + pre-check + CPU arming\n");
@@ -638,6 +665,7 @@ int main(void)
     test_cmd_matches();
     test_parse_tokens();
     test_execute_command();
+    test_terminal_type_commands();
     test_run_program_path();
     test_list_files();
     test_exit();

@@ -43,4 +43,12 @@ void nd100x_ndmon_disable(void);
 /* True when this nd100x was built with ndmonlib (external/ndmonlib checked out). */
 bool nd100x_ndmon_available(void);
 
+/* The shell commands SET-TERMINAL-TYPE [<terminal>],<type> and GET-TERMINAL-TYPE, done by
+ * ndmonlib (mon_shell_set_terminal_type / mon_shell_get_terminal_type, the same code nd500x's
+ * shell runs): the type is stored for the own terminal (device 1), where MON 16B and 17B read
+ * and write it, and the names come from the *.VTM file under the SINTRAN root. argv[0] is the
+ * command. Without ndmonlib in the build they say so and do nothing. */
+void nd100x_ndmon_set_terminal_type(int argc, char **argv);
+void nd100x_ndmon_get_terminal_type(void);
+
 #endif /* ND100X_NDMON_H */

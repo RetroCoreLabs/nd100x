@@ -415,6 +415,36 @@ static void test_two_bank_prog(void)
     g_reg->reg[gPIL][_STS] &= (uint16_t)~1u;
 }
 
+/* SET-TERMINAL-TYPE in the shell, then MON 16B from an ND-100 program gives that type:
+ *   0100 SAT 1     T = 1, the own terminal
+ *   0101 MON 16    GetTerminalType: skip return, the type in A
+ *   then the N/S tail (put_call_tail). */
+static void case_16b_after_set(const char *type)
+{
+    char cmd[] = "SET-TERMINAL-TYPE";
+    char arg[16];
+    snprintf(arg, sizeof arg, "%s", type);
+    char *argv[] = {cmd, arg};
+    nd100x_ndmon_set_terminal_type(2, argv);
+    put(PROG, OP_SAT(1));
+    uint16_t mon_at = put_call_tail(PROG + 1, 016);
+    gA = 0;
+    (void)run_program();
+    char got = returned_where(mon_at);
+    printf("  16B after SET-TERMINAL-TYPE %s: %c A=%06o\n", type, got, gA);
+    CHECK(got == 'S', "16B: skip return");
+    CHECK(gA == (uint16_t)strtol(strrchr(type, ',') ? strrchr(type, ',') + 1 : type, NULL, 10),
+          "16B: A is the type set");
+}
+
+static void test_16b_terminal_type(void)
+{
+    printf("16B GetTerminalType after the shell's SET-TERMINAL-TYPE\n");
+    case_16b_after_set("6");
+    case_16b_after_set("93");
+    case_16b_after_set(",,6");
+}
+
 static void test_normal_mode_traps_to_level_14(void)
 {
     printf("Normal execution: MON goes to level 14 (SINTRAN), never to ndmonlib\n");
@@ -451,6 +481,7 @@ int main(void)
     test_162b();
     test_no_form_stops();
     test_two_bank_prog();
+    test_16b_terminal_type();
 
     /* Back to normal: the handler is gone again. */
     test_normal_mode_traps_to_level_14();

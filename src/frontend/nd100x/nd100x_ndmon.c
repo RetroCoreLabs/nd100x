@@ -31,6 +31,7 @@
 #include <ndmon/mon_calling.h>
 #include <ndmon/mon_config.h>
 #include <ndmon/mon_file_table.h>
+#include <ndmon/mon_terminal_types.h>
 #endif
 
 bool nd100x_ndmon_available(void)
@@ -147,6 +148,7 @@ bool nd100x_ndmon_enable(Nd100xNdmonWriteChar write_char, void *ctx, const char 
         mon_config_set_sintran_root(files_root);
     }
     mon_config_set_current_user((user && user[0]) ? user : "SYSTEM");
+    mon_vtm_invalidate(); /* the VTM file is looked for under this root and user */
     if (write_char)
     {
         memset(&s_console, 0, sizeof s_console);
@@ -162,7 +164,49 @@ bool nd100x_ndmon_enable(Nd100xNdmonWriteChar write_char, void *ctx, const char 
     return true;
 }
 
+/* The own terminal: device 1 (and 0), as 16B and 17B take it (ndmonlib mon_16B). */
+#define ND100X_OWN_TERMINAL 1u
+
+void nd100x_ndmon_set_terminal_type(int argc, char **argv)
+{
+    /* This shell splits a line at spaces only; SINTRAN separates parameters with commas, and
+     * the manual's example is ",,53" (default terminal, type 53). The type is what follows the
+     * last comma of the last word. */
+    char *v[2];
+    int n = argc;
+    if (argc >= 2)
+    {
+        char *last = argv[argc - 1];
+        char *comma = strrchr(last, ',');
+        v[0] = argv[0];
+        v[1] = comma ? comma + 1 : last;
+        n = (v[1][0] != '\0') ? 2 : 1;
+        mon_shell_set_terminal_type(stdout, n, v, ND100X_OWN_TERMINAL);
+        return;
+    }
+    mon_shell_set_terminal_type(stdout, n, argv, ND100X_OWN_TERMINAL);
+}
+
+void nd100x_ndmon_get_terminal_type(void)
+{
+    mon_shell_get_terminal_type(stdout, ND100X_OWN_TERMINAL);
+}
+
 #else /* no ndmonlib in this build */
+
+void nd100x_ndmon_set_terminal_type(int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+    printf("This nd100x was built without ndmonlib (external/ndmonlib is not checked out); "
+           "there are no terminal types.\n");
+}
+
+void nd100x_ndmon_get_terminal_type(void)
+{
+    nd100x_ndmon_set_terminal_type(0, NULL);
+}
+
 
 static void ndmon_mon_handler(uint16_t mon_number)
 {
