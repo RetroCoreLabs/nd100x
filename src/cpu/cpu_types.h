@@ -1585,6 +1585,14 @@ uint32_t mms_get_page_table_entry_for_debugger(uint32_t, uint32_t, PageTableMode
 bool mms_update_page_table_entry(uint32_t, uint32_t, PageTableMode, uint32_t);
 
 /**
+ * @brief MON 33B AltPageTable (on) or MON 34B NormalPageTable (off) for a program run without
+ * SINTRAN: on sets the PCR APT field of the current level to 2 and status bit 0 (PTM) to 1;
+ * off sets the APT field equal to the PT field. Sources in cpu_mms.c.
+ * @param on true for MON 33B, false for MON 34B.
+ */
+void mms_alt_page_table(bool on);
+
+/**
  * @brief Set the PGU (page used) flag in a page table entry if not already set,
  * writing the updated entry back via UpdatePageTableEntry().
  * @param pageTable Page table number.

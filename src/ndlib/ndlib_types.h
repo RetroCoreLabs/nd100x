@@ -87,11 +87,10 @@ typedef struct
 // ** PROG (SINTRAN :PROG loadable image) **
 // 512-byte header block: 6 big-endian 16-bit words, then padding.
 //   Bank 1 data starts at file offset 512.
-//   For 2-bank images a second header block starts at file offset 0x20000
-//   (131072) and Bank 2 data at 0x20200 (131584); Bank 2 is meant to be reached
-//   through the ALTERNATIVE page table (the program issues MON ALTON).
-//   A 1-bank image has firstBank2 == 0xFFFF and lastBank2 == 0x0000 (no data)
-//   and omits the second header/data section.
+//   For 2-bank images the Bank 2 words start at file offset 0x20000 (131072),
+//   with no second header (NDInsight prog-fileformat.md 2.2); Bank 2 is reached
+//   through the ALTERNATIVE page table.
+//   A 1-bank image has firstBank2 == 0xFFFF and lastBank2 == 0x0000 (no data).
 typedef struct
 {
     uint16_t startAddress;   /* entry point (P register) */
@@ -157,10 +156,9 @@ bool prog_get_last_header(PROG_Header *out);
  * @brief Load a SINTRAN :PROG image into physical memory and cache its header
  *        for GetLastPROGHeader().
  * @details Reads the six big-endian 16-bit header words, then the Bank 1 words
- *          from file offset 512 into addresses firstBank1..lastBank1. A 2-bank
- *          image is detected but Bank 2 is NOT loaded, because it belongs in
- *          the alternative page table, which nd100x does not map separately;
- *          only Bank 1 is loaded and a message is logged.
+ *          from file offset 512 into physical addresses firstBank1..lastBank1.
+ *          A 2-bank image is detected but Bank 2 is not written here (it belongs
+ *          behind the alternative page table); prog_load_bank2() writes it.
  * @param filename Path of the :PROG file, opened with mode "rb".
  * @param verbose  true logs the header fields and the loaded ranges.
  * @return The program start address (P register) on success, -1 if the file
@@ -168,6 +166,19 @@ bool prog_get_last_header(PROG_Header *out);
  *         could not be read.
  */
 int prog_load(const char *filename, bool verbose);
+
+/**
+ * @brief Write Bank 2 of a 2-bank :PROG into physical memory.
+ * @details Reads the header, then (lastBank2 - firstBank2 + 1) words from file
+ *          offset 0x20000 into physical addresses phys_base + firstBank2 onward.
+ *          The caller maps the alternative page table onto that area.
+ * @param filename  Path of the :PROG file.
+ * @param phys_base Physical word address that Bank 2 virtual address 0 maps to.
+ * @param verbose   true logs the loaded range.
+ * @return Words written; 0 for a 1-bank file; -1 on an open, header, seek or
+ *         short-read error.
+ */
+int prog_load_bank2(const char *filename, uint32_t phys_base, bool verbose);
 
 /**
  * @brief Put the console into cbreak mode so keys arrive one at a time without

@@ -345,6 +345,10 @@ static bool resolve_program_file(const char *dir, const char *name, char *out, s
     return true;
 }
 
+/* Physical word address of Bank 2 of a 2-bank :PROG in shell mode: the second 64K words,
+ * right above Bank 1 (which the loader puts at physical = virtual). */
+#define SHELL_BANK2_PHYS_BASE 0x10000u
+
 /**
  * Load and run a BPUN program file
  */
@@ -407,9 +411,19 @@ static int cmd_run_program(const char *nd100_root, int argc, char **argv)
         }
         if (phdr.twoBank)
         {
-            /* Bank 2 needs the alternative page table, not yet mapped. */
-            fprintf(stderr, "This is a 2-bank :PROG - only Bank 1 is loaded; "
-                            "Bank 2 (alt page table) is not yet supported.\n");
+            /* Bank 2 goes behind the alternative page table, as SINTRAN gives a two-bank
+             * program page tables 1 and 2 (machine_prog_map_two_bank, machine.c, has the
+             * sources). Bank 2 is put in the second 64K words of physical memory. */
+            if (machine_prog_map_two_bank(filepath, SHELL_BANK2_PHYS_BASE, true) < 0)
+            {
+                fprintf(stderr, "Could not load Bank 2 of '%s' - not running.\n", filepath);
+                return -1;
+            }
+            char b2a[24];
+            char b2b[24];
+            printf("2-bank program: Bank 2 %s..%s on the alternative page table.\n",
+                   shell_word(b2a, sizeof b2a, phdr.firstBank2),
+                   shell_word(b2b, sizeof b2b, phdr.lastBank2));
         }
 
         gPC = phdr.startAddress;

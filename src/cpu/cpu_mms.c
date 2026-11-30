@@ -823,6 +823,34 @@ bool mms_check_page_protection(uint32_t vpn, uint32_t page_table, uint32_t page_
     return true;
 }
 
+/*
+ * MON 33B AltPageTable and MON 34B NormalPageTable for a program run without SINTRAN
+ * (shell mode). Both change only the CPU's own page-table registers of the current level.
+ *
+ * MON 33B, SINTRAN III Monitor Calls ND-860228.2 page 76: "Background programs will get page
+ * table 2. The parameter is ignored." and "This monitor call sets bit 0 in the status register
+ * to 1." So: APT field of the PCR = 2, status bit 0 (PTM) = 1.
+ * MON 34B, same manual (NormalPageTable): "Sets the alternative page table equal to the
+ * normal page table. All memory addresses are mapped through the normal page table after this
+ * monitor call." So: APT field = PT field. Status bit 0 is not named by the manual for 34B
+ * and is left as it is; the carved ALTOF body (NDInsight mon-analysis 34B-NormalPageTable)
+ * writes the PCR only.
+ * The PCR fields are the 4-table layout used by machine_prog_map_two_bank (machine.c) (PT bits 10:9,
+ * APT bits 8:7, ND-100 FD ND-06.015.02 3.3.2).
+ * Not known: what SINTRAN leaves in A after these calls; the registers are not changed here.
+ */
+void mms_alt_page_table(bool on)
+{
+    uint16_t pcr = g_reg->reg_PCR[CURR_LEVEL];
+    uint16_t pt = (uint16_t)((pcr >> 9) & 0x3u);
+    uint16_t apt = on ? 2u : pt;
+    g_reg->reg_PCR[CURR_LEVEL] = (uint16_t)((pcr & ~(0x3u << 7)) | (apt << 7));
+    if (on)
+    {
+        g_reg->reg[gPIL][_STS] |= 1u; /* PTM */
+    }
+}
+
 // Check if address is in shadow memory
 // Flag set by Device_DMARead/Write to bypass shadow memory for DMA bus transfers
 bool g_dma_access = false;

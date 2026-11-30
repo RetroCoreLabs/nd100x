@@ -80,6 +80,14 @@ static ConsoleIO s_console;
 
 static void ndmon_mon_handler(uint16_t mon_number)
 {
+    /* MON 33B and 34B change the CPU's page-table registers, which only the machine holds;
+     * they are done there (mms_alt_page_table, src/cpu/cpu_mms.c, with the manual text). */
+    if (mon_number == 033u || mon_number == 034u)
+    {
+        mms_alt_page_table(mon_number == 033u);
+        return;
+    }
+
     MonContext ctx;
     memset(&ctx, 0, sizeof ctx);
     ctx.mon_number = mon_number;

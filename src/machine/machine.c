@@ -877,6 +877,78 @@ static int tape_leader_load(const char *path, bool verbose)
     return start;
 }
 
+/*
+ * Put Bank 2 of a 2-bank :PROG behind the alternative page table and turn paging on,
+ * as SINTRAN III gives a two-bank background program its two page tables.
+ *
+ * What SINTRAN does, and where it is written:
+ *  - Page table 1 (UPITN, "users normal PIT") holds a background program's segments and
+ *    page table 2 (UPITA, "users alternate PIT") is "a second table for the same program":
+ *    NDInsight SINTRAN/OS/30-SYSTEM-SEGMENTS-AND-PAGE-TABLES-BY-RELEASE.md section 1, from
+ *    the K release information 10.3 and M 17.2 / N 18.2.
+ *  - "Background programs will get page table 2" as the alternative table: MON 33B
+ *    AltPageTable, SINTRAN III Monitor Calls ND-860228.2 page 76.
+ *  - P-relative references go through PT, all other references (X, B, indirect) through
+ *    APT, but only when status bit 0 (PTM) is 1: ND-100 Functional Description
+ *    ND-06.015.02 section 3.3.2 ("The alternative page table is used if the memory
+ *    reference is not P relative and status bit 0 (PTM) is 1") and the example on its
+ *    page 114 (PCR with PT and APT fields, PTM = 1, data through APT).
+ *  - "User programs are operated in ring 0": ND-110 Functional Description ND-06.026.1
+ *    (NDInsight line 3748).
+ *  - MON 33B "sets bit 0 in the status register to 1"; so PTM is the program's own
+ *    switch, made with that call (Monitor Calls page 76).
+ *
+ * Inferred, not read from SINTRAN (2BDBRECOVER, the routine that does this in SINTRAN,
+ * is not carved; prog-fileformat.md 2.1):
+ *  - PTM is left 0 at the start; the program turns it on with MON 33B. Every 2-bank file
+ *    looked at (BRF-LINKER-C01, S3-CONFIG-E01, ND-500-MON-J, BACKUP-SYS-I05 on ND5000.IMG)
+ *    has MON 33B (153033) and MON 34B (153034) in its code.
+ *  - Bank 1 stays where the loader put it (physical = virtual, page table 1 maps page n
+ *    to page n); Bank 2 is at phys_base. SINTRAN takes the pages from its own memory map.
+ *  - The PCR is written with the 4-table field layout (PT bits 10:9, APT bits 8:7, ND-100
+ *    FD 3.3.2, PCR format); that selects tables 1 and 2 on both MMS types. SINTRAN K and
+ *    later use the 16-table layout (Monitor Calls RT description INIPRI: PT 14:11, APT 10:7,
+ *    bit 2 set), which names the same two tables.
+ *  - Only the current program level's PCR is set; SINTRAN starts a background program on
+ *    level 1 (INIPRI "interrupt level (always = 1)"), the shell runs on the level it is on.
+ *
+ * Returns 0, or -1 when the 64K words at phys_base are not all memory.
+ */
+int machine_prog_map_two_bank(const char *image_file, uint32_t phys_base, bool verbose)
+{
+    const uint32_t pit_normal = 1;    /* UPITN */
+    const uint32_t pit_alternate = 2; /* UPITA */
+    const uint32_t pages = 64;        /* 64 pages of 1K words = one bank of 64K words */
+    /* WPM, RPM, FPM (bits 31, 30, 29) set, ring bits 26:25 = 0: a ring 0 page that may be
+     * read, written and run (ND-100 FD 3.3.3, page table entry). */
+    const uint32_t pte_rwf = (UINT32_C(1) << 31) | (UINT32_C(1) << 30) | (UINT32_C(1) << 29);
+
+    if ((phys_base & 0x3FFu) != 0 || mms_memory_bank_lookup(phys_base) == NULL ||
+        mms_memory_bank_lookup(phys_base + 0xFFFFu) == NULL)
+    {
+        LOG(LOG_CAT_MACHINE, LOG_ERROR, "2-bank :PROG: no 64K words of memory at %o\n",
+            (unsigned)phys_base);
+        return -1;
+    }
+    if (prog_load_bank2(image_file, phys_base, verbose) < 0)
+    {
+        LOG(LOG_CAT_MACHINE, LOG_ERROR, "Error loading Bank 2 of '%s'\n", image_file);
+        return -1;
+    }
+
+    for (uint32_t vpn = 0; vpn < pages; vpn++)
+    {
+        mms_update_page_table_entry(pit_normal, vpn, Four, pte_rwf | vpn);
+        mms_update_page_table_entry(pit_alternate, vpn, Four, pte_rwf | ((phys_base >> 10) + vpn));
+    }
+
+    /* PCR: PT = 1 (bits 10:9), APT = 2 (bits 8:7), ring 0 (bits 1:0). */
+    g_reg->reg_PCR[CURR_LEVEL] = (uint16_t)((pit_normal << 9) | (pit_alternate << 7));
+    g_reg->reg[gPIL][_STS] &= (uint16_t)~1u; /* PTM = 0 until MON 33B */
+    cpu_setbit_sts_msb(STS_PAGING_ON, 1);
+    return 0;
+}
+
 int machine_program_load(BOOT_TYPE boot_type, int boot_unit, const char *image_file, bool verbose,
                          uint16_t text_start, bool overlay_deposit)
 {

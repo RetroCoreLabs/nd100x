@@ -25,19 +25,24 @@
 /*
  * SINTRAN :PROG loadable-image loader.
  *
- * File layout (from the :PROG format spec):
- *   Header 1 : one 256-word (512-byte) header block at offset 0
- *   N blocks : Bank 1 image, starting at file offset 512
- *   Header 2 : one 512-byte header block at file offset 0x20000 (131072)  [2-bank only]
- *   M blocks : Bank 2 image, starting at file offset 0x20200 (131584)     [2-bank only]
+ * File layout (NDInsight SINTRAN/File-Formats/prog-fileformat.md sections 1, 2.2 and 3.2,
+ * verified there on the real two-bank file xmsg-in-l03.prog, and checked again on
+ * (SYSTEM)BRF-LINKER-C01:PROG from ND5000.IMG: its Bank 2 of 11274 words from 0x20000,
+ * rounded up to a page, is exactly the file length 0x26000):
+ *   Header : one 256-word (512-byte) block at file offset 0
+ *   Bank 1 : from file offset 0x200 (512), virtual first..last of the NORMAL page table
+ *   Bank 2 : from file offset 0x20000 (131072), virtual first..last of the ALTERNATIVE page
+ *            table [2-bank only]. There is NO second header: the bytes at 0x20000 are the
+ *            first Bank 2 words (prog-fileformat.md 2.2).
  *
  * Header block (all 16-bit big-endian):
  *   [0] Start address     [1] Restart address
  *   [2] First addr Bank 1 [3] Last addr Bank 1
  *   [4] First addr Bank 2 [5] Last addr Bank 2
+ *   [6] Debug first       [7] Debug last (part at 0x40000, not loaded here)
  *
  * Words to load per bank = (Last - First) + 1. A 1-bank image has
- * First Bank 2 == 0xFFFF and Last Bank 2 == 0x0000 (no data) and no Header 2/M.
+ * First Bank 2 == 0xFFFF and Last Bank 2 == 0x0000 (no data).
  */
 
 #include <stdio.h>
@@ -48,8 +53,7 @@
 #include "ndlib_protos.h"
 
 #define PROG_HEADER_BYTES      512
-#define PROG_BANK2_HDR_OFFSET  0x20000 /* 131072 */
-#define PROG_BANK2_DATA_OFFSET 0x20200 /* 131584 */
+#define PROG_BANK2_DATA_OFFSET 0x20000 /* 131072: the first Bank 2 word, no header */
 
 /* Declared here (not via cpu_protos.h, which needs the whole CPU type set) to
  * keep the loader dependency-light, mirroring load_bpun.c. */
@@ -85,9 +89,12 @@ static int read_be16(FILE *f)
 }
 
 /* Load one bank's image: (last-first)+1 words from the current file position
- * into physical memory starting at word address 'first'. Returns the number of
- * words loaded, or -1 on a short/truncated read. */
-static int load_bank(FILE *f, uint16_t first, uint16_t last, bool verbose, const char *label)
+ * into physical memory starting at word address phys_base + 'first'. Bank 1 uses
+ * phys_base 0 (physical = virtual, as this loader always did); Bank 2 uses the
+ * physical area its alternative page table maps (prog_load_bank2). Returns the
+ * number of words loaded, or -1 on a short/truncated read. */
+static int load_bank(FILE *f, uint32_t phys_base, uint16_t first, uint16_t last, bool verbose,
+                     const char *label)
 {
     int count = (int)last - (int)first + 1;
     if (count <= 0)
@@ -115,18 +122,44 @@ static int load_bank(FILE *f, uint16_t first, uint16_t last, bool verbose, const
             return -1;
         }
         uint16_t addr = (uint16_t)(first + i);
-        if (g_disasm)
+        if (g_disasm && phys_base == 0)
         {
-            disasm_addword(addr, (uint16_t)w);
+            disasm_addword(addr, (uint16_t)w); /* the disassembler knows one address space */
         }
-        mms_write_physical_memory(addr, (uint16_t)w, false);
+        mms_write_physical_memory((int)(phys_base + addr), (uint16_t)w, false);
     }
     return count;
+}
+
+/* Read header words 0..5 from the current position (file offset 0) into *hdr.
+ * Returns false on a short file. */
+static bool read_header(FILE *f, PROG_Header *hdr)
+{
+    int w[6];
+    for (int i = 0; i < 6; i++)
+    {
+        w[i] = read_be16(f);
+        if (w[i] < 0)
+        {
+            return false;
+        }
+    }
+    hdr->startAddress = (uint16_t)w[0];
+    hdr->restartAddress = (uint16_t)w[1];
+    hdr->firstBank1 = (uint16_t)w[2];
+    hdr->lastBank1 = (uint16_t)w[3];
+    hdr->firstBank2 = (uint16_t)w[4];
+    hdr->lastBank2 = (uint16_t)w[5];
+    /* 1-bank sentinel: first==0xFFFF, last==0x0000 -> no Bank 2. */
+    hdr->twoBank = !(hdr->firstBank2 == 0xFFFF && hdr->lastBank2 == 0x0000);
+    return true;
 }
 
 /*
  * Load a :PROG file. On success returns the program start address (>= 0);
  * returns -1 on any error. Fills the last-header cache (GetLastPROGHeader()).
+ * Only Bank 1 is written (physical = virtual); a caller that maps an alternative
+ * page table for Bank 2 calls prog_load_bank2() next.
  */
 int prog_load(const char *filename, bool verbose)
 {
@@ -138,29 +171,14 @@ int prog_load(const char *filename, bool verbose)
         return -1;
     }
 
-    /* --- Header 1 --- */
-    int start = read_be16(f);
-    int restart = read_be16(f);
-    int first_b1 = read_be16(f);
-    int last_b1 = read_be16(f);
-    int first_b2 = read_be16(f);
-    int last_b2 = read_be16(f);
-    if (start < 0 || restart < 0 || first_b1 < 0 || last_b1 < 0 || first_b2 < 0 || last_b2 < 0)
+    /* --- Header --- */
+    PROG_Header hdr;
+    if (!read_header(f, &hdr))
     {
         LOG(LOG_CAT_LOADER, LOG_INFO, "PROG load: header too short in '%s'\n", filename);
         fclose(f);
         return -1;
     }
-
-    PROG_Header hdr;
-    hdr.startAddress = (uint16_t)start;
-    hdr.restartAddress = (uint16_t)restart;
-    hdr.firstBank1 = (uint16_t)first_b1;
-    hdr.lastBank1 = (uint16_t)last_b1;
-    hdr.firstBank2 = (uint16_t)first_b2;
-    hdr.lastBank2 = (uint16_t)last_b2;
-    /* 1-bank sentinel: first==0xFFFF, last==0x0000 -> no Bank 2. */
-    hdr.twoBank = !(hdr.firstBank2 == 0xFFFF && hdr.lastBank2 == 0x0000);
 
     if (verbose)
     {
@@ -187,23 +205,21 @@ int prog_load(const char *filename, bool verbose)
         fclose(f);
         return -1;
     }
-    if (load_bank(f, hdr.firstBank1, hdr.lastBank1, verbose, "Bank1") < 0)
+    if (load_bank(f, 0, hdr.firstBank1, hdr.lastBank1, verbose, "Bank1") < 0)
     {
         fclose(f);
         return -1;
     }
 
-    /* --- Bank 2 (2-bank images only) --- */
     if (hdr.twoBank)
     {
-        /* Bank 2 lives behind the ALTERNATIVE page table, which the program
-         * enables at runtime via MON ALTON. nd100x does not yet map a separate
-         * Bank-2 physical area, so loading it into the same physical space as
-         * Bank 1 would corrupt Bank 1. Refuse rather than silently mis-load. */
+        /* Bank 2 belongs behind the ALTERNATIVE page table. It is not written here,
+         * because this path keeps physical = virtual and Bank 2 would land on top of
+         * Bank 1. prog_load_bank2() writes it into the physical area a caller maps
+         * for that table (the shell does, nd100x_shell.c). */
         LOG(LOG_CAT_LOADER, LOG_INFO,
-            "PROG load: 2-bank :PROG not yet supported (Bank 2 needs the "
-            "alternative page table). Loaded Bank 1 only.\n");
-        /* Fall through: Bank 1 is loaded; caller decides. Header records twoBank. */
+            "PROG load: 2-bank :PROG, Bank 1 loaded; Bank 2 goes behind the alternative "
+            "page table (prog_load_bank2).\n");
     }
 
     s_last_prog_header = hdr;
@@ -211,4 +227,43 @@ int prog_load(const char *filename, bool verbose)
 
     fclose(f);
     return (int)hdr.startAddress;
+}
+
+/*
+ * Load Bank 2 of a 2-bank :PROG into physical memory at phys_base + firstBank2 ..
+ * phys_base + lastBank2, from file offset 0x20000 (no header there, see the layout at
+ * the top). The caller maps virtual page n of the alternative page table onto physical
+ * page (phys_base >> 10) + n. Returns the number of words written, 0 for a 1-bank
+ * file, -1 on an error (open, short header, seek, truncated bank).
+ */
+int prog_load_bank2(const char *filename, uint32_t phys_base, bool verbose)
+{
+    FILE *f = fopen(filename, "rb");
+    if (!f)
+    {
+        LOG(LOG_CAT_LOADER, LOG_ERROR, "Failed to open PROG file '%s': %s\n", filename,
+            strerror(errno));
+        return -1;
+    }
+    PROG_Header hdr;
+    if (!read_header(f, &hdr))
+    {
+        LOG(LOG_CAT_LOADER, LOG_INFO, "PROG load: header too short in '%s'\n", filename);
+        fclose(f);
+        return -1;
+    }
+    if (!hdr.twoBank)
+    {
+        fclose(f);
+        return 0;
+    }
+    if (fseek(f, PROG_BANK2_DATA_OFFSET, SEEK_SET) != 0)
+    {
+        LOG(LOG_CAT_LOADER, LOG_ERROR, "PROG load: cannot seek to Bank 2 data\n");
+        fclose(f);
+        return -1;
+    }
+    int n = load_bank(f, phys_base, hdr.firstBank2, hdr.lastBank2, verbose, "Bank2");
+    fclose(f);
+    return n;
 }

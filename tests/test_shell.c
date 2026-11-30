@@ -62,6 +62,19 @@ int machine_program_load(BOOT_TYPE boot_type, int boot_unit, const char *image_f
     return g_prog_load_return;
 }
 
+/* Records of the last machine_prog_map_two_bank() call (2-bank :PROG). */
+static int g_map2_calls = 0;
+static uint32_t g_map2_base = 0;
+static int g_map2_return = 0;
+int machine_prog_map_two_bank(const char *image_file, uint32_t phys_base, bool verbose)
+{
+    (void)image_file;
+    (void)verbose;
+    g_map2_calls++;
+    g_map2_base = phys_base;
+    return g_map2_return;
+}
+
 /* STARTADDR is a real global in cpu.c; define it here so the test links. */
 uint16_t g_start_addr = 0;
 
@@ -335,6 +348,42 @@ static void check_run_prog_image(const char *dir, char *sink, size_t sink_size)
     CHECK(g_fake_regs.reg[0][_P] == 0177777, ":PROG must set gPC = hdr.startAddress");
 }
 
+/* RUN-PROGRAM on a 2-bank :PROG: Bank 2 is put behind the alternative page table at
+ * physical 0x10000 and the program starts; when that fails the CPU is not armed. */
+static void check_run_prog_two_bank(const char *dir, char *sink, size_t sink_size)
+{
+    make_file(dir, "two.prog");
+    g_fake_prog_valid = true;
+    g_fake_prog.startAddress = 030031;
+    g_fake_prog.firstBank2 = 0;
+    g_fake_prog.lastBank2 = 026011;
+    g_fake_prog.twoBank = true;
+
+    g_map2_calls = 0;
+    g_map2_return = 0;
+    g_run_mode = CPU_STOPPED;
+    snprintf(g_runprog_line, sizeof(g_runprog_line), "RUN-PROGRAM two.prog");
+    capture_stdout(run_runprog, NULL, sink, sink_size);
+    CHECK(g_runprog_rc == SHELL_RESULT_RUN, "2-bank :PROG must run, got %d", g_runprog_rc);
+    CHECK(g_map2_calls == 1, "2-bank :PROG must map Bank 2 once, got %d", g_map2_calls);
+    CHECK(g_map2_base == 0x10000u, "Bank 2 base must be 0x10000, got 0x%x", (unsigned)g_map2_base);
+    CHECK(g_fake_regs.reg[0][_P] == 030031, "2-bank :PROG must set gPC = hdr.startAddress");
+    CHECK(strstr(sink, "alternative page table") != NULL, "2-bank :PROG must say so: %s", sink);
+
+    g_map2_calls = 0;
+    g_map2_return = -1;
+    g_run_mode = CPU_STOPPED;
+    capture_stdout(run_runprog, NULL, sink, sink_size);
+    CHECK(g_runprog_rc == -1, "failed Bank 2 map must return -1, got %d", g_runprog_rc);
+    CHECK(g_run_mode == CPU_STOPPED, "failed Bank 2 map must NOT arm the CPU");
+
+    g_map2_return = 0;
+    g_fake_prog.twoBank = false;
+    g_map2_calls = 0;
+    capture_stdout(run_runprog, NULL, sink, sink_size);
+    CHECK(g_map2_calls == 0, "1-bank :PROG must not map Bank 2, got %d", g_map2_calls);
+}
+
 /* RUN-PROGRAM on a missing file: error, loader not called, CPU not armed. */
 static void check_run_missing_file(char *sink, size_t sink_size)
 {
@@ -418,6 +467,7 @@ static void test_run_program_path(void)
     g_fake_bpun.action = 0; /* restore for later cases */
 
     check_run_prog_image(dir, sink, sizeof(sink));
+    check_run_prog_two_bank(dir, sink, sizeof(sink));
     check_run_missing_file(sink, sizeof(sink));
 
     /* Cleanup */

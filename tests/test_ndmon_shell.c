@@ -28,9 +28,13 @@
  */
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "cpu_types.h"
+#include "machine_types.h"
+#include "machine_protos.h"
 #include "nd100x_ndmon.h"
 
 static int s_failed = 0;
@@ -285,6 +289,132 @@ static void test_no_form_stops(void)
 }
 
 /* Normal execution: no handler set, MON traps to level 14 exactly as before shell mode existed. */
+/* ---- a 2-bank :PROG, loaded and started as the shell does it -------------------------- */
+
+static void put_be16(FILE *f, uint16_t v)
+{
+    fputc((v >> 8) & 0xFF, f);
+    fputc(v & 0xFF, f);
+}
+
+/*
+ * A 2-bank :PROG in the real layout (NDInsight prog-fileformat.md 1 and 3.2): header words
+ * start, restart, Bank 1 040..0106, Bank 2 040..041; Bank 1 words from 0x200, Bank 2 words
+ * from 0x20000. Both banks have a word at virtual 040, 011111B in Bank 1 and 022222B in Bank 2,
+ * so which bank a data reference reached shows in the value read.
+ *
+ * Bank 1 code at 0100 (ND-100 Reference Manual ND-06.014: SAX = 171400B + n, LDA = 044000B,
+ * STA = 004000B, ,X = 002000B):
+ *   0100 SAX 0       X = 0
+ *   0101 LDA ,X 40   PTM 0: through the normal table, Bank 1 -> A = 011111B
+ *   0102 STA ,X 42   Bank 1 042 = 011111B
+ *   0103 MON 33      AltPageTable: APT = 2, PTM = 1
+ *   0104 LDA ,X 40   through the alternative table, Bank 2 -> A = 022222B
+ *   0105 STA ,X 41   Bank 2 041 = 022222B
+ *   0106 MON 0       no ND-100 form: the run stops here, by name
+ */
+static const char *write_two_bank_prog(char *path, size_t path_sz)
+{
+    snprintf(path, path_sz, "%s", "/tmp/nd100x-2bank-XXXXXX");
+    int fd = mkstemp(path);
+    if (fd < 0)
+    {
+        return NULL;
+    }
+    FILE *f = fdopen(fd, "wb");
+    const uint16_t hdr[6] = {0100, 0100, 040, 0106, 040, 041};
+    for (int i = 0; i < 6; i++)
+    {
+        put_be16(f, hdr[i]);
+    }
+    long pos = 12;
+    for (; pos < 0x200; pos++)
+    {
+        fputc(0, f);
+    }
+    for (uint16_t a = 040; a <= 0106; a++, pos += 2)
+    {
+        uint16_t w = 0;
+        switch (a)
+        {
+        case 040: w = 011111u; break;
+        case 0100: w = 0171400u; break;
+        case 0101: w = 0046040u; break;
+        case 0102: w = 0006042u; break;
+        case 0103: w = OP_MON(033); break;
+        case 0104: w = 0046040u; break;
+        case 0105: w = 0006041u; break;
+        case 0106: w = OP_MON(0); break;
+        default: break;
+        }
+        put_be16(f, w);
+    }
+    for (; pos < 0x20000; pos++)
+    {
+        fputc(0, f);
+    }
+    put_be16(f, 022222u); /* Bank 2 040 */
+    put_be16(f, 0);       /* Bank 2 041 */
+    fclose(f);
+    return path;
+}
+
+static void test_two_bank_prog(void)
+{
+    printf("2-bank :PROG: Bank 2 behind page table 2, MON 33B, data through the alternative table\n");
+    char path[64];
+    if (!write_two_bank_prog(path, sizeof path))
+    {
+        CHECK(false, "could not write the temporary :PROG");
+        return;
+    }
+    for (uint32_t a = 0; a < 0x20000u; a++)
+    {
+        mms_write_physical_memory((int)a, 0, true);
+    }
+
+    CHECK(machine_program_load(BOOT_PROG, 0, path, false, 0, false) == 0 && g_start_addr == 0100,
+          "machine_program_load: start 0100");
+    CHECK(machine_prog_map_two_bank(path, 0x10000u, false) == 0, "Bank 2 mapped");
+    unlink(path);
+
+    /* What was loaded, and where. */
+    CHECK(mms_read_physical_memory(040, true) == 011111, "Bank 1 040 at physical 040");
+    CHECK(mms_read_physical_memory(0101, true) == 0046040, "Bank 1 code at physical 0101");
+    CHECK(mms_read_physical_memory(0x10000 + 040, true) == 022222,
+          "Bank 2 040 at physical 0x10000 + 040");
+    /* The page tables and the PCR, as set before the program runs. */
+    CHECK((g_reg->reg_PCR[CURR_LEVEL] >> 9 & 3u) == 1u, "PCR PT = 1 (UPITN)");
+    CHECK((g_reg->reg_PCR[CURR_LEVEL] >> 7 & 3u) == 2u, "PCR APT = 2 (UPITA)");
+    CHECK((g_reg->reg_PCR[CURR_LEVEL] & 3u) == 0u, "PCR ring 0: user programs run in ring 0");
+    CHECK(STS_PAGING_ON_IS_SET, "paging on");
+    CHECK(!STS_PAGE_TABLE_MODE_IS_SET, "PTM 0 until the program gives MON 33B");
+    CHECK((mms_get_page_table_entry(1, 0, Four) & 0x1FFu) == 0u, "PIT 1 page 0 -> physical page 0");
+    CHECK((mms_get_page_table_entry(1, 63, Four) & 0x1FFu) == 63u, "PIT 1 page 63 -> physical page 63");
+    CHECK((mms_get_page_table_entry(2, 0, Four) & 0x1FFu) == 64u, "PIT 2 page 0 -> physical page 64");
+    CHECK((mms_get_page_table_entry(2, 63, Four) & 0x1FFu) == 127u,
+          "PIT 2 page 63 -> physical page 127");
+    CHECK((mms_get_page_table_entry(2, 5, Four) >> 29) == 7u, "PIT 2 pages: read, write, fetch");
+
+    (void)run_program();
+    CHECK(cpu_get_run_mode() == CPU_SHUTDOWN && gPC == 0107, "stopped at the MON 0 at 0106");
+    CHECK(gA == 022222, "after MON 33B, LDA ,X read Bank 2");
+    CHECK(mms_read_physical_memory(042, true) == 011111, "before MON 33B, STA ,X wrote Bank 1");
+    CHECK(mms_read_physical_memory(0x10000 + 041, true) == 022222,
+          "after MON 33B, STA ,X wrote Bank 2");
+    CHECK(mms_read_physical_memory(041, true) == 0, "Bank 1 041 untouched");
+    CHECK(STS_PAGE_TABLE_MODE_IS_SET, "MON 33B set PTM");
+
+    /* MON 34B: APT back to PT. */
+    g_instr_funcs[OP_MON(034)](OP_MON(034));
+    CHECK((g_reg->reg_PCR[CURR_LEVEL] >> 7 & 3u) == 1u, "MON 34B: APT = PT = 1");
+
+    /* Leave the CPU as the other tests expect it: paging off, PCR 0, PTM 0. */
+    cpu_setbit_sts_msb(STS_PAGING_ON, 0);
+    g_reg->reg_PCR[CURR_LEVEL] = 0;
+    g_reg->reg[gPIL][_STS] &= (uint16_t)~1u;
+}
+
 static void test_normal_mode_traps_to_level_14(void)
 {
     printf("Normal execution: MON goes to level 14 (SINTRAN), never to ndmonlib\n");
@@ -320,6 +450,7 @@ int main(void)
     test_22b();
     test_162b();
     test_no_form_stops();
+    test_two_bank_prog();
 
     /* Back to normal: the handler is gone again. */
     test_normal_mode_traps_to_level_14();

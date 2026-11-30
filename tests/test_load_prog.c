@@ -22,12 +22,13 @@
 void mms_write_physical_memory(int physical_address, uint16_t value, bool privileged);
 void disasm_addword(uint16_t addr, uint16_t myword);
 
-static uint16_t g_mem[65536];
+/* Two banks of 64K words: Bank 2 is written at a physical base above Bank 1. */
+static uint16_t g_mem[2 * 65536];
 static int g_writes;
 void mms_write_physical_memory(int physical_address, uint16_t value, bool privileged)
 {
     (void)privileged;
-    if (physical_address >= 0 && physical_address < 65536)
+    if (physical_address >= 0 && physical_address < 2 * 65536)
     {
         g_mem[physical_address] = value;
         g_writes++;
@@ -127,6 +128,113 @@ static void test_one_bank(void)
     unlink(p);
 }
 
+/* Write a 2-bank :PROG in the real layout (prog-fileformat.md 1 and 3.2): header block,
+ * Bank 1 words from 0x200, zero hole, Bank 2 words from 0x20000 with no second header.
+ * 'poison' words are written over the place the old loader took for a second header, so a
+ * loader reading Bank 2 from 0x20200 would load the wrong words. */
+static const char *make_prog_two_bank(uint16_t start, uint16_t f1, uint16_t l1, const uint16_t *b1,
+                                      uint16_t f2, uint16_t l2, const uint16_t *b2)
+{
+    static char path[] = "/tmp/nd100x-prog2-XXXXXX";
+    snprintf(path, sizeof(path), "%s", "/tmp/nd100x-prog2-XXXXXX");
+    int fd = mkstemp(path);
+    if (fd < 0)
+    {
+        return NULL;
+    }
+    FILE *f = fdopen(fd, "wb");
+    put_be16(f, start);
+    put_be16(f, start);
+    put_be16(f, f1);
+    put_be16(f, l1);
+    put_be16(f, f2);
+    put_be16(f, l2);
+    long pos = 12;
+    for (; pos < 512; pos++)
+    {
+        fputc(0, f);
+    }
+    for (int i = 0; i <= (int)(l1 - f1); i++, pos += 2)
+    {
+        put_be16(f, b1[i]);
+    }
+    for (; pos < 0x20000; pos++)
+    {
+        fputc(0, f);
+    }
+    for (int i = 0; i <= (int)(l2 - f2); i++)
+    {
+        put_be16(f, b2[i]);
+    }
+    for (int i = 0; i < 256; i++)
+    {
+        put_be16(f, 0xDEAD); /* behind Bank 2: must never be loaded */
+    }
+    fclose(f);
+    return path;
+}
+
+static void test_two_bank_load(void)
+{
+    printf("TEST: LoadPROG 2-bank: Bank 1 at physical = virtual, Bank 2 from 0x20000 at the base\n");
+    memset(g_mem, 0, sizeof(g_mem));
+    g_writes = 0;
+
+    const uint16_t b1[3] = {0x1001, 0x1002, 0x1003};
+    const uint16_t b2[4] = {0x2001, 0x2002, 0x2003, 0x2004};
+    /* Bank 1 at 0o100..0o102, Bank 2 at 0o40..0o43, start 0o101. */
+    const char *p = make_prog_two_bank(0101, 0100, 0102, b1, 040, 043, b2);
+    CHECK(p != NULL, "could not create temp .prog");
+    if (!p)
+    {
+        return;
+    }
+
+    int rc = prog_load(p, false);
+    CHECK(rc == 0101, "start should be 0o101, got 0o%o", rc);
+    CHECK(g_writes == 3, "prog_load writes Bank 1 only: 3 words, wrote %d", g_writes);
+    CHECK(g_mem[0100] == 0x1001 && g_mem[0102] == 0x1003, "Bank 1 at physical 0o100..0o102");
+    CHECK(g_mem[040] == 0, "prog_load must not put Bank 2 on top of Bank 1");
+
+    g_writes = 0;
+    int n = prog_load_bank2(p, 0x10000u, false);
+    CHECK(n == 4, "prog_load_bank2 should write 4 words, got %d", n);
+    CHECK(g_writes == 4, "prog_load_bank2 should write 4 words, wrote %d", g_writes);
+    CHECK(g_mem[0x10000 + 040] == 0x2001, "Bank 2 word 0 = 0x%04X, want 0x2001 (from 0x20000)",
+          g_mem[0x10000 + 040]);
+    CHECK(g_mem[0x10000 + 043] == 0x2004, "Bank 2 word 3 = 0x%04X, want 0x2004",
+          g_mem[0x10000 + 043]);
+    CHECK(g_mem[0x10000 + 037] == 0 && g_mem[0x10000 + 044] == 0,
+          "nothing outside Bank 2's range may be written");
+    CHECK(g_mem[040] == 0 && g_mem[0100] == 0x1001, "Bank 1 area unchanged by Bank 2");
+
+    PROG_Header h = {0};
+    CHECK(prog_get_last_header(&h) && h.twoBank && h.firstBank2 == 040 && h.lastBank2 == 043,
+          "header: twoBank with Bank 2 0o40..0o43");
+    unlink(p);
+
+    /* A 1-bank file has no Bank 2: nothing written, 0 returned. */
+    const uint16_t one[1] = {0x5555};
+    p = make_prog(0, 0, 0, 0xFFFF, 0x0000, one, 1);
+    g_writes = 0;
+    CHECK(p && prog_load_bank2(p, 0x10000u, false) == 0 && g_writes == 0,
+          "1-bank file: prog_load_bank2 returns 0 and writes nothing");
+    if (p)
+    {
+        unlink(p);
+    }
+
+    /* Truncated Bank 2: an error, not a short load passed off as good. */
+    p = make_prog(0, 0, 0, 0, 077777, one, 1);
+    CHECK(p && prog_load_bank2(p, 0x10000u, false) == -1, "truncated Bank 2 must return -1");
+    if (p)
+    {
+        unlink(p);
+    }
+    CHECK(prog_load_bank2("/nonexistent/x.prog", 0x10000u, false) == -1,
+          "missing file must return -1");
+}
+
 static void test_two_bank_detect(void)
 {
     printf("TEST: LoadPROG 2-bank detection (Bank 1 loaded, Bank 2 flagged)\n");
@@ -179,6 +287,7 @@ int main(void)
     printf("ND-100X :PROG Loader Unit Tests\n");
     printf("========================================\n\n");
     test_one_bank();
+    test_two_bank_load();
     test_two_bank_detect();
     test_truncated();
     test_missing();
