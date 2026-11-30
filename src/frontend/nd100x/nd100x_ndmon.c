@@ -76,10 +76,10 @@ static void ndmon_write_word(void *cpu, uint16_t word_addr, uint16_t val)
     cpu_memory_write(val, word_addr, true, WRITEMODE_WORD);
 }
 
-/* The console ndmonlib writes the program's terminal bytes to. Only write_char is given:
- * no ND-100 calling form reads the terminal yet (1B, 66B and 313B have none in the YAML), so
- * a read through this console is never made. */
+/* The console ndmonlib writes the program's terminal bytes to, and reads them from once
+ * nd100x_ndmon_set_input has given the input side (1B InByte). */
 static ConsoleIO s_console;
+static Nd100xNdmonInputEnded s_input_ended;
 
 static void ndmon_mon_handler(uint16_t mon_number)
 {
@@ -117,9 +117,26 @@ static void ndmon_mon_handler(uint16_t mon_number)
     }
     if (ctx.wait_requested)
     {
-        /* No ND-100 calling form waits yet; a wait would need the program to sleep on the
-         * terminal, which this front end does not do. Stopped by name, never spun. */
-        ndmon_stop(mon_number, "the call waits for input; waiting is not done in shell mode", false);
+        /* Nothing typed yet (1B on the terminal): SINTRAN suspends the program at the call
+         * ("the program waits if there is no bytes in the input buffer", manual 1B). Here the
+         * call is not committed (ndmonlib wrote no register back) and P goes back to the MON,
+         * so the CPU makes the call again; between the tries the machine loop goes on, and the
+         * keyboard and telnet bytes reach the terminal card, where the next try finds them.
+         * With no input side, or when no byte can come any more, the run stops by name. */
+        if (s_console.read_char == NULL)
+        {
+            ndmon_stop(mon_number, "the call waits for input; this shell has no terminal input", false);
+            return;
+        }
+        if (s_input_ended && s_input_ended(s_console.context))
+        {
+            char why[96];
+            snprintf(why, sizeof why, "the program waits for input on device %oB and the input has ended",
+                     (unsigned)ctx.wait_device);
+            ndmon_stop(mon_number, why, false);
+            return;
+        }
+        gPC = (uint16_t)ctx.instruction_address; /* the MON again */
         return;
     }
     if (ctx.break_requested)
@@ -162,6 +179,7 @@ bool nd100x_ndmon_enable(Nd100xNdmonWriteChar write_char, void *ctx, const char 
     {
         mon_file_table_set_console(NULL);
     }
+    s_input_ended = NULL;
     cpu_set_mon_handler(ndmon_mon_handler);
     /* At the end of the run: each SINTRAN command the program asked for through MON 70B, with
      * a count and what was done (ndmonlib mon_command_summary; nothing when there was none). */
@@ -172,6 +190,14 @@ bool nd100x_ndmon_enable(Nd100xNdmonWriteChar write_char, void *ctx, const char 
         atexit(mon_command_summary);
     }
     return true;
+}
+
+void nd100x_ndmon_set_input(Nd100xNdmonReadChar read_char, Nd100xNdmonCharAvailable char_available,
+                            Nd100xNdmonInputEnded input_ended)
+{
+    s_console.read_char = read_char;
+    s_console.char_available = char_available;
+    s_input_ended = input_ended;
 }
 
 /* The own terminal: device 1 (and 0), as 16B and 17B take it (ndmonlib mon_16B). */
@@ -215,6 +241,14 @@ void nd100x_ndmon_set_terminal_type(int argc, char **argv)
 void nd100x_ndmon_get_terminal_type(void)
 {
     nd100x_ndmon_set_terminal_type(0, NULL);
+}
+
+void nd100x_ndmon_set_input(Nd100xNdmonReadChar read_char, Nd100xNdmonCharAvailable char_available,
+                            Nd100xNdmonInputEnded input_ended)
+{
+    (void)read_char;
+    (void)char_available;
+    (void)input_ended;
 }
 
 

@@ -524,6 +524,72 @@ static void test_normal_mode_traps_to_level_14(void)
     CHECK(s_out_len == 0, "MON 2: nothing printed - ndmonlib was not called");
 }
 
+/* ---- the terminal input of 1B: a byte that comes after some tries, or never -------------- */
+static int s_in_byte = -1;   /* the byte the terminal card will hold, -1 none */
+static int s_in_tries = 0;   /* tries that find nothing before the byte is there (its line time) */
+static bool s_in_ended = false;
+static int s_in_polls = 0;
+static bool fake_char_available(void *ctx)
+{
+    (void)ctx;
+    s_in_polls++;
+    if (s_in_tries > 0)
+    {
+        s_in_tries--;
+        return false;
+    }
+    return s_in_byte >= 0;
+}
+static int fake_read_char(void *ctx)
+{
+    int b = fake_char_available(ctx) ? s_in_byte : -1;
+    s_in_byte = -1;
+    return b;
+}
+static bool fake_input_ended(void *ctx)
+{
+    (void)ctx;
+    return s_in_ended;
+}
+
+/* 1B InByte, T = 1 (manual p.319 MAC example: the byte in A on the skip return). Nothing typed
+ * yet: the program waits at the call - the MON is made again until the byte is there. Nothing
+ * typed and no byte can come (stdin ended, no telnet): the run stops by name at the MON. */
+static void test_1b_terminal_input(void)
+{
+    printf("1B InByte from the terminal in shell mode\n");
+    nd100x_ndmon_set_input(fake_read_char, fake_char_available, fake_input_ended);
+
+    put(PROG, OP_SAT(1));
+    put(PROG + 1, OP_SAA(0));
+    uint16_t mon_at = put_call_tail(PROG + 2, 1);
+    s_in_byte = 0321; /* 'Q' with its even-parity bit, as SINTRAN III gave it (NDInsight 1B YAML) */
+    s_in_tries = 5;
+    s_in_ended = false;
+    s_in_polls = 0;
+    (void)run_program();
+    char got = returned_where(mon_at);
+    printf("  byte after 5 empty tries: %c A=%06o polls=%d\n", got, gA, s_in_polls);
+    CHECK(got == 'S' && gA == 0321, "1B: the byte that came in A, skip return");
+    CHECK(s_in_polls >= 6, "1B: the call was made again while nothing was typed");
+
+    s_in_byte = -1;
+    s_in_tries = 0;
+    s_in_ended = false;
+    (void)run_program();
+    printf("  nothing typed, input may come: run mode %d P=%06o A=%06o\n", (int)cpu_get_run_mode(), gPC, gA);
+    CHECK(cpu_get_run_mode() != CPU_SHUTDOWN && gPC == mon_at && gA == 0,
+          "1B: nothing typed - still waiting at the MON, A as loaded");
+
+    s_in_ended = true;
+    (void)run_program();
+    printf("  nothing typed, input ended: run mode %d P=%06o A=%06o\n", (int)cpu_get_run_mode(), gPC, gA);
+    CHECK(cpu_get_run_mode() == CPU_SHUTDOWN && gPC == (uint16_t)(mon_at + 1) && gA == 0,
+          "1B: input ended - the run stops at the MON by name, A as loaded");
+
+    nd100x_ndmon_set_input(NULL, NULL, NULL);
+}
+
 int main(void)
 {
     printf("=== MON through ndmonlib in shell mode ===\n");
@@ -545,6 +611,7 @@ int main(void)
     test_two_bank_prog();
     test_16b_terminal_type();
     test_312b_262b();
+    test_1b_terminal_input();
 
     /* Back to normal: the handler is gone again. */
     test_normal_mode_traps_to_level_14();

@@ -798,6 +798,47 @@ static void ndmon_console_write(void *ctx, int ch)
     }
 }
 
+// Shell mode's terminal input: ndmonlib does what SINTRAN's terminal driver does - it takes a
+// byte from the console terminal card when the card has one. Input status IOX 302 bit 3 "data is
+// available"; IOX 300 reads the byte and clears that bit (devices/terminal/device_terminal.c,
+// ND-06.016.01 B.1). Keyboard, --pipe and telnet bytes reach the card through its input queue as
+// they do under SINTRAN, with its line time and its parity bit: the card's default control word
+// (8 data bits) sets bit 7 for even parity, the bytes SINTRAN III gave a program for "QWE"
+// (321B, 327B, 305B; NDInsight MON 1B YAML, nd-lang probe MC27).
+#define NDMON_TERMINAL_INPUT_DATA 0300u
+#define NDMON_TERMINAL_INPUT_STATUS 0302u
+#define NDMON_TERMINAL_DATA_AVAILABLE (1u << 3)
+
+static bool ndmon_console_char_available(void *ctx)
+{
+    Device *dev = (Device *)ctx;
+    return dev && (dev_read(dev, NDMON_TERMINAL_INPUT_STATUS) & NDMON_TERMINAL_DATA_AVAILABLE) != 0u;
+}
+
+static int ndmon_console_read(void *ctx)
+{
+    if (!ndmon_console_char_available(ctx))
+    {
+        return -1;
+    }
+    return (int)(dev_read((Device *)ctx, NDMON_TERMINAL_INPUT_DATA) & 0xFFu);
+}
+
+// No byte can come again: stdin has ended, every key read from it has gone through the card's
+// input queue (the main loop puts keys there, and the card passes them on at line speed), and
+// there is no telnet line to type on. Asked only when the card has no byte for the program.
+static bool ndmon_console_input_ended(void *ctx)
+{
+#if !defined(__EMSCRIPTEN__) && !defined(__riscv)
+    Device *dev = (Device *)ctx;
+    return !config.telnetEnabled && kbd_input_ended() && dev &&
+           terminal_input_room(dev) == TERMINAL_QUEUE_SIZE;
+#else
+    (void)ctx;
+    return false;
+#endif
+}
+
 // VScreen output handler - routes output to the right screen buffer
 // and only prints to physical terminal if screen is active
 static void v_screen_output_handler(Device *device, char c)
@@ -1847,6 +1888,12 @@ int main(int argc, char *argv[])
         {
             printf("Note: built without ndmonlib - a monitor call stops the program.\n");
         }
+        nd100x_ndmon_set_input(ndmon_console_read, ndmon_console_char_available, ndmon_console_input_ended);
+        // The shell reads its command lines from stdin with fgets, and the program it starts reads
+        // the same stdin through the keyboard (read() on the file descriptor). A buffered fgets
+        // would take a whole block of a piped or redirected stdin, and the lines meant for the
+        // program would be gone; unbuffered, it takes its own line and nothing more.
+        setvbuf(stdin, NULL, _IONBF, 0);
         int shell_result = nd100x_shell_run(config.nd100Root, config.scriptPath);
         if (shell_result == SHELL_RESULT_RUN)
         {

@@ -27,6 +27,15 @@
 #include "keyboard.h"
 #include <string.h>
 
+// Set when a read of a redirected stdin (a pipe or a file) gave its end: no key can come from
+// stdin any more. An interactive console never ends. Read by kbd_input_ended().
+static bool s_input_ended = false;
+
+bool kbd_input_ended(void)
+{
+    return s_input_ended;
+}
+
 #ifdef _WIN32
 
 // =============================================================================
@@ -95,8 +104,11 @@ KeyEvent kbd_read_key_event(void)
         if (ftype == FILE_TYPE_PIPE)
         {
             DWORD avail = 0;
-            if (PeekNamedPipe(hIn, NULL, 0, NULL, &avail, NULL) && avail > 0 &&
-                ReadFile(hIn, &ch, 1, &n, NULL) && n == 1)
+            if (!PeekNamedPipe(hIn, NULL, 0, NULL, &avail, NULL))
+            {
+                s_input_ended = true; /* the writer closed the pipe (ERROR_BROKEN_PIPE) */
+            }
+            else if (avail > 0 && ReadFile(hIn, &ch, 1, &n, NULL) && n == 1)
             {
                 return pipe_char_event(ch);
             }
@@ -107,6 +119,10 @@ KeyEvent kbd_read_key_event(void)
             if (ReadFile(hIn, &ch, 1, &n, NULL) && n == 1)
             {
                 return pipe_char_event(ch);
+            }
+            if (n == 0)
+            {
+                s_input_ended = true;
             }
         }
         return evt;
@@ -315,6 +331,10 @@ static int read_raw_sequence(char *buf, size_t bufsize)
         int n = read(STDIN_FILENO, &ch, 1);
         if (n <= 0)
         {
+            if (n == 0)
+            {
+                s_input_ended = true; /* poll said readable and read gave 0 bytes: end of stdin */
+            }
             break;
         }
 

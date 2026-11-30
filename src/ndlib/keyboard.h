@@ -50,4 +50,13 @@ KeyEvent kbd_read_key_event(void);
  */
 void kbd_set_pipe_mode(bool on);
 
+/**
+ * @brief Whether a redirected stdin (a pipe or a file) has ended: a read gave its end, so no
+ *        key can come from stdin any more. Always false for an interactive console.
+ * @details Used by shell mode (nd100x_ndmon.c): a program that waits for a key on a terminal
+ *          whose input has ended would wait for ever, so the run stops by name instead.
+ * @return true once the end of stdin was read.
+ */
+bool kbd_input_ended(void);
+
 #endif // KEYBOARD_H
