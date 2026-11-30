@@ -22,6 +22,7 @@
 #include "nd100x_ndmon.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "cpu_types.h"
@@ -29,6 +30,7 @@
 #ifdef ND100X_WITH_NDMON
 #include <ndmon/mon.h>
 #include <ndmon/mon_calling.h>
+#include <ndmon/mon_command.h>
 #include <ndmon/mon_config.h>
 #include <ndmon/mon_file_table.h>
 #include <ndmon/mon_terminal_types.h>
@@ -161,6 +163,14 @@ bool nd100x_ndmon_enable(Nd100xNdmonWriteChar write_char, void *ctx, const char 
         mon_file_table_set_console(NULL);
     }
     cpu_set_mon_handler(ndmon_mon_handler);
+    /* At the end of the run: each SINTRAN command the program asked for through MON 70B, with
+     * a count and what was done (ndmonlib mon_command_summary; nothing when there was none). */
+    static bool s_summary_registered = false;
+    if (!s_summary_registered)
+    {
+        s_summary_registered = true;
+        atexit(mon_command_summary);
+    }
     return true;
 }
 
