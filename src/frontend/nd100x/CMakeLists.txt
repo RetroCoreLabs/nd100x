@@ -3,6 +3,7 @@ set(SOURCES
     config.c
     nd100x.c
     nd100x_shell.c
+    nd100x_ndmon.c
     screenmenu.c
     bootstatus.c
     vscreen.c
@@ -66,6 +67,12 @@ target_link_libraries(nd100x PRIVATE
     debugger
     cjson_objects
 )
+
+# Monitor calls in shell mode (nd100x_ndmon.c); see ND100X_WITH_NDMON in the top CMakeLists.txt.
+if(ND100X_WITH_NDMON)
+    target_link_libraries(nd100x PRIVATE mon)
+    target_compile_definitions(nd100x PRIVATE ND100X_WITH_NDMON=1)
+endif()
 
 if(NEED_MENU)
     target_link_libraries(nd100x PRIVATE

@@ -711,6 +711,28 @@ add_dependencies(test_movb cpu devices)
 
 add_test(NAME movb_tests COMMAND test_movb)
 
+# Shell mode: MON through ndmonlib (src/frontend/nd100x/nd100x_ndmon.c) on the real CPU loop,
+# with the answers SINTRAN III gave the same ND-100 calls; and normal execution, where MON
+# traps to level 14. Only when ndmonlib is in the build (top CMakeLists.txt, ND100X_WITH_NDMON).
+if(ND100X_WITH_NDMON)
+    add_executable(test_ndmon_shell
+        test_ndmon_shell.c
+        ${CMAKE_SOURCE_DIR}/src/frontend/nd100x/nd100x_ndmon.c
+    )
+    target_include_directories(test_ndmon_shell PRIVATE
+        ${CMAKE_SOURCE_DIR}/src/frontend/nd100x
+        ${CMAKE_SOURCE_DIR}/src/cpu
+        ${CMAKE_SOURCE_DIR}/src/machine
+        ${CMAKE_SOURCE_DIR}/src/devices
+        ${CMAKE_SOURCE_DIR}/src/ndlib
+    )
+    target_compile_definitions(test_ndmon_shell PRIVATE ND100X_WITH_NDMON=1)
+    target_link_libraries(test_ndmon_shell PRIVATE
+        ${ND_LINK_GROUP_BEGIN} cpu machine devices debugger ndlib ${ND_LINK_GROUP_END} mon m)
+    add_dependencies(test_ndmon_shell cpu devices)
+    add_test(NAME ndmon_shell_tests COMMAND test_ndmon_shell)
+endif()
+
 # ND-100 octobus interface card unit tests
 #
 # device_octobus.c is linked in DIRECTLY with device.c for dev_init, so no

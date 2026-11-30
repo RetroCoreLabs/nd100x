@@ -84,6 +84,7 @@ void debugger_stop_thread(void);
 #include "screenmenu.h"
 #include "bootstatus.h"
 #include "nd100x_shell.h"
+#include "nd100x_ndmon.h"
 
 #if !defined(__EMSCRIPTEN__)
 #include "../../ndlib/telnetserver.h"
@@ -782,6 +783,18 @@ static void boot_status_describe(char *buf, size_t len)
     default:
         snprintf(buf, len, "%s", img ? img : "?");
         break;
+    }
+}
+
+// Shell mode: ndmonlib writes a program's terminal bytes here (nd100x_ndmon.h). The console
+// terminal's output callback is read on every byte, so the telnet server's wrapper, set up
+// after the screens, is used as well.
+static void ndmon_console_write(void *ctx, int ch)
+{
+    Device *dev = (Device *)ctx;
+    if (dev && dev->charCallbacks.outputFunc)
+    {
+        dev->charCallbacks.outputFunc(dev, (char)ch);
     }
 }
 
@@ -1826,6 +1839,14 @@ int main(int argc, char *argv[])
         setvbuf(stdout, NULL, _IOLBF, 0);
         printf("\n=== ND-100 Interactive Shell Mode ===\n");
         nd100x_shell_set_radix((nd_radix)config.consoleRadix);
+        // Shell mode, and only shell mode: the program runs with no SINTRAN, so its MON
+        // instructions go to ndmonlib (nd100x_ndmon.c). Its terminal bytes go out through the
+        // console terminal, the same path SINTRAN's output takes (screen and telnet). The files
+        // root is nd100_root, the users root the shell lists programs from.
+        if (!nd100x_ndmon_enable(ndmon_console_write, terminal, config.nd100Root, NULL))
+        {
+            printf("Note: built without ndmonlib - a monitor call stops the program.\n");
+        }
         int shell_result = nd100x_shell_run(config.nd100Root, config.scriptPath);
         if (shell_result == SHELL_RESULT_RUN)
         {

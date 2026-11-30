@@ -1,0 +1,46 @@
+/*
+ * nd100x_ndmon.h - monitor calls through ndmonlib, in shell mode only.
+ *
+ * nd100x - ND100 Virtual Machine
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (c) 2026 Ronny Hansen
+ *
+ * With SINTRAN booted, the MON instruction traps to level 14 and SINTRAN answers it, as on
+ * the real machine. Only `nd100x --shell` / `--monitor` (an ND-100 program run with no
+ * SINTRAN) sends MON to ndmonlib, through the generated ND-100 dispatch of
+ * external/ndmonlib (mon_nd100_dispatch: an array indexed by the call number, the generated
+ * fetch from the registers, the shared work part, the generated return - the skip, or the
+ * error in A). A call with no ND-100 calling form stops the program by name.
+ *
+ * Design: nd-lang docs/design-nd100-monitor-frontend.md, plan step M6 of
+ * nd-lang docs/plan-monitor-calls.md.
+ */
+#ifndef ND100X_NDMON_H
+#define ND100X_NDMON_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+/* Where ndmonlib writes the terminal bytes of a program (2B, 22B, 162B to the own terminal):
+ * called once per byte. NULL leaves ndmonlib's own console (stdout). */
+typedef void (*Nd100xNdmonWriteChar)(void *ctx, int ch);
+
+/*
+ * Turns shell mode on: from now on every MON instruction, on every level, goes to ndmonlib
+ * instead of trapping to level 14. Call it only for --shell / --monitor.
+ *   files_root  ndmonlib's SINTRAN root (the users root, one folder per user); NULL = unchanged
+ *   user        the SINTRAN user the program runs as; NULL = SYSTEM
+ * Returns false when this nd100x was built without ndmonlib; MON then stops the program and
+ * says so (it never falls back to level 14 in shell mode, where no SINTRAN is there to answer).
+ */
+bool nd100x_ndmon_enable(Nd100xNdmonWriteChar write_char, void *ctx, const char *files_root,
+                         const char *user);
+
+/* Turns shell mode off again: MON traps to level 14 as in normal execution. */
+void nd100x_ndmon_disable(void);
+
+/* True when this nd100x was built with ndmonlib (external/ndmonlib checked out). */
+bool nd100x_ndmon_available(void);
+
+#endif /* ND100X_NDMON_H */

@@ -1221,6 +1221,23 @@ void cpu_set_run_mode(CPURunMode);
 CPURunMode cpu_get_run_mode(void);
 
 /**
+ * @brief Who answers a MON instruction instead of level 14 (shell mode only).
+ *
+ * NULL (the default, and always in normal execution): MON puts the call number in T of
+ * level 14 and raises internal interrupt 14, monitor call, for SINTRAN - as on the real
+ * machine. Set only by the shell mode of the nd100x front end (src/frontend/nd100x/
+ * nd100x_ndmon.c), which runs an ND-100 program with no SINTRAN and answers MON through
+ * ndmonlib. The handler gets the 8-bit call number (bits 7-0 of the instruction); P already
+ * points at the word after the MON.
+ */
+typedef void (*CpuMonHandler)(uint16_t mon_number);
+
+/**
+ * @brief Set or clear (NULL) the MON handler; see CpuMonHandler.
+ */
+void cpu_set_mon_handler(CpuMonHandler handler);
+
+/**
  * @brief Enable or disable CPU throttling to cpu_throttle_mhz, logging the new state.
  * @param enabled True to throttle the CPU to real-time speed, false to run at full speed.
  */

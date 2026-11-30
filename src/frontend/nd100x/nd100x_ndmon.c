@@ -1,0 +1,182 @@
+/*
+ * nd100x_ndmon.c - monitor calls through ndmonlib, in shell mode only (nd100x_ndmon.h).
+ *
+ * nd100x - ND100 Virtual Machine
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (c) 2026 Ronny Hansen
+ *
+ * The MON instruction (opcode_mon_monitor_call, src/cpu/cpu_instr.c) calls the handler set with
+ * cpu_set_mon_handler(). It is set here and only here, and only when nd100x runs in shell mode;
+ * in normal execution it stays NULL and MON traps to level 14 for SINTRAN.
+ *
+ * At the MON, P already points at the next word (the CPU moves P before it runs an instruction,
+ * src/cpu/cpu.c). The registers of the current level go into MonNd100 as the program had them;
+ * mon_nd100_dispatch runs the generated fetch, the shared work part and the generated return;
+ * the registers come back, and a skip return moves P one word further (P+2 from the MON).
+ *
+ * Memory: the program's own space by 16-bit word address, read and written as a data operand
+ * is (cpu_memory_read / cpu_memory_write with the alternative page table, like LDA and STA),
+ * so the page table the program runs on is used.
+ */
+#include "nd100x_ndmon.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#include "cpu_types.h"
+
+#ifdef ND100X_WITH_NDMON
+#include <ndmon/mon.h>
+#include <ndmon/mon_calling.h>
+#include <ndmon/mon_config.h>
+#include <ndmon/mon_file_table.h>
+#endif
+
+bool nd100x_ndmon_available(void)
+{
+#ifdef ND100X_WITH_NDMON
+    return true;
+#else
+    return false;
+#endif
+}
+
+/* Ends the run: the program stops, the reason is printed on stderr (the terminal output of
+ * the program stays on the console, unmixed). ndmonlib's halt reasons already name the call
+ * ("MON 0B: no ND-100 calling form ..."); the reasons given here name it in the same form. */
+static void ndmon_stop(uint16_t mon_number, const char *why, bool names_call)
+{
+    if (names_call)
+    {
+        fprintf(stderr, "\n[STOP] %s\n", why ? why : "stopped");
+    }
+    else
+    {
+        fprintf(stderr, "\n[STOP] MON %oB: %s\n", (unsigned)mon_number, why);
+    }
+    fflush(stderr);
+    cpu_set_run_mode(CPU_SHUTDOWN);
+}
+
+#ifdef ND100X_WITH_NDMON
+
+static uint16_t ndmon_read_word(void *cpu, uint16_t word_addr)
+{
+    (void)cpu;
+    return cpu_memory_read(word_addr, true);
+}
+
+static void ndmon_write_word(void *cpu, uint16_t word_addr, uint16_t val)
+{
+    (void)cpu;
+    cpu_memory_write(val, word_addr, true, WRITEMODE_WORD);
+}
+
+/* The console ndmonlib writes the program's terminal bytes to. Only write_char is given:
+ * no ND-100 calling form reads the terminal yet (1B, 66B and 313B have none in the YAML), so
+ * a read through this console is never made. */
+static ConsoleIO s_console;
+
+static void ndmon_mon_handler(uint16_t mon_number)
+{
+    MonContext ctx;
+    memset(&ctx, 0, sizeof ctx);
+    ctx.mon_number = mon_number;
+    ctx.instruction_address = (uint16_t)(gPC - 1u);
+    ctx.return_address = gPC;
+
+    MonNd100 c;
+    memset(&c, 0, sizeof c);
+    c.a = gA;
+    c.d = gD;
+    c.t = gT;
+    c.x = gX;
+    c.l = gL;
+    c.b = gB;
+    c.read_word = ndmon_read_word;
+    c.write_word = ndmon_write_word;
+
+    (void)mon_nd100_dispatch(&ctx, &c);
+
+    if (ctx.halt_requested)
+    {
+        ndmon_stop(mon_number, ctx.halt_reason, ctx.halt_reason != NULL);
+        return;
+    }
+    if (ctx.wait_requested)
+    {
+        /* No ND-100 calling form waits yet; a wait would need the program to sleep on the
+         * terminal, which this front end does not do. Stopped by name, never spun. */
+        ndmon_stop(mon_number, "the call waits for input; waiting is not done in shell mode", false);
+        return;
+    }
+    if (ctx.break_requested)
+    {
+        ndmon_stop(mon_number, "break requested by the call", false);
+        return;
+    }
+
+    gA = c.a;
+    gD = c.d;
+    gT = c.t;
+    gX = c.x;
+    gL = c.l;
+    gB = c.b;
+    if (c.skip == 1)
+    {
+        gPC++; /* the skip return: on at P+2 from the MON */
+    }
+}
+
+bool nd100x_ndmon_enable(Nd100xNdmonWriteChar write_char, void *ctx, const char *files_root,
+                         const char *user)
+{
+    mon_init();
+    mon_file_table_init();
+    if (files_root && files_root[0])
+    {
+        mon_config_set_sintran_root(files_root);
+    }
+    mon_config_set_current_user((user && user[0]) ? user : "SYSTEM");
+    if (write_char)
+    {
+        memset(&s_console, 0, sizeof s_console);
+        s_console.context = ctx;
+        s_console.write_char = write_char;
+        mon_file_table_set_console(&s_console);
+    }
+    else
+    {
+        mon_file_table_set_console(NULL);
+    }
+    cpu_set_mon_handler(ndmon_mon_handler);
+    return true;
+}
+
+#else /* no ndmonlib in this build */
+
+static void ndmon_mon_handler(uint16_t mon_number)
+{
+    ndmon_stop(mon_number, "this nd100x was built without ndmonlib (external/ndmonlib is not "
+                           "checked out), so shell mode cannot run monitor calls",
+               false);
+}
+
+bool nd100x_ndmon_enable(Nd100xNdmonWriteChar write_char, void *ctx, const char *files_root,
+                         const char *user)
+{
+    (void)write_char;
+    (void)ctx;
+    (void)files_root;
+    (void)user;
+    cpu_set_mon_handler(ndmon_mon_handler); /* MON stops by name; never level 14 here */
+    return false;
+}
+
+#endif
+
+void nd100x_ndmon_disable(void)
+{
+    cpu_set_mon_handler(NULL);
+}

@@ -6947,6 +6947,14 @@ static void opcode_depo_deposit_memory(uint16_t operand)
     mms_write_physical_memory(fulladdress, gT, true);
 }
 
+/* Shell mode only (cpu_types.h, CpuMonHandler): NULL in normal execution. */
+static CpuMonHandler s_mon_handler = NULL;
+
+void cpu_set_mon_handler(CpuMonHandler handler)
+{
+    s_mon_handler = handler;
+}
+
 /**
  * @brief MON - The MON instruction is used in special different contexts when running under an operating system.
  *
@@ -6971,10 +6979,11 @@ static void opcode_mon_monitor_call(uint16_t operand)
 {
     uint16_t monitor_number = (operand & 0x1ff);
 
-    // TODO:MAYBE, add emulation layer here
-    if (false)
+    if (s_mon_handler)
     {
-        // identfy montitor call and check if it should be intercepted!
+        /* nd100x --shell / --monitor: no SINTRAN, ndmonlib answers the call. Bits 7-0 are
+         * the call number (the opcode range is 153000-153377, so bit 8 is always 0 here). */
+        s_mon_handler((uint16_t)(operand & 0xFFu));
     }
     else
     {

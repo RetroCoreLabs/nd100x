@@ -401,6 +401,27 @@ else()
     message(STATUS "Ethernet not built (ND100X_ENABLE_ETHERNET=OFF)")
 endif()
 
+# ndmonlib (external/ndmonlib): SINTRAN III monitor calls for the SHELL MODE only.
+#
+# `nd100x --shell` / `--monitor` runs an ND-100 program with no SINTRAN, and its MON
+# instructions are answered by ndmonlib (src/frontend/nd100x/nd100x_ndmon.c). In normal
+# execution MON traps to level 14 for SINTRAN and ndmonlib is never called.
+#
+# Silent when absent, like the ND-500 above: without the checkout the build is the same,
+# and a MON in shell mode stops the program and says that ndmonlib is not built in.
+# Not for the browser build (nd100wasm has no shell mode).
+set(ND100X_WITH_NDMON OFF)
+if(NOT BUILD_WASM AND EXISTS "${CMAKE_CURRENT_LIST_DIR}/external/ndmonlib/CMakeLists.txt")
+    set(NDMONLIB_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    add_subdirectory(external/ndmonlib ${CMAKE_BINARY_DIR}/ndmonlib EXCLUDE_FROM_ALL)
+    set(ND100X_WITH_NDMON ON)
+    message(STATUS "ndmonlib ENABLED for the shell mode (external/ndmonlib)")
+else()
+    message(STATUS "ndmonlib not built: external/ndmonlib not checked out "
+                   "(git submodule update --init external/ndmonlib); "
+                   "MON in shell mode stops the program")
+endif()
+
 # Add frontend subdirectories conditionally
 if(BUILD_WASM)
     add_subdirectory(src/frontend/nd100wasm)

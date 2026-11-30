@@ -61,9 +61,12 @@ jobs:
       - name: Initialise submodules
         run: |
           set -euo pipefail
-          # No --recursive: nd500x has its own submodules (libdap and the
-          # private ndmonlib) which nd100x does not use - the top CMakeLists.txt
-          # configures nd500x with ND500X_WITH_NDMON=OFF. Recursing into them
+          # No --recursive: nd500x has its own submodules (libdap and its own
+          # ndmonlib) which nd100x does not use - the top CMakeLists.txt
+          # configures nd500x with ND500X_WITH_NDMON=OFF. nd100x's own
+          # external/ndmonlib is listed below: the --shell mode answers monitor
+          # calls with it (ND100X_WITH_NDMON); without it they stop the program.
+          # Recursing into them
           # fails whenever nd500x pins an ndmonlib commit that was never pushed
           # (07-OCT-2026, run 37661846015: "not our ref f77cdbd...").
           git submodule update --init \
@@ -72,6 +75,7 @@ jobs:
             external/libsymbols \
             external/Musashi \
             external/nd500x \
+            external/ndmonlib \
             template-glass/external/RetroTermWeb
 
       - name: Show toolchain versions
@@ -210,7 +214,8 @@ jobs:
             external/libdap \
             external/libsymbols \
             external/Musashi \
-            external/nd500x
+            external/nd500x \
+            external/ndmonlib
 
       - name: Configure (Debug, -Werror, ASan + UBSan)
         run: |
@@ -554,6 +559,7 @@ jobs:
             external/libsymbols \
             external/Musashi \
             external/nd500x \
+            external/ndmonlib \
             template-glass/external/RetroTermWeb
 
       - name: Show toolchain versions
