@@ -2474,6 +2474,18 @@ Device *smd_create_device(uint8_t thumbwheel)
         dev->identCode = 020; // Octal 020
         dev->startAddress = 01550;
         break;
+    // Controllers 3 and 4 at IOX 540-547 and 550-557: where these addresses come from.
+    //  - On NORD-10, 540-547 and 550-557 were the drum addresses ("Drum I", level 11,
+    //    idents 2 and 6): ND-06.008.01 NORD-10-S Reference Manual.
+    //  - The ND-100 standard thumbwheel table keeps setting 4 (540, ident 2) and setting 5
+    //    (550, ident 6) as "reserved for drum 1/2": ND-06.015.02 ND-100 Functional Description.
+    //  - ND's hardware device table (ND-NDSH02-03-EN) gives 540/550 to SMD controllers 3 and 4,
+    //    logical devices 565/566, marked as overlapping the drum. A real disk mirroring listing
+    //    shows "565 540 DISC-6-70MB-3-F" (ND-30.070.1 Disk Mirroring Operator Guide).
+    //  - SINTRAN's big-disk table BDISTABLE (s3vs-4.symb) lists BIGD3 = logical device 565,
+    //    ident 2 and BIGD4 = 566, ident 6. Note: the ident below for 540 is 023, not 2.
+    //  - The 15 MHz SMD manual's switch table (ND-11.020.01 sec 6.4.1) lists only 1540 and 1550;
+    //    whether a real 3043/3044 card can be set to 540/550 is not known.
     case 2:
         snprintf(dev->memoryName, sizeof(dev->memoryName), "%s", "SMD 540");
         dev->identCode = 023; // Octal 02
