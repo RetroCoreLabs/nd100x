@@ -1132,6 +1132,14 @@ failure no client was connected (the test attaches only after "attach now", whic
 `planc100-oracle.sh` deletes the run folder), and add a byte log of the console input path
 (bytes read from stdin, bytes queued to the terminal, bytes taken by the CPU) so the next stall
 shows where the text stops.
+
+**Not reproduced again (2026-11-30, nd100x 6c4934c).** The input trace (`ND100X_INPUT_TRACE`) is in
+and nd-lang's `planc100-oracle.sh` keeps it on a failure. Tried, while other emulator runs
+loaded the machine: nd-lang's ND-100 debugger tests (`ctest -R "dap.*100" -j4`, 16 tests) 8 rounds,
+128 runs, all passed; and three `planc100-oracle.sh --batch` sessions side by side, one boot each over
+120 probes of `tests/oracle100` (360 compiles, loads and runs): no step waited in vain for a prompt.
+Written up in nd-lang `docs/measurements/moncalls-lane2-2026-11-30.md` section 6. Still open.
+
 ### D6. Setting the breakpoints of one source file removed those of every other file (fixed)
 
 **Found by:** the two-unit debug test of nd-lang (`tests/nd100debug/planc_dap_units_test.js`, MA1 +
