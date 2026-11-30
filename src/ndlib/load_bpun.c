@@ -125,6 +125,7 @@ static bool load_bpun_stream(FILE *bpun_stream, BPUN_Header *header)
     header->checksum = 0;
     header->action = 0;
     header->isFloMon = false;
+    header->hasStart = false; /* set only when the preamble really holds a start address */
 
     LoadState load_state = LOAD_STATE_PREAMBLE;
     char tmp_string[51] = {0}; // Max 50 chars + null terminator
@@ -178,6 +179,7 @@ static bool load_bpun_stream(FILE *bpun_stream, BPUN_Header *header)
                         current_location_counter = (uint16_t)tmp;
                         last_value = current_location_counter;
                         header->start = current_location_counter;
+                        header->hasStart = true;
                         if (load_address == 0)
                         {
                             load_address = current_location_counter;

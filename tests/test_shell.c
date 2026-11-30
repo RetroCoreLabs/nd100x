@@ -495,7 +495,8 @@ static void test_run_program_path(void)
     g_prog_load_calls = 0;
     g_fake_bpun_valid = true;
     g_fake_bpun.start = 0164316; /* real program entry */
-    g_fake_bpun.boot = 0;        /* obsolete bootstrap addr - must be ignored */
+    g_fake_bpun.hasStart = true; /* the preamble gave it */
+    g_fake_bpun.boot = 0;      /* obsolete bootstrap addr - must be ignored */
     g_fake_bpun.action = 0;      /* autostart */
     g_run_mode = CPU_STOPPED;
     g_fake_regs.reg_STS = 0; /* gPIL = 0 */
@@ -539,6 +540,21 @@ static void test_run_program_path(void)
     CHECK(g_run_mode == CPU_STOPPED, "action!=0 must hold the CPU (CPU_STOPPED)");
     CHECK(g_fake_regs.reg[0][_P] == 0100, "action!=0 must still set P = hdr.start");
     g_fake_bpun.action = 0; /* restore for later cases */
+
+    /* No start address in the file (empty preamble, as DMAC-1915G:BPUN): must NOT run, and
+     * must not set P to the default 0. */
+    g_fake_bpun.hasStart = false;
+    g_fake_bpun.start = 0;
+    g_fake_bpun.address = 064000;
+    g_fake_bpun.count = 070000;
+    g_run_mode = CPU_STOPPED;
+    g_fake_regs.reg[0][_P] = 0123;
+    snprintf(g_runprog_line, sizeof(g_runprog_line), "RUN-PROGRAM MAC.BPUN");
+    capture_stdout(run_runprog, NULL, sink, sizeof(sink));
+    CHECK(g_runprog_rc == -1, "no start in the BPUN must refuse (-1), got %d", g_runprog_rc);
+    CHECK(g_run_mode == CPU_STOPPED, "no start in the BPUN must not arm the CPU");
+    CHECK(g_fake_regs.reg[0][_P] == 0123, "no start in the BPUN must leave P alone");
+    g_fake_bpun.hasStart = true; /* restore for later cases */
 
     check_run_prog_image(dir, sink, sizeof(sink));
     check_run_prog_two_bank(dir, sink, sizeof(sink));

@@ -82,6 +82,14 @@ typedef struct
     uint16_t action;             /* Action field - if zero, execution starts at start address */
     uint16_t count;              /* Number of 16-bit words in code stream */
     bool isFloMon;               /* Is this FloMon format (floppy-boot sector) */
+    bool hasStart;               /* true when the octal preamble gave a start (a number before '/').
+                                  * A file whose preamble is only NUL bytes before '!' carries no
+                                  * start address at all: start stays 0 and means nothing. Example:
+                                  * (SYSTEM)DMAC-1915G:BPUN (63 NUL bytes, '!', load 064000B, 070000B
+                                  * words). SINTRAN gives such a file its start from outside
+                                  * (@DUMP-REENTRANT, @GOTO-USER); DMAC is SINTRAN segment 7, called
+                                  * as subroutine MACD by command routine XMACD (ND-60.062.01D
+                                  * section 4.2.4.7). */
 } BPUN_Header;
 
 // ** PROG (SINTRAN :PROG loadable image) **

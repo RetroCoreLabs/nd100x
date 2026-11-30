@@ -427,6 +427,26 @@ add_dependencies(test_load_prog ndlib)
 
 add_test(NAME load_prog_tests COMMAND test_load_prog)
 
+# BPUN loader unit tests: test_load_bpun.c #includes the REAL src/ndlib/load_bpun.c
+# (same pattern as test_load_prog). Checks that a file with an empty preamble
+# (DMAC-1915G:BPUN) reports no start address.
+add_executable(test_load_bpun
+    test_load_bpun.c
+)
+target_include_directories(test_load_bpun PRIVATE
+    ${CMAKE_SOURCE_DIR}/src/ndlib
+    ${CMAKE_SOURCE_DIR}/src/cpu
+    ${CMAKE_SOURCE_DIR}/src/machine
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_BINARY_DIR}
+)
+target_link_libraries(test_load_bpun PRIVATE m)
+if(PLATFORM_WINDOWS)
+    target_link_libraries(test_load_bpun PRIVATE winmm)
+endif()
+add_dependencies(test_load_bpun ndlib)
+add_test(NAME load_bpun_tests COMMAND test_load_bpun)
+
 
 # Winchester disc controller unit tests
 #

@@ -472,6 +472,21 @@ static int cmd_run_program(const char *nd100_root, int argc, char **argv)
         return -1;
     }
 
+    /* A BPUN with an empty preamble (only NUL bytes before '!') has no start address in it;
+     * hdr.start is then 0 by default, not a value from the file. Starting there ran
+     * DMAC-1915G through empty memory. Refuse by name instead. */
+    if (!hdr.hasStart)
+    {
+        char lo[24];
+        char hi[24];
+        fprintf(stderr,
+                "BPUN '%s' gives no start address (empty preamble): loaded %s..%s, not "
+                "running.\n",
+                filepath, shell_word(lo, sizeof lo, hdr.address),
+                shell_word(hi, sizeof hi, (uint16_t)(hdr.address + hdr.count - 1u)));
+        return -1;
+    }
+
     gPC = hdr.start; /* the real program entry (P register) */
 
     if (hdr.action != 0)
