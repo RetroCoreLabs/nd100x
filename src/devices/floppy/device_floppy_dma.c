@@ -1194,7 +1194,7 @@ static void execute_floppy_go(Device *self)
         bytes_pr_sector = 256;
         break;
     case 2:
-        bytes_pr_sector = 123;
+        bytes_pr_sector = 128; // 10 = 128 bytes per sector (ND-11.021.1 3.1)
         break;
     case 3:
         bytes_pr_sector = 1024; // 5.25" 1.2MB disk
@@ -1484,7 +1484,7 @@ static void execute_floppy_go(Device *self)
         // Bit 0-1 Bytes pr sector
         //  00 = 512 bytes /sector
         //  01 = 256 Bytes /sector
-        //  10 = 123 bytes /sector
+        //  10 = 128 bytes /sector
         //  11 = 1024 bytes/sector
 
         if (data->diskFileSize == 0) // No floppy mounted
