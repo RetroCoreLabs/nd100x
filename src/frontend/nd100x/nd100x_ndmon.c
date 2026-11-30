@@ -58,6 +58,11 @@ static void ndmon_stop(uint16_t mon_number, const char *why, bool names_call)
     {
         fprintf(stderr, "\n[STOP] MON %oB: %s\n", (unsigned)mon_number, why);
     }
+    /* The registers as the program had them at the MON (the call's parameters on the ND-100),
+     * and P of the MON: what a call that is not carried out yet was asked to do. */
+    fprintf(stderr, "[STOP] at P=%06o: A=%06o D=%06o T=%06o X=%06o B=%06o L=%06o\n",
+            (unsigned)(uint16_t)(gPC - 1u), (unsigned)gA, (unsigned)gD, (unsigned)gT, (unsigned)gX,
+            (unsigned)gB, (unsigned)gL);
     fflush(stderr);
     cpu_set_run_mode(CPU_SHUTDOWN);
 }
