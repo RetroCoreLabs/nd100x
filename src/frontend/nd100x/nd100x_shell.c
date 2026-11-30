@@ -390,6 +390,17 @@ static int cmd_run_program(const char *nd100_root, int argc, char **argv)
     }
     fclose(probe);
 
+    /* Each program starts on the CPU as a fresh start leaves it: registers 0, paging off, PCR 0,
+     * new empty page tables. Without this a 2-bank :PROG left paging on and its page tables
+     * behind (machine_prog_map_two_bank), and the next 1-bank program ran through them.
+     * cpu_reset() is the reset nd100x already has (cpu.c); it sets the same state as cpu_init():
+     * local memory cleared to 0, the memory banks kept. The program is loaded after it. It also
+     * arms the CPU (CPU_RUNNING), so
+     * the run mode the shell had is put back: only a successful load below arms the CPU. */
+    const CPURunMode mode_before = cpu_get_run_mode();
+    cpu_reset();
+    cpu_set_run_mode(mode_before);
+
     printf("Loading %s...\n", filepath);
 
     /* Determine file type by extension. */

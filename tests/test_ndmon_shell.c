@@ -311,7 +311,7 @@ static void put_be16(FILE *f, uint16_t v)
  *   0103 MON 33      AltPageTable: APT = 2, PTM = 1
  *   0104 LDA ,X 40   through the alternative table, Bank 2 -> A = 022222B
  *   0105 STA ,X 41   Bank 2 041 = 022222B
- *   0106 MON 0       no ND-100 form: the run stops here, by name
+ *   0106 MON 0       ExitFromProgram: the run stops here
  */
 static const char *write_two_bank_prog(char *path, size_t path_sz)
 {
@@ -409,10 +409,30 @@ static void test_two_bank_prog(void)
     g_instr_funcs[OP_MON(034)](OP_MON(034));
     CHECK((g_reg->reg_PCR[CURR_LEVEL] >> 7 & 3u) == 1u, "MON 34B: APT = PT = 1");
 
-    /* Leave the CPU as the other tests expect it: paging off, PCR 0, PTM 0. */
-    cpu_setbit_sts_msb(STS_PAGING_ON, 0);
-    g_reg->reg_PCR[CURR_LEVEL] = 0;
-    g_reg->reg[gPIL][_STS] &= (uint16_t)~1u;
+    /* The next RUN-PROGRAM resets the CPU with cpu_reset() (nd100x_shell.c cmd_run_program),
+     * the real reset, as here: paging off, PCR 0, PTM 0, page tables new and empty. */
+    cpu_reset();
+    CHECK(!STS_PAGING_ON_IS_SET, "after the reset: paging off");
+    CHECK(!STS_PAGE_TABLE_MODE_IS_SET, "after the reset: PTM 0");
+    CHECK(g_reg->reg_PCR[CURR_LEVEL] == 0, "after the reset: PCR 0");
+    CHECK(mms_get_page_table_entry(2, 0, Four) == 0u, "after the reset: PIT 2 page 0 empty");
+
+    CHECK(mms_read_physical_memory(040, true) == 0 && mms_read_physical_memory(0x10000 + 040, true) == 0,
+          "after the reset: memory cleared, as at a fresh start (the shell loads the program after it)");
+
+    /* A 1-bank program after it, loaded as the shell would: its data 033333B at virtual 040 is
+     * read from physical 040, with paging off; Bank 2 of the old program gets 022222B again so a
+     * read through the old alternative table would show.
+     *   0040 033333 / 0100 SAX 0 / 0101 LDA ,X 40 / 0102 MON 0 */
+    put(040, 033333u);
+    mms_write_physical_memory(0x10000 + 040, 022222u, true);
+    put(PROG, 0171400u);
+    put(PROG + 1, 0046040u);
+    put(PROG + 2, OP_MON(0));
+    gA = 0;
+    (void)run_program();
+    CHECK(cpu_get_run_mode() == CPU_SHUTDOWN && gPC == PROG + 3, "1-bank program: stopped at its MON 0");
+    CHECK(gA == 033333, "1-bank program after the 2-bank one: LDA ,X 40 read physical 040");
 }
 
 /* SET-TERMINAL-TYPE in the shell, then MON 16B from an ND-100 program gives that type:
@@ -443,6 +463,48 @@ static void test_16b_terminal_type(void)
     case_16b_after_set("6");
     case_16b_after_set("93");
     case_16b_after_set(",,6");
+}
+
+/* 312B and 262B on the CPU loop, as SINTRAN III answered nd-lang probe MONP7:
+ *   A = n, 0100 MON 312, then the N/S tail: skip with MCTAB[n] in A, or P+1 with 0;
+ *   X = 200B, 0100 SAA n, 0101 MON 262, the tail: A 0 skips and the 12 words are at X.
+ * A and X are set by the test, not by SAA / SAX: those take 8 bits, sign-extended. */
+static void test_312b_262b(void)
+{
+    printf("312B CheckMonCall and 262B GetSystemInfo on the CPU loop (MONP7)\n");
+    static const uint16_t num[3] = {0312, 0310, 0};
+    static const uint16_t ent[3] = {032600, 0, 032673};
+    for (int k = 0; k < 3; k++)
+    {
+        uint16_t mon_at = put_call_tail(PROG, 0312);
+        gA = num[k];
+        (void)run_program();
+        char got = returned_where(mon_at);
+        CHECK(got == (ent[k] ? 'S' : 'N') && gA == ent[k],
+              ent[k] ? "312B: skip, the MCTAB entry in A (MONP7 04, 06)" : "312B: P+1, 0 in A (MONP7 05)");
+    }
+
+    static const uint16_t words[12] = {0144, 01002, 0, 0156, 02514, 0, 0, 042, 011, 020, 014, 03704};
+    for (int i = 0; i < 12; i++)
+    {
+        put((uint16_t)(0200 + i), 0123456);
+    }
+    put(PROG, OP_SAA(1));
+    uint16_t mon_at = put_call_tail(PROG + 1, 0262);
+    gX = 0200;
+    (void)run_program();
+    CHECK(returned_where(mon_at) == 'N' && gA == 0174 && mms_read_physical_memory(0200, true) == 0123456,
+          "262B A 1: P+1, 174B in A, the buffer not written (MONP7 01)");
+    put(PROG, OP_SAA(0));
+    gX = 0200;
+    (void)run_program();
+    int same = 1;
+    for (int i = 0; i < 12; i++)
+    {
+        same &= (mms_read_physical_memory(0200 + i, true) == words[i]);
+    }
+    CHECK(returned_where(mon_at) == 'S' && gA == 0 && same,
+          "262B A 0: skip, the 12 words SINTRAN III gave at X (MONP7 03)");
 }
 
 static void test_normal_mode_traps_to_level_14(void)
@@ -482,6 +544,7 @@ int main(void)
     test_no_form_stops();
     test_two_bank_prog();
     test_16b_terminal_type();
+    test_312b_262b();
 
     /* Back to normal: the handler is gone again. */
     test_normal_mode_traps_to_level_14();

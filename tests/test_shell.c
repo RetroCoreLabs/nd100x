@@ -130,6 +130,17 @@ CPURunMode cpu_get_run_mode(void)
     return g_run_mode;
 }
 
+/* cpu_reset(): counted, and whether it came before the load (RUN-PROGRAM resets the CPU
+ * first, then loads). Like the real one it arms the CPU; the shell must put the mode back. */
+static int g_cpu_reset_calls = 0;
+static int g_loads_at_reset = -1;
+void cpu_reset(void)
+{
+    g_cpu_reset_calls++;
+    g_loads_at_reset = g_prog_load_calls;
+    g_run_mode = CPU_RUNNING;
+}
+
 /* ---- Tiny test harness -------------------------------------------------- */
 static int g_checks = 0;
 static int g_fails = 0;
@@ -399,6 +410,42 @@ static void check_run_prog_two_bank(const char *dir, char *sink, size_t sink_siz
     CHECK(g_map2_calls == 0, "1-bank :PROG must not map Bank 2, got %d", g_map2_calls);
 }
 
+/* RUN-PROGRAM resets the CPU (cpu_reset) before every load, so a 1-bank program after a
+ * 2-bank one does not run with the paging and page tables the 2-bank one left. A load that
+ * fails after the reset leaves the CPU as the shell had it, not armed. */
+static void check_run_prog_resets(const char *dir, char *sink, size_t sink_size)
+{
+    make_file(dir, "one.prog");
+    g_fake_prog_valid = true;
+    g_fake_prog.startAddress = 01000;
+    g_fake_prog.twoBank = false;
+
+    g_cpu_reset_calls = 0;
+    g_prog_load_calls = 0;
+    g_prog_load_return = 0;
+    g_run_mode = CPU_STOPPED;
+    snprintf(g_runprog_line, sizeof(g_runprog_line), "RUN-PROGRAM one.prog");
+    capture_stdout(run_runprog, NULL, sink, sink_size);
+    CHECK(g_cpu_reset_calls == 1, "RUN-PROGRAM must reset the CPU once, got %d", g_cpu_reset_calls);
+    CHECK(g_loads_at_reset == 0, "RUN-PROGRAM must reset the CPU before the load");
+    CHECK(g_runprog_rc == SHELL_RESULT_RUN && g_run_mode == CPU_RUNNING, "and then run");
+
+    g_cpu_reset_calls = 0;
+    g_prog_load_return = -1;
+    g_run_mode = CPU_STOPPED;
+    snprintf(g_runprog_line, sizeof(g_runprog_line), "RUN-PROGRAM one.prog");
+    capture_stdout(run_runprog, NULL, sink, sink_size);
+    CHECK(g_cpu_reset_calls == 1, "a failed load still followed the reset");
+    CHECK(g_runprog_rc == -1 && g_run_mode == CPU_STOPPED,
+          "a failed load after the reset must NOT arm the CPU (the reset arms it; the shell puts the mode back)");
+    g_prog_load_return = 0;
+
+    g_cpu_reset_calls = 0;
+    snprintf(g_runprog_line, sizeof(g_runprog_line), "RUN-PROGRAM no-such-file");
+    capture_stdout(run_runprog, NULL, sink, sink_size);
+    CHECK(g_cpu_reset_calls == 0, "a missing file must not reset the CPU");
+}
+
 /* RUN-PROGRAM on a missing file: error, loader not called, CPU not armed. */
 static void check_run_missing_file(char *sink, size_t sink_size)
 {
@@ -495,6 +542,7 @@ static void test_run_program_path(void)
 
     check_run_prog_image(dir, sink, sizeof(sink));
     check_run_prog_two_bank(dir, sink, sizeof(sink));
+    check_run_prog_resets(dir, sink, sizeof(sink));
     check_run_missing_file(sink, sizeof(sink));
 
     /* Cleanup */
@@ -504,6 +552,10 @@ static void test_run_program_path(void)
     snprintf(p, sizeof(p), "%s/hello.bpun", dir);
     unlink(p);
     snprintf(p, sizeof(p), "%s/tool.prog", dir);
+    unlink(p);
+    snprintf(p, sizeof(p), "%s/two.prog", dir);
+    unlink(p);
+    snprintf(p, sizeof(p), "%s/one.prog", dir);
     unlink(p);
     rmdir(dir);
 }
