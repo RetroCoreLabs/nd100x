@@ -3053,6 +3053,96 @@ static bool mfbus_write_nd500_data_bytes(void *ctx, uint32_t logical_address,
 }
 
 /**
+ * The page fault of a DMEMRD (10B) or DMEMWR (11B) whose bytes did not all
+ * translate, for the servicer's host.find_data_fault.
+ *
+ * The two reads above use the non-faulting peek, which only says "no". To tell
+ * SINTRAN which page to bring in, the bytes are walked again with the walk every
+ * data access uses (nd500_mmu_translate), which records the fault the way an
+ * instruction's access does: the fault-location code, the physical segment and
+ * the direction, composed into the MMS status word exactly as the trap park
+ * (mfbus_cpu_step_inner) and the 26B answer-copy park compose it.
+ *
+ * THE PROCESS STAYS AS IT WAS PARKED. The walk raises the trap inside the CPU,
+ * which writes P1 and the trap_saved_* fields; the process the transfer is for is
+ * stopped on a monitor call, not on this fault, so those fields and the trap state
+ * are put back as they were afterwards. Only a page fault (46B) is reported; a
+ * protect violation or any other trap from the walk returns false, and the
+ * servicer then declines the transfer as before.
+ */
+static bool mfbus_find_nd500_data_fault(void *ctx, uint32_t logical, uint32_t count,
+                                        int is_write, NdbusDataFault *fault)
+{
+    NdbusNd5000 *nd = (NdbusNd5000 *)ctx;
+    if (nd == NULL || fault == NULL)
+    {
+        return false;
+    }
+
+    int slot = mfbus_slot_of(nd->station.number);
+    if (slot < 0 || !s_cpus[slot].present)
+    {
+        return false;
+    }
+    MfbusCpuSlot *c = &s_cpus[slot];
+
+    /* What raise_trap() changes, kept to be put back. */
+    uint32_t saved_p1         = c->cpu.P1;
+    uint32_t saved_fault_addr = c->cpu.trap_saved_fault_addr;
+    uint32_t saved_info       = c->cpu.trap_saved_info;
+    uint32_t saved_psn        = c->cpu.trap_saved_psn;
+    int      saved_is_write   = c->cpu.trap_saved_is_write;
+
+    c->cpu.instr_aborted = 0;
+    c->trap_captured     = false;
+
+    bool     found       = false;
+    uint32_t fault_addr  = 0u;
+    for (uint32_t i = 0; i < count; i++)
+    {
+        (void)nd500_mmu_translate(&c->cpu, logical + i, is_write ? 1 : 0, 0 /* data */);
+        if (c->cpu.instr_aborted)
+        {
+            fault_addr = logical + i;
+            found      = true;
+            break;
+        }
+    }
+
+    bool page_fault = found && c->trap_captured
+                      && c->trap_number_at_raise == NDBUS_TRAP_PAGE_FAULT;
+    if (page_fault)
+    {
+        fault->logical_address  = fault_addr;
+        fault->mms_status       = (c->cpu.trap_saved_is_write ? 0xA0000000u : 0x80000000u)
+                                  | (c->cpu.trap_saved_info & 0xFFu);
+        fault->physical_segment = (uint16_t)c->cpu.trap_saved_psn;
+    }
+
+    if (found)
+    {
+        LOG(LOG_CAT_MMS, LOG_INFO,
+            "MFbus: %s %s of %u byte(s) at logical 0x%08X: the walk stopped at 0x%08X on "
+            "trap %oB%s\n",
+            c->name, is_write ? "DMEMWR" : "DMEMRD", (unsigned)count, (unsigned)logical,
+            (unsigned)fault_addr, (unsigned)c->trap_number_at_raise,
+            page_fault ? " - a page fault, reported to SINTRAN" : " - not a page fault, declined");
+    }
+
+    /* Put the parked process back as it was. */
+    nd500_trap_clear();
+    c->trap_captured                = false;
+    c->cpu.instr_aborted            = 0;
+    c->cpu.P1                       = saved_p1;
+    c->cpu.trap_saved_fault_addr    = saved_fault_addr;
+    c->cpu.trap_saved_info          = saved_info;
+    c->cpu.trap_saved_psn           = saved_psn;
+    c->cpu.trap_saved_is_write      = saved_is_write;
+
+    return page_fault;
+}
+
+/**
  * Make the process a copy message names the loaded one, for MICFU 10B and 11B.
  *
  * Ported from RetroCore Nd500CpuProcessBridge.TryLoadNamedProcess: nothing to do
@@ -4148,6 +4238,7 @@ bool mfbus_add_nd5000(uint8_t station_number)
     nd->servicer.host.write_nd500_data_bytes = mfbus_write_nd500_data_bytes;
     nd->servicer.host.load_named_process     = mfbus_load_named_process;
     nd->servicer.host.cpu_is_executing       = mfbus_cpu_is_executing;
+    nd->servicer.host.find_data_fault        = mfbus_find_nd500_data_fault;
 
     /* Master clear, CPURES and microprogram start reach the CPU through these. */
     (void)ndbus_nd5000_set_cpu_hooks(nd, mfbus_reset_cpu_to_idle, mfbus_reset_cpu_to_idle, nd);
