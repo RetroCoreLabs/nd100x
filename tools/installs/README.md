@@ -11,6 +11,7 @@ answering its questions the way ND's install notes say, and then checks the resu
 | [`linkage-loader-h02/`](linkage-loader-h02/README.md) | Linkage-Loader H02 (ND 210319H02) | 1, from the archive | ND-100 + ND-5000 |
 | [`linker-b01/`](linker-b01/README.md) | LINKER B01 (ND 211224B01) | 1, from the archive | ND-100 + ND-5000 |
 | [`backup-manager-b02/`](backup-manager-b02/README.md) | Backup Manager B02 (ND 211226B02) | 6, from the archive | ND-100 + ND-5000 |
+| [`cobol-85-k01/`](cobol-85-k01/install.py) | COBOL-85 K01 (ND 210177K01); no installer on the floppy, so ND's COPY-DOMAIN way; needs steps 2 and 3. Installs, but the compiler prints nothing yet (see the script) | 1, from the archive | ND-100 + ND-5000 |
 
 ## The order
 
