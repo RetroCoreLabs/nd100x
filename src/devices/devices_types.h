@@ -45,7 +45,9 @@ extern void mms_write_physical_memory(int physical_address, uint16_t value, bool
 
 // ** Device **
 
-#define MAX_DEVICES     16
+/* Named DEVICE_LIST_MAX, not MAX_DEVICES: ndmonlib (mon_file_table.h) defines MAX_DEVICES 2048
+   for its device reservations, and src/ndmon includes both headers. */
+#define DEVICE_LIST_MAX 16
 #define MAX_DEVICE_NAME 64
 
 // IO Delay definitions
@@ -271,7 +273,7 @@ typedef struct Device {
 
 typedef struct
 {
-    Device *devices[MAX_DEVICES];
+    Device *devices[DEVICE_LIST_MAX];
     int count;
 } DeviceList;
 
