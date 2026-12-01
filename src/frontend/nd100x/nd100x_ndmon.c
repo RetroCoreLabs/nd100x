@@ -399,11 +399,12 @@ void nd100x_ndmon_set_command_line(int argc, char **argv)
 }
 
 void nd100x_ndmon_set_input(Nd100xNdmonReadChar read_char, Nd100xNdmonCharAvailable char_available,
-                            Nd100xNdmonInputEnded input_ended)
+                            Nd100xNdmonInputEnded input_ended, Nd100xNdmonPeekInput peek_input)
 {
     (void)read_char;
     (void)char_available;
     (void)input_ended;
+    (void)peek_input;
 }
 
 
