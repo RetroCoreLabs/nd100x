@@ -733,6 +733,28 @@ add_dependencies(test_movb cpu devices)
 
 add_test(NAME movb_tests COMMAND test_movb)
 
+add_executable(test_rdiv
+    test_rdiv.c
+)
+
+target_include_directories(test_rdiv PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${ND100X_SOURCE_DIR}/src
+    ${ND100X_SOURCE_DIR}/src/cpu
+    ${ND100X_SOURCE_DIR}/src/machine
+    ${ND100X_SOURCE_DIR}/src/devices
+    ${ND100X_SOURCE_DIR}/src/ndlib
+)
+
+target_link_libraries(test_rdiv PRIVATE
+    ${ND_LINK_GROUP_BEGIN} cpu machine devices debugger ndlib ${ND_LINK_GROUP_END} m)
+
+# cpu_types.h #includes the generated cpu_protos.h; force the cpu target (which
+# runs mkptypes to emit it) to build first.
+add_dependencies(test_rdiv cpu devices)
+
+add_test(NAME rdiv_tests COMMAND test_rdiv)
+
 # Shell mode: MON through ndmonlib (the library nd100_mon, src/ndmon/nd100x_ndmon.c) on the real CPU loop,
 # with the answers SINTRAN III gave the same ND-100 calls; and normal execution, where MON
 # traps to level 14. Only when ndmonlib is in the build (top CMakeLists.txt, ND100X_WITH_NDMON).

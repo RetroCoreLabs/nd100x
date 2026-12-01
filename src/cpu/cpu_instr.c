@@ -2016,20 +2016,20 @@ static void do_movew(uint16_t instr)
     {
     case 2:
     case 5:
-        destination_address = (destination_address | (gX << 16)) & 0xFFFFFF;
+        destination_address = (destination_address | ((uint32_t)gX << 16)) & 0xFFFFFF;
         is_destination_physical = true;
         break;
 
     case 6:
     case 7:
-        source_address = (source_address | (gA << 16)) & 0xFFFFFF;
+        source_address = (source_address | ((uint32_t)gA << 16)) & 0xFFFFFF;
         is_source_physical = true;
         break;
     case 8:
-        destination_address = (destination_address | (gX << 16)) & 0xFFFFFF;
+        destination_address = (destination_address | ((uint32_t)gX << 16)) & 0xFFFFFF;
         is_destination_physical = true;
 
-        source_address = (source_address | (gA << 16)) & 0xFFFFFF;
+        source_address = (source_address | ((uint32_t)gA << 16)) & 0xFFFFFF;
         is_source_physical = true;
         break;
     default:
@@ -7226,7 +7226,7 @@ void cpu_rdiv_org(uint16_t instr)
         return;
     }
 
-    dividend = ((int)gA << 16) | gD;
+    dividend = (int32_t)(((uint32_t)gA << 16) | (uint32_t)gD);
     result3 = div(dividend, divider);
     gA = result3.quot;
     gD = result3.rem;
@@ -7260,7 +7260,10 @@ static void rdiv(uint16_t instr)
      * two's-complement MAGNITUDE in A/D (minus |divisor| in the high word) and OR-set Z; the ND manual's
      * "divide-by-zero -> A/D unchanged" is an abstraction (magnitude == original for a POSITIVE dividend,
      * so they coincide there - which is why the old code passed only for positive dividends). */
-    int dividend = ((int)gA << 16) | (int)gD;
+    /* Build AD as an unsigned 32-bit word first: ((int)A << 16) with A >= 100000B shifts into the
+     * sign bit, which is undefined behaviour in C (the CI sanitizer stopped here). The conversion
+     * to int32_t is two's complement on every compiler nd100x builds with. */
+    int32_t dividend = (int32_t)(((uint32_t)gA << 16) | (uint32_t)gD);
     short divisor = ((instr & 0x0038) >> 3) ? (short)g_reg->reg[gPIL][((instr & 0x0038) >> 3)] : 0;
 
     int dividend_negative = (dividend < 0);

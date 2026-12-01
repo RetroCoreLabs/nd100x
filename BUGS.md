@@ -799,6 +799,14 @@ until no device answers, and on these four levels some device keeps answering. W
 to clear it, is not traced. The ND manual for TPE-MON (ND-30.005) has not been checked for what
 the test expects.
 
+The four messages also come before every pass of the CI test nd120_tpe_pipe (210523I01-XX-01D,
+ND-120/CX), so they are not what made that test fail on commit dbb5604 (run 46749435715). That
+failure was the UBSan stop at RDIV, `(int)A << 16` with A >= 100000B (fixed, test_rdiv). The
+negative dividend comes only on some runs: INSTRUCTION divides at 076623B by a count it measures
+against the clock, and that count changed on every one of 16 local runs (023446B to 060746B), so
+it depends on host speed. Which count makes the dividend at 076626B negative was not caught; the
+two failing local runs printed no registers.
+
 ## Command line (`src/frontend/nd100x/nd100x.c`)
 
 ### L1. With `--config`, a `--scsiN` given on the command line is dropped without a word (fixed)
