@@ -199,11 +199,25 @@ Nd100RunEnd nd100_run_execute(const Nd100RunRequest *req, Nd100RunResult *res)
         }
     }
 
-    if (end != ND100_RUN_ABORTED && glue.stop_text[0])
+    /* How it ended is read from the glue the calls went to: the host's with a host handler.
+     * MON 0B LEAVE writes a stop notice too ("Program exit"), so the notice alone does not
+     * tell a stop from the program's own end; program_ended does. */
+    const Nd100MonGlue *end_glue = req->mon_handler ? req->mon_glue : &glue;
+    if (end_glue)
+    {
+        if (end != ND100_RUN_ABORTED && end_glue->stop_text[0] && !end_glue->program_ended)
+        {
+            end = ND100_RUN_MON_STOP;
+        }
+        snprintf(res->text, sizeof res->text, "%s", end_glue->stop_text);
+    }
+    else if (end != ND100_RUN_ABORTED)
     {
         end = ND100_RUN_MON_STOP;
+        snprintf(res->text, sizeof res->text,
+                 "nd100_run: the CPU stopped, and the host handler's glue was not given "
+                 "(Nd100RunRequest.mon_glue): whether it was the program's own end is not known\n");
     }
-    snprintf(res->text, sizeof res->text, "%s", glue.stop_text);
     res->end = end;
 
     cpu_set_mon_handler_ctx(handler_before, context_before);

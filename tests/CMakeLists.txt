@@ -449,6 +449,22 @@ endif()
 add_dependencies(test_load_bpun ndlib)
 add_test(NAME load_bpun_tests COMMAND test_load_bpun)
 
+# How nd100_run_execute says a run ended: MON 0B gives ENDED, an unknown MON gives MON_STOP,
+# with no host handler and with one on a second thread that gives its glue (mon_glue).
+# POSIX-only (mkdtemp), like test_machine_config.
+if(ND100X_WITH_NDMON AND TARGET nd100_run AND NOT PLATFORM_WINDOWS)
+    find_package(Threads REQUIRED)
+    add_executable(test_run_end test_run_end.c)
+    # cpu first, then the debugger it calls when built WITH_DEBUGGER (the test reads the CPU's
+    # run mode, so cpu.c is taken from this first copy of libcpu), as nd100x itself links them.
+    target_link_libraries(test_run_end PRIVATE cpu)
+    if(TARGET debugger AND DEBUGGER_ENABLED)
+        target_link_libraries(test_run_end PRIVATE debugger)
+    endif()
+    target_link_libraries(test_run_end PRIVATE nd100_run Threads::Threads)
+    add_test(NAME run_end_tests COMMAND test_run_end)
+endif()
+
 
 # Winchester disc controller unit tests
 #

@@ -65,7 +65,8 @@ Nd100LoadResult nd100_run_load(const char *path, bool verbose, Nd100Loaded *out,
 
 /* How a run ended. */
 typedef enum Nd100RunEnd {
-    ND100_RUN_ENDED = 0,   /* the CPU stopped with no stop notice: the program's own end */
+    ND100_RUN_ENDED = 0,   /* the program's own end: MON 0B, 70B starting another, or the CPU
+                            * stopped with no stop notice */
     ND100_RUN_MON_STOP,    /* a monitor call stopped it (Nd100RunResult.text says which) */
     ND100_RUN_ABORTED,     /* the caller's stop flag */
     ND100_RUN_LOAD_FAILED  /* nd100_run_program only: not loaded, or a held :BPUN (why[]) */
@@ -83,6 +84,10 @@ typedef struct Nd100RunRequest {
      * its stop notice into the result. The handler the CPU had is put back at the end. */
     CpuMonHandlerCtx mon_handler;
     void *mon_context;
+    /* The glue mon_handler hands the calls to: how the run ended (program_ended, stop_text) is
+     * read from it. Must be given with mon_handler: without it the end is not known, and the
+     * run says so (ND100_RUN_MON_STOP with that text). Not used when mon_handler is NULL. */
+    Nd100MonGlue *mon_glue;
 } Nd100RunRequest;
 
 typedef struct Nd100RunResult {

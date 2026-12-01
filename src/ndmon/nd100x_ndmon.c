@@ -199,11 +199,21 @@ void nd100_mon_glue_call(void *context, uint16_t mon_number)
         /* The program started another one (70B with a program name) and ends here, as under
          * SINTRAN III; the shell loads the next one when the machine loop stops. */
         s_started = 0;
+        if (glue)
+        {
+            glue->program_ended = 1;
+        }
         cpu_set_run_mode(CPU_SHUTDOWN);
         return;
     }
     if (ctx.halt_requested)
     {
+        /* MON 0B LEAVE also halts with a notice ("Program exit"); program_ended says it was
+         * the program's own end and not a stop by another call. */
+        if (glue)
+        {
+            glue->program_ended = ctx.program_ended ? 1 : 0;
+        }
         ndmon_stop(glue, mon_number, ctx.halt_reason, ctx.halt_reason != NULL);
         return;
     }
