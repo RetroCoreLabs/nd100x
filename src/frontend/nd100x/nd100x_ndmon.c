@@ -84,6 +84,9 @@ static void ndmon_write_word(void *cpu, uint16_t word_addr, uint16_t val)
 /* The console ndmonlib writes the program's terminal bytes to, and reads them from once
  * nd100x_ndmon_set_input has given the input side (1B InByte). */
 static ConsoleIO s_console;
+/* The shell's starter, and whether it took a program on the call being handled. */
+static Nd100xNdmonStartProgram s_starter;
+static int s_started;
 static Nd100xNdmonInputEnded s_input_ended;
 
 static void ndmon_mon_handler(uint16_t mon_number)
@@ -115,6 +118,50 @@ static void ndmon_mon_handler(uint16_t mon_number)
 
     (void)mon_nd100_dispatch(&ctx, &c);
 
+    /* ND100X_MON_TRACE set: one line a call on stderr, the registers before and after and the
+     * skip, so the calls a program makes before it stops can be read in order. */
+    static int s_trace = -1;
+    if (s_trace < 0)
+    {
+        s_trace = getenv("ND100X_MON_TRACE") != NULL;
+    }
+    if (s_trace)
+    {
+        fprintf(stderr, "[MON %oB] P=%06o in A=%06o D=%06o T=%06o X=%06o out A=%06o D=%06o T=%06o X=%06o%s%s\n",
+                (unsigned)mon_number, (unsigned)ctx.instruction_address, (unsigned)gA, (unsigned)gD,
+                (unsigned)gT, (unsigned)gX, (unsigned)c.a, (unsigned)c.d, (unsigned)c.t, (unsigned)c.x,
+                c.skip == 1 ? " skip" : "", ctx.wait_requested ? " wait" : "");
+        /* ND100X_MON_TRACE=2: also the 40B words from A, 10B from T and 20B from X (data space),
+         * for calls that pass an address in a register (a text, a list) */
+        if (getenv("ND100X_MON_TRACE")[0] == '2')
+        {
+            fprintf(stderr, "   @A:");
+            for (uint16_t k = 0; k < 040u; k++)
+            {
+                fprintf(stderr, " %06o", (unsigned)ndmon_read_word(NULL, (uint16_t)(gA + k)));
+            }
+            fprintf(stderr, "\n   @T:");
+            for (uint16_t k = 0; k < 010u; k++)
+            {
+                fprintf(stderr, " %06o", (unsigned)ndmon_read_word(NULL, (uint16_t)(gT + k)));
+            }
+            fprintf(stderr, "\n   @X:");
+            for (uint16_t k = 0; k < 020u; k++)
+            {
+                fprintf(stderr, " %06o", (unsigned)ndmon_read_word(NULL, (uint16_t)(gX + k)));
+            }
+            fprintf(stderr, "\n");
+        }
+    }
+
+    if (ctx.halt_requested && ctx.program_ended && s_started)
+    {
+        /* The program started another one (70B with a program name) and ends here, as under
+         * SINTRAN III; the shell loads the next one when the machine loop stops. */
+        s_started = 0;
+        cpu_set_run_mode(CPU_SHUTDOWN);
+        return;
+    }
     if (ctx.halt_requested)
     {
         ndmon_stop(mon_number, ctx.halt_reason, ctx.halt_reason != NULL);
@@ -233,7 +280,60 @@ void nd100x_ndmon_get_terminal_type(void)
     mon_shell_get_terminal_type(stdout, ND100X_OWN_TERMINAL);
 }
 
+void nd100x_ndmon_set_command_line(int argc, char **argv)
+{
+    /* What device 0 gives a program (MON 1B T 0): the rest of the command line from the space
+     * after the program name, then CR (ndmonlib adds the CR). Measured under SINTRAN III VSX/500 L
+     * on nd100x, nd-lang probe MONPN: "PMONPN HELLO:C" gave " HELLO:C" CR. This shell splits the
+     * line at spaces, so the words are joined again with one space each; what SINTRAN III gives
+     * for several spaces in a row was not measured. */
+    char line[256];
+    size_t n = 0;
+    line[0] = 0;
+    for (int i = 0; i < argc && argv && argv[i]; i++)
+    {
+        int w = snprintf(line + n, sizeof line - n, " %s", argv[i]);
+        if (w < 0 || (size_t)w >= sizeof line - n) break;
+        n += (size_t)w;
+    }
+    nd100x_ndmon_set_command_text(line);
+}
+
+void nd100x_ndmon_set_command_text(const char *text)
+{
+    mon_set_command_buffer(text ? text : "");
+    /* The scratch file is 100B when a program starts (ndmonlib mon_ensure_scratch_file); the
+     * end of the program before (MON 0B) closed it, and nd100x_ndmon_enable's file-table
+     * reset closed the one mon_init opened. Without it the program's first own file got 100B,
+     * where SINTRAN III gives 101B, and PLANC-100-C took its source file for the scratch file. */
+    mon_ensure_scratch_file();
+}
+
+
+static int ndmon_start_program(const char *name, const char *args)
+{
+    const int r = s_starter ? s_starter(name, args) : -1;
+    s_started = (r == 0);
+    return r;
+}
+
+void nd100x_ndmon_set_starter(Nd100xNdmonStartProgram fn)
+{
+    s_starter = fn;
+    mon_set_start_program(fn ? ndmon_start_program : NULL);
+}
+
 #else /* no ndmonlib in this build */
+
+void nd100x_ndmon_set_command_text(const char *text)
+{
+    (void)text;
+}
+
+void nd100x_ndmon_set_starter(Nd100xNdmonStartProgram fn)
+{
+    (void)fn;
+}
 
 void nd100x_ndmon_set_terminal_type(int argc, char **argv)
 {
@@ -246,6 +346,12 @@ void nd100x_ndmon_set_terminal_type(int argc, char **argv)
 void nd100x_ndmon_get_terminal_type(void)
 {
     nd100x_ndmon_set_terminal_type(0, NULL);
+}
+
+void nd100x_ndmon_set_command_line(int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
 }
 
 void nd100x_ndmon_set_input(Nd100xNdmonReadChar read_char, Nd100xNdmonCharAvailable char_available,

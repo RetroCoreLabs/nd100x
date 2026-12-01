@@ -89,6 +89,22 @@ void nd100x_ndmon_get_terminal_type(void)
 {
     g_get_term_calls++;
 }
+/* RUN-PROGRAM hands the words after the name to ndmonlib (nd100x_ndmon.c); recorded here,
+ * tested in test_ndmon_shell.c with ndmonlib. */
+static int g_cmdline_argc = -1;
+void nd100x_ndmon_set_command_line(int argc, char **argv)
+{
+    (void)argv;
+    g_cmdline_argc = argc;
+}
+void nd100x_ndmon_set_command_text(const char *text)
+{
+    (void)text;
+}
+void nd100x_ndmon_set_starter(Nd100xNdmonStartProgram fn)
+{
+    (void)fn;
+}
 
 /* STARTADDR is a real global in cpu.c; define it here so the test links. */
 uint16_t g_start_addr = 0;

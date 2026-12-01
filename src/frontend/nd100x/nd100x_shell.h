@@ -60,6 +60,12 @@
  */
 int nd100x_shell_run(const char *nd100_root, const char *script_path);
 
+/* A program the running one started (70B with a program name) waits to be loaded. */
+int nd100x_shell_next_pending(void);
+
+/* Loads that program with RUN-PROGRAM's loader; SHELL_RESULT_RUN when the CPU is armed. */
+int nd100x_shell_start_next(void);
+
 #include "../../ndlib/nd_radix.h"
 
 /* The radix the shell prints numbers in (--radix, shell command RADIX); octal by default */

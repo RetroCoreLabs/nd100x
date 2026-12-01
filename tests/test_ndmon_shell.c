@@ -590,6 +590,32 @@ static void test_1b_terminal_input(void)
     nd100x_ndmon_set_input(NULL, NULL, NULL);
 }
 
+/* 1B T 0 after RUN-PROGRAM with words after the name, as SINTRAN III gave it (nd-lang probe
+ * MONPN on lane 2): the space, the text, CR, each with even parity; then the terminal. */
+static void test_1b_device0_command_line(void)
+{
+    printf("1B InByte device 0 after RUN-PROGRAM <name> C\n");
+    char w[] = "C";
+    char *argv[] = {w};
+    nd100x_ndmon_set_command_line(1, argv);
+    nd100x_ndmon_set_input(fake_read_char, fake_char_available, fake_input_ended);
+    static const uint16_t want[] = {0240, 0303, 0215, 0321};
+    for (int k = 0; k < 4; k++)
+    {
+        put(PROG, OP_SAT(0));
+        put(PROG + 1, OP_SAA(0));
+        uint16_t mon_at = put_call_tail(PROG + 2, 1);
+        s_in_byte = 0321; /* typed on the terminal after the line */
+        s_in_tries = 0;
+        s_in_ended = false;
+        (void)run_program();
+        char got = returned_where(mon_at);
+        printf("  read %d: %c A=%06o\n", k, got, gA);
+        CHECK(got == 'S' && gA == want[k], "1B T 0: space, C, CR with parity, then the terminal");
+    }
+    nd100x_ndmon_set_input(NULL, NULL, NULL);
+}
+
 int main(void)
 {
     printf("=== MON through ndmonlib in shell mode ===\n");
@@ -612,6 +638,7 @@ int main(void)
     test_16b_terminal_type();
     test_312b_262b();
     test_1b_terminal_input();
+    test_1b_device0_command_line();
 
     /* Back to normal: the handler is gone again. */
     test_normal_mode_traps_to_level_14();

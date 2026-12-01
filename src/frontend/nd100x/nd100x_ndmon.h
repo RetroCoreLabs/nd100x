@@ -64,4 +64,19 @@ bool nd100x_ndmon_available(void);
 void nd100x_ndmon_set_terminal_type(int argc, char **argv);
 void nd100x_ndmon_get_terminal_type(void);
 
+/* Called by RUN-PROGRAM before each program. The text after the program name on the line
+ * (argv[0..argc-1], the words after the name), as the program reads it from device 0 (MON 1B
+ * T 0): a space before each word, then CR. Also opens the scratch file as 100B, as SINTRAN III
+ * has it at a program's start. Without ndmonlib in the build it does nothing. */
+void nd100x_ndmon_set_command_line(int argc, char **argv);
+
+/* The same, from the text as it stands (the rest of a 70B line from the space after the
+ * program name, every space kept: nd-lang probe MONPU on lane 2). */
+void nd100x_ndmon_set_command_text(const char *text);
+
+/* The starter ndmonlib calls when a program names another program in 70B (mon_set_start_program):
+ * 0 it will start once the caller has ended, 1 no such program, other values: cannot tell. */
+typedef int (*Nd100xNdmonStartProgram)(const char *name, const char *args);
+void nd100x_ndmon_set_starter(Nd100xNdmonStartProgram fn);
+
 #endif /* ND100X_NDMON_H */

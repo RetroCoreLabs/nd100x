@@ -357,6 +357,8 @@ static bool resolve_program_file(const char *dir, const char *name, char *out, s
 /**
  * Load and run a BPUN program file
  */
+static int run_program_file(const char *search_dir, const char *filename);
+
 static int cmd_run_program(const char *nd100_root, int argc, char **argv)
 {
 
@@ -366,9 +368,70 @@ static int cmd_run_program(const char *nd100_root, int argc, char **argv)
         return -1;
     }
 
-    const char *filename = argv[1];
-    const char *search_dir = nd100_root ? nd100_root : ".";
+    /* The words after the name are the program's command line, read from device 0. */
+    nd100x_ndmon_set_command_line(argc - 2, argv + 2);
+    return run_program_file(nd100_root ? nd100_root : ".", argv[1]);
+}
 
+/* The program a running one started through 70B (shell_start_program), loaded when it ends. */
+static char s_root[512] = ".";
+static char s_next_name[64];
+static char s_next_args[256];
+static int s_next_pending;
+
+/* ndmonlib's starter (mon_set_start_program): a name that resolves to a program file as
+ * RUN-PROGRAM resolves it is noted and started when the caller has ended (0); a name no file in
+ * the directory starts with is no program (1, SINTRAN III: NO SUCH FILE NAME); any other name
+ * (it shortens a file name: SINTRAN's abbreviation rule for 70B was not measured) cannot be
+ * told (-1, the caller stops by name). */
+static int shell_start_program(const char *name, const char *args)
+{
+    char path[512];
+    if (resolve_program_file(s_root, name, path, sizeof path))
+    {
+        snprintf(s_next_name, sizeof s_next_name, "%s", name);
+        snprintf(s_next_args, sizeof s_next_args, "%s", args ? args : "");
+        s_next_pending = 1;
+        return 0;
+    }
+    DIR *d = opendir(s_root);
+    if (!d)
+    {
+        return -1;
+    }
+    const size_t n = strlen(name);
+    int starts = 0;
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL)
+    {
+        if (strncasecmp(e->d_name, name, n) == 0)
+        {
+            starts = 1;
+        }
+    }
+    closedir(d);
+    return starts ? -1 : 1;
+}
+
+int nd100x_shell_next_pending(void)
+{
+    return s_next_pending;
+}
+
+int nd100x_shell_start_next(void)
+{
+    if (!s_next_pending)
+    {
+        return -1;
+    }
+    s_next_pending = 0;
+    nd100x_ndmon_set_command_text(s_next_args);
+    return run_program_file(s_root, s_next_name);
+}
+
+/* Load a program file and arm the CPU (RUN-PROGRAM, and a program started through 70B). */
+static int run_program_file(const char *search_dir, const char *filename)
+{
     /* Resolve the typed name to a real file. "run mac" -> "MAC.BPUN". */
     char filepath[512];
     if (!resolve_program_file(search_dir, filename, filepath, sizeof(filepath)))
@@ -740,6 +803,9 @@ int nd100x_shell_run(const char *nd100_root, const char *script_path)
 #ifdef HAVE_READLINE
     using_history();
 #endif
+
+    snprintf(s_root, sizeof s_root, "%s", nd100_root ? nd100_root : ".");
+    nd100x_ndmon_set_starter(shell_start_program);
 
     /* Execute script if provided */
     if (script_path)

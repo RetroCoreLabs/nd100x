@@ -1929,6 +1929,7 @@ int main(int argc, char *argv[])
     // Run the machine until it stops
     CPURunMode run_mode = cpu_get_run_mode();
 
+next_program:
     while (run_mode != CPU_SHUTDOWN)
     {
         run_mode = cpu_get_run_mode();
@@ -2083,6 +2084,17 @@ int main(int argc, char *argv[])
                     }
                 }
             }
+        }
+    }
+
+    // Shell mode: the program started another one through 70B and ended; that one is loaded
+    // with RUN-PROGRAM's loader and the machine runs on.
+    if (config.shellEnabled && nd100x_shell_next_pending())
+    {
+        if (nd100x_shell_start_next() == SHELL_RESULT_RUN)
+        {
+            run_mode = cpu_get_run_mode();
+            goto next_program;
         }
     }
 
