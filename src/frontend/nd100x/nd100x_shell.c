@@ -488,16 +488,18 @@ static int run_program_file(const char *search_dir, const char *filename)
             fprintf(stderr, "Could not read :PROG header - not running.\n");
             return -1;
         }
+        /* Every :PROG gets page tables 1 and 2, as SINTRAN gives a background program
+         * (machine_prog_map_two_bank, machine.c, has the sources). Bank 2 of a two-bank
+         * file is put in the second 64K words of physical memory; for a one-bank file those
+         * 64K words are zero, as SINTRAN III showed a one-bank program through page table 2
+         * (measured with PED-ENG-J, see machine.c). */
+        if (machine_prog_map_two_bank(filepath, SHELL_BANK2_PHYS_BASE, true) < 0)
+        {
+            fprintf(stderr, "Could not load Bank 2 of '%s' - not running.\n", filepath);
+            return -1;
+        }
         if (phdr.twoBank)
         {
-            /* Bank 2 goes behind the alternative page table, as SINTRAN gives a two-bank
-             * program page tables 1 and 2 (machine_prog_map_two_bank, machine.c, has the
-             * sources). Bank 2 is put in the second 64K words of physical memory. */
-            if (machine_prog_map_two_bank(filepath, SHELL_BANK2_PHYS_BASE, true) < 0)
-            {
-                fprintf(stderr, "Could not load Bank 2 of '%s' - not running.\n", filepath);
-                return -1;
-            }
             char b2a[24];
             char b2b[24];
             printf("2-bank program: Bank 2 %s..%s on the alternative page table.\n",

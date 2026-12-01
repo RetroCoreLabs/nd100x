@@ -50,6 +50,18 @@
  *
  * Words to load per bank = (Last - First) + 1. A 1-bank image has
  * First Bank 2 == 0xFFFF and Last Bank 2 == 0x0000 (no data).
+ *
+ * When SINTRAN III loads a Bank 2: the routine behind RECOVER, DUMP and the two-bank recover
+ * (2BREC 013641B, 2BDBR 013635B, 2BSRE 013637B, 2BDUM 013631B in SYMBOL-1-LIST of SINTRAN III
+ * VSX/500 L; resident code, NDInsight tools/sintran-segment-carver/versions/L-VSX-500/resident/
+ * SINTRAN-DATA_commoncode.bin) reads the header words through X and does, from 013703B:
+ *   LDD ,X 4 / SKP IF DD MGRE SA / JMP (no Bank 2)   - Bank 2 only when Last >= First, unsigned
+ *   LDT ,X 6 / SKP IF DT EQL 0  / JMP (no Bank 2)    - and only when word 6 is 0
+ * Bank 1 is checked the same way from 013667B (LDD ,X 2 / SKP IF DD MGRE SA). So FFFF/0000 is
+ * one case of "Last below First", and a file whose words 4 to 7 are 0 0 1 0 (FMAC-1920C,
+ * DITAP:PROG on cv/BD.IMG) has no Bank 2. What word 6 means to SINTRAN is not known (this file
+ * calls words 6 and 7 the debug part); only that a word 6 other than 0 leaves Bank 2 out is read
+ * from the code. That X points at header word 0 is an inference from the Bank 1 test at X+2.
  */
 
 #include <stdio.h>
@@ -138,12 +150,13 @@ static int load_bank(FILE *f, uint32_t phys_base, uint16_t first, uint16_t last,
     return count;
 }
 
-/* Read header words 0..5 from the current position (file offset 0) into *hdr.
+/* Read header words 0..6 from the current position (file offset 0) into *hdr (word 6 only
+ * decides whether there is a Bank 2).
  * Returns false on a short file. */
 static bool read_header(FILE *f, PROG_Header *hdr)
 {
-    int w[6];
-    for (int i = 0; i < 6; i++)
+    int w[7];
+    for (int i = 0; i < 7; i++)
     {
         w[i] = read_be16(f);
         if (w[i] < 0)
@@ -157,8 +170,9 @@ static bool read_header(FILE *f, PROG_Header *hdr)
     hdr->lastBank1 = (uint16_t)w[3];
     hdr->firstBank2 = (uint16_t)w[4];
     hdr->lastBank2 = (uint16_t)w[5];
-    /* 1-bank sentinel: first==0xFFFF, last==0x0000 -> no Bank 2. */
-    hdr->twoBank = !(hdr->firstBank2 == 0xFFFF && hdr->lastBank2 == 0x0000);
+    /* SINTRAN III's rule (header comment above): a Bank 2 only when Last Bank 2 >= First
+     * Bank 2 (unsigned; the 1-bank sentinel FFFF/0000 is one case of it) and word 6 is 0. */
+    hdr->twoBank = (hdr->lastBank2 >= hdr->firstBank2) && (w[6] == 0);
     return true;
 }
 

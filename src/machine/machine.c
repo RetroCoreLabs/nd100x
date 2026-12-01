@@ -930,6 +930,17 @@ int machine_prog_map_two_bank(const char *image_file, uint32_t phys_base, bool v
             (unsigned)phys_base);
         return -1;
     }
+    /* The 64K words behind page table 2 start as zero; a 1-bank file (prog_load_bank2
+     * returns 0) leaves them so. Measured for a 1-bank program on SINTRAN III VSX/500 L
+     * (lane 2): PED-ENG-J at its MON 34B after MON 33B (status bit 0 set) saw all 64K words
+     * of its data space as 0 through the alternative page table, while its program stayed
+     * in page table 1; nd-lang docs/measurements/nd100-compilers-shell-2026-11-30.md
+     * section 14. Readable (an unmapped page dumps as 177777B) and written by PED-ENG-J,
+     * which clears words there that are code words in page table 1. */
+    for (uint32_t a = 0; a < 0x10000u; a++)
+    {
+        mms_write_physical_memory((int)(phys_base + a), 0, false);
+    }
     if (prog_load_bank2(image_file, phys_base, verbose) < 0)
     {
         LOG(LOG_CAT_MACHINE, LOG_ERROR, "Error loading Bank 2 of '%s'\n", image_file);
