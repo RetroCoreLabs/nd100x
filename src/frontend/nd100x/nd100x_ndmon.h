@@ -72,10 +72,16 @@ void nd100x_ndmon_set_terminal_type(int argc, char **argv);
 void nd100x_ndmon_get_terminal_type(void);
 
 /* SHELL-PARITY: the shell's own command, not SINTRAN's. argv[0] is the command word, argv[1]
- * ADD, STRIP, CHECK, COPY-IN or COPY-OUT. Done by ndmonlib (mon_parity_command, the same code
+ * ADD, STRIP, CHECK, COPY-IN, COPY-OUT, FLAG or UNFLAG. Done by ndmonlib (mon_parity_command, the same code
  * as nd500x's shell and the ndparity program); ADD, STRIP and CHECK take host file names, as
  * this shell's other commands do. ndmonlib docs/parity.md. */
 void nd100x_ndmon_parity(int argc, char **argv);
+
+/* True for a host file name that is a side file NAME.TYPE.xat (or .xat.bad, .xat.tmp), which
+ * holds a file's keys such as "ndfs.parity" and is never a file of its own: ndmonlib
+ * mon_xat_is_side_file. The shell's listings and name lookups skip it. False without ndmonlib
+ * in the build, which knows no side files. */
+bool nd100x_ndmon_is_side_file(const char *name);
 
 /* Called by RUN-PROGRAM before each program. The text after the program name on the line
  * (argv[0..argc-1], the words after the name), as the program reads it from device 0 (MON 1B

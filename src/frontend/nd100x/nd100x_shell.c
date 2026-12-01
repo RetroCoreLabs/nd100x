@@ -218,6 +218,11 @@ static int cmd_list_files(const char *nd100_root, int argc, char **argv)
     int count = 0;
     while ((entry = readdir(dir)) != NULL)
     {
+        /* NAME.TYPE.xat (and .xat.bad, .xat.tmp) is a side file, not a file of its own */
+        if (nd100x_ndmon_is_side_file(entry->d_name))
+        {
+            continue;
+        }
         /* Match pattern */
         bool match = false;
         if (strcmp(pattern, "*") == 0)
@@ -306,6 +311,10 @@ static bool resolve_program_file(const char *dir, const char *name, char *out, s
     {
         /* No d_type filter here - it is not portable (MinGW lacks it); the
          * final stat() below rejects non-files. */
+        if (nd100x_ndmon_is_side_file(e->d_name))
+        {
+            continue;  /* a side file NAME.TYPE.xat is never a program */
+        }
         int rank = 99;
         if (strcasecmp(e->d_name, name) == 0)
         {

@@ -33,6 +33,7 @@
 #include <ndmon/mon_command.h>
 #include <ndmon/mon_config.h>
 #include <ndmon/mon_file_table.h>
+#include <ndmon/mon_xat.h>
 #include <ndmon/mon_terminal_types.h>
 #include <ndmon/mon_parity.h>
 #endif
@@ -293,6 +294,11 @@ void nd100x_ndmon_parity(int argc, char **argv)
     mon_parity_command(stdout, "SHELL-PARITY", argc - 1, argv + 1, 0);
 }
 
+bool nd100x_ndmon_is_side_file(const char *name)
+{
+    return mon_xat_is_side_file(name);
+}
+
 void nd100x_ndmon_set_command_line(int argc, char **argv)
 {
     /* What device 0 gives a program (MON 1B T 0): the rest of the command line from the space
@@ -367,6 +373,12 @@ void nd100x_ndmon_parity(int argc, char **argv)
     (void)argv;
     printf("This nd100x was built without ndmonlib (external/ndmonlib is not checked out); "
            "SHELL-PARITY is not there. The ndparity program of ndmonlib does the same.\n");
+}
+
+bool nd100x_ndmon_is_side_file(const char *name)
+{
+    (void)name;
+    return false;
 }
 
 void nd100x_ndmon_set_command_line(int argc, char **argv)

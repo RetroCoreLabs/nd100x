@@ -100,6 +100,12 @@ void nd100x_ndmon_parity(int argc, char **argv)
     g_parity_argc = argc;
     snprintf(g_parity_last, sizeof g_parity_last, "%s", argc >= 2 ? argv[argc - 1] : "");
 }
+/* Side files NAME.TYPE.xat are known by ndmonlib (mon_xat_is_side_file, tested there); this
+ * stand-in for the test without ndmonlib takes a name with ".xat" in it as one. */
+bool nd100x_ndmon_is_side_file(const char *name)
+{
+    return strstr(name, ".xat") != NULL;
+}
 /* RUN-PROGRAM hands the words after the name to ndmonlib (nd100x_ndmon.c); recorded here,
  * tested in test_ndmon_shell.c with ndmonlib. */
 static int g_cmdline_argc = -1;
