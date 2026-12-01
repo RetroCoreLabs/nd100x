@@ -1237,6 +1237,26 @@ typedef void (*CpuMonHandler)(uint16_t mon_number);
  */
 void cpu_set_mon_handler(CpuMonHandler handler);
 
+/*
+ * The MON handler with a context pointer: the same as CpuMonHandler, and the context given with
+ * it is passed back on every call (docs/RUN-PROGRAM-LIBRARY.md: sintranx passes its program
+ * record, the shell the glue of src/ndmon). It runs inside the MON instruction on the thread
+ * that runs the CPU and may block; nothing else runs this CPU until it returns. When set it is
+ * used instead of a CpuMonHandler. nd100x has one CPU per process (its registers are globals),
+ * so there is no CPU argument.
+ */
+typedef void (*CpuMonHandlerCtx)(void *context, uint16_t mon_number);
+
+/**
+ * @brief Set or clear (NULL) the MON handler with a context; see CpuMonHandlerCtx.
+ */
+void cpu_set_mon_handler_ctx(CpuMonHandlerCtx handler, void *context);
+
+/**
+ * @brief The handler with a context now set (NULL: none), and its context in *context.
+ */
+CpuMonHandlerCtx cpu_get_mon_handler_ctx(void **context);
+
 /**
  * @brief Enable or disable CPU throttling to cpu_throttle_mhz, logging the new state.
  * @param enabled True to throttle the CPU to real-time speed, false to run at full speed.

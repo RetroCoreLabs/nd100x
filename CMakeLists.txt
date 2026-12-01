@@ -411,7 +411,12 @@ endif()
 # and a MON in shell mode stops the program and says that ndmonlib is not built in.
 # Not for the browser build (nd100wasm has no shell mode).
 set(ND100X_WITH_NDMON OFF)
-if(NOT BUILD_WASM AND EXISTS "${CMAKE_CURRENT_LIST_DIR}/external/ndmonlib/CMakeLists.txt")
+if(NOT BUILD_WASM AND TARGET mon)
+    # The parent build already has ndmonlib (sintranx): use that one, so one ndmonlib is
+    # linked and one SINTRAN state exists in the process (docs/RUN-PROGRAM-LIBRARY.md).
+    set(ND100X_WITH_NDMON ON)
+    message(STATUS "ndmonlib: using the parent build's mon target")
+elseif(NOT BUILD_WASM AND EXISTS "${CMAKE_CURRENT_LIST_DIR}/external/ndmonlib/CMakeLists.txt")
     set(NDMONLIB_BUILD_TESTS OFF CACHE BOOL "" FORCE)
     add_subdirectory(external/ndmonlib ${CMAKE_BINARY_DIR}/ndmonlib EXCLUDE_FROM_ALL)
     set(ND100X_WITH_NDMON ON)
@@ -420,6 +425,11 @@ else()
     message(STATUS "ndmonlib not built: external/ndmonlib not checked out "
                    "(git submodule update --init external/ndmonlib); "
                    "MON in shell mode stops the program")
+endif()
+
+# The MON glue and the run-one-program call (src/ndmon): libraries, for the shell and sintranx.
+if(NOT BUILD_WASM)
+    add_subdirectory(src/ndmon)
 endif()
 
 # Add frontend subdirectories conditionally

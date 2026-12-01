@@ -24,6 +24,20 @@
 #include <stdint.h>
 #include <stdint.h>
 
+struct MonSession;
+
+/* The context of nd100_mon_glue_call (library nd100_mon, docs/RUN-PROGRAM-LIBRARY.md). */
+typedef struct Nd100MonGlue {
+    struct MonSession *session; /* the session the calls are made for; NULL: the console session */
+    int collect_stop;           /* 1: the stop notice goes into stop_text, not to stderr */
+    char stop_text[4096];       /* the stop notice of the call that stopped the program */
+} Nd100MonGlue;
+
+/* The MON handler with a context (CpuMonHandlerCtx): the CPU's registers into ndmonlib's call
+ * and back. context is an Nd100MonGlue*, or NULL (the console session, notices on stderr).
+ * sintranx gives its own handler and calls this one on its SINTRAN thread. */
+void nd100_mon_glue_call(void *context, uint16_t mon_number);
+
 /* Where ndmonlib writes the terminal bytes of a program (2B, 22B, 162B to the own terminal):
  * called once per byte. NULL leaves ndmonlib's own console (stdout). */
 typedef void (*Nd100xNdmonWriteChar)(void *ctx, int ch);

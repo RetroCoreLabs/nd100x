@@ -24,6 +24,7 @@
 
 #include "nd100x_shell.h"
 #include "nd100x_ndmon.h"
+#include "nd100_run.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -361,9 +362,7 @@ static bool resolve_program_file(const char *dir, const char *name, char *out, s
     return true;
 }
 
-/* Physical word address of Bank 2 of a 2-bank :PROG in shell mode: the second 64K words,
- * right above Bank 1 (which the loader puts at physical = virtual). */
-#define SHELL_BANK2_PHYS_BASE 0x10000u
+/* Bank 2 of a 2-bank :PROG: ND100_RUN_BANK2_PHYS_BASE (src/ndmon/nd100_run.h). */
 
 /**
  * Load and run a BPUN program file
@@ -452,141 +451,63 @@ static int run_program_file(const char *search_dir, const char *filename)
         return -1; /* CPU is NOT armed - shell stays at the prompt */
     }
 
-    /* Hard pre-check: program_load()/LoadBPUN() print an error but return 0 on
-     * a failed fopen (STARTADDR stays 0), so their return value cannot be
-     * trusted to gate execution. Verify the file is actually readable here so
-     * we never arm the CPU on a file we could not open. */
-    FILE *probe = fopen(filepath, "rb");
-    if (!probe)
+    /* The loader is the run library's (src/ndmon/nd100_run.c, nd100_run_load); its messages
+     * come back in why[] and are printed here as before. */
+    char why[640];
+    if (!nd100_run_can_open(filepath, why, sizeof why))
     {
-        fprintf(stderr, "Cannot open '%s': %s\n", filepath, strerror(errno));
+        fprintf(stderr, "%s\n", why);
         return -1;
     }
-    fclose(probe);
-
-    /* Each program starts on the CPU as a fresh start leaves it: registers 0, paging off, PCR 0,
-     * new empty page tables. Without this a 2-bank :PROG left paging on and its page tables
-     * behind (machine_prog_map_two_bank), and the next 1-bank program ran through them.
-     * cpu_reset() is the reset nd100x already has (cpu.c); it sets the same state as cpu_init():
-     * local memory cleared to 0, the memory banks kept. The program is loaded after it. It also
-     * arms the CPU (CPU_RUNNING), so
-     * the run mode the shell had is put back: only a successful load below arms the CPU. */
-    const CPURunMode mode_before = cpu_get_run_mode();
-    cpu_reset();
-    cpu_set_run_mode(mode_before);
 
     printf("Loading %s...\n", filepath);
 
-    /* Determine file type by extension. */
-    const char *ext = strrchr(filepath, '.');
-    bool is_prog = (ext && strcasecmp(ext, ".prog") == 0);
-
-    if (is_prog)
+    Nd100Loaded ld;
+    const Nd100LoadResult lr = nd100_run_load(filepath, true, &ld, why, sizeof why);
+    if (lr == ND100_LOAD_FAILED)
     {
-        /* SINTRAN :PROG loadable image. program_load() writes the Bank 1 image
-         * and sets STARTADDR to the real entry; the entry also comes from the
-         * header via GetLastPROGHeader(). :PROG has no BPUN-style action field -
-         * it always autostarts at its start address. */
-        if (machine_program_load(BOOT_PROG, 0, filepath, true, 0, false) < 0)
+        if (ld.no_start)
         {
-            fprintf(stderr, "Could not load :PROG '%s' - not running.\n", filepath);
-            return -1;
+            char lo[24];
+            char hi[24];
+            fprintf(stderr,
+                    "BPUN '%s' gives no start address (empty preamble): loaded %s..%s, not "
+                    "running.\n",
+                    filepath, shell_word(lo, sizeof lo, ld.first_bank2),
+                    shell_word(hi, sizeof hi, ld.last_bank2));
         }
-
-        PROG_Header phdr;
-        if (!prog_get_last_header(&phdr))
+        else
         {
-            fprintf(stderr, "Could not read :PROG header - not running.\n");
-            return -1;
+            fprintf(stderr, "%s\n", why);
         }
-        /* Every :PROG gets page tables 1 and 2, as SINTRAN gives a background program
-         * (machine_prog_map_two_bank, machine.c, has the sources). Bank 2 of a two-bank
-         * file is put in the second 64K words of physical memory; for a one-bank file those
-         * 64K words are zero, as SINTRAN III showed a one-bank program through page table 2
-         * (measured with PED-ENG-J, see machine.c). */
-        if (machine_prog_map_two_bank(filepath, SHELL_BANK2_PHYS_BASE, true) < 0)
-        {
-            fprintf(stderr, "Could not load Bank 2 of '%s' - not running.\n", filepath);
-            return -1;
-        }
-        if (phdr.twoBank)
-        {
-            char b2a[24];
-            char b2b[24];
-            printf("2-bank program: Bank 2 %s..%s on the alternative page table.\n",
-                   shell_word(b2a, sizeof b2a, phdr.firstBank2),
-                   shell_word(b2b, sizeof b2b, phdr.lastBank2));
-        }
-
-        gPC = phdr.startAddress;
-        nd100x_ndmon_program_loaded(filepath, phdr.startAddress);
-        cpu_set_run_mode(CPU_RUNNING);
-        char at[24];
-        printf("Starting at %s - handing control to the ND-100...\n\n",
-               shell_word(at, sizeof at, phdr.startAddress));
-        return SHELL_RESULT_RUN;
-    }
-
-    /* Otherwise treat as :BPUN. LoadBPUN() returns only the obsolete
-     * bootstrap-loader "boot" address, which is NOT the program entry
-     * (e.g. MAC.BPUN has boot=0 but its real entry is start=0164316). The
-     * fopen pre-check above guards the file-not-found case; a genuinely corrupt
-     * image makes program_load() fail, and the shell stays at its prompt. */
-    if (machine_program_load(BOOT_BPUN, 0, filepath, true, 0, false) < 0)
-    {
-        fprintf(stderr, "Could not load BPUN '%s' - not running.\n", filepath);
         return -1;
     }
 
-    /* Per the :BPUN format: the program entry is the "start" field; the
-     * "action" field controls autostart - if action == 0 execution begins at
-     * start, otherwise the CPU stays in OPCOM (halted) with P = start. Read the
-     * real header (program_load left STARTADDR = boot, which is wrong here). */
-    BPUN_Header hdr;
-    if (!bpun_get_last_header(&hdr))
+    if (ld.is_prog && ld.two_bank)
     {
-        fprintf(stderr, "Could not read BPUN header - not running.\n");
-        return -1;
+        char b2a[24];
+        char b2b[24];
+        printf("2-bank program: Bank 2 %s..%s on the alternative page table.\n",
+               shell_word(b2a, sizeof b2a, ld.first_bank2), shell_word(b2b, sizeof b2b, ld.last_bank2));
     }
 
-    /* A BPUN with an empty preamble (only NUL bytes before '!') has no start address in it;
-     * hdr.start is then 0 by default, not a value from the file. Starting there ran
-     * DMAC-1915G through empty memory. Refuse by name instead. */
-    if (!hdr.hasStart)
+    if (lr == ND100_LOAD_HELD)
     {
-        char lo[24];
-        char hi[24];
-        fprintf(stderr,
-                "BPUN '%s' gives no start address (empty preamble): loaded %s..%s, not "
-                "running.\n",
-                filepath, shell_word(lo, sizeof lo, hdr.address),
-                shell_word(hi, sizeof hi, (uint16_t)(hdr.address + hdr.count - 1u)));
-        return -1;
-    }
-
-    gPC = hdr.start; /* the real program entry (P register) */
-    nd100x_ndmon_program_loaded(filepath, hdr.start);
-
-    if (hdr.action != 0)
-    {
-        /* Non-autostart image: leave the CPU halted with P = start, like a
-         * real ND-100 would sit in OPCOM. Stay at the shell prompt. */
-        cpu_set_run_mode(CPU_STOPPED);
+        /* Non-autostart image: the CPU is held with P = start, like a real ND-100 would sit
+         * in OPCOM. Stay at the shell prompt. */
         char act[24];
         char at[24];
         printf("Loaded. Action=%s (non-autostart): P set to %s, CPU held.\n",
-               shell_word(act, sizeof act, hdr.action), shell_word(at, sizeof at, hdr.start));
+               shell_word(act, sizeof act, ld.action), shell_word(at, sizeof at, ld.start));
         printf("Use the debugger to run it, or load an autostart image.\n");
         return 0;
     }
 
-    /* Autostart (action == 0): enter at start and mark the CPU runnable, then
-     * hand control back to the caller (main), which drives the real machine
-     * run loop - reusing all terminal I/O, menu and telnet plumbing. */
-    cpu_set_run_mode(CPU_RUNNING);
+    /* Armed: hand control back to the caller (main), which runs the program with the run
+     * library (nd100_run_execute) and its own terminal I/O, menu and telnet work between
+     * slices. */
     char at[24];
-    printf("Starting at %s - handing control to the ND-100...\n\n", shell_word(at, sizeof at, hdr.start));
-
+    printf("Starting at %s - handing control to the ND-100...\n\n", shell_word(at, sizeof at, ld.start));
     return SHELL_RESULT_RUN;
 }
 

@@ -128,6 +128,34 @@ void nd100x_ndmon_program_loaded(const char *path, uint16_t start)
     (void)start;
 }
 
+/* The shell's loader is the run library's (src/ndmon/nd100_run.c, linked into this test, so the
+ * real loader steps run on the stubs here). Its run half needs the CPU loop and the MON glue,
+ * which this test never reaches: stubs that say so if they are. */
+void machine_run(int ticks)
+{
+    (void)ticks;
+    fprintf(stderr, "test_shell: machine_run reached\n");
+    abort();
+}
+void cpu_set_mon_handler_ctx(CpuMonHandlerCtx handler, void *context)
+{
+    (void)handler;
+    (void)context;
+}
+CpuMonHandlerCtx cpu_get_mon_handler_ctx(void **context)
+{
+    if (context)
+    {
+        *context = NULL;
+    }
+    return NULL;
+}
+void nd100_mon_glue_call(void *context, uint16_t mon_number)
+{
+    (void)context;
+    (void)mon_number;
+}
+
 /* STARTADDR is a real global in cpu.c; define it here so the test links. */
 uint16_t g_start_addr = 0;
 

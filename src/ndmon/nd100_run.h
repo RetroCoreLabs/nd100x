@@ -1,0 +1,105 @@
+/*
+ * nd100_run.h - load and run one ND-100 program (:PROG or :BPUN) to its end, as a library call.
+ *
+ * nd100x - ND100 Virtual Machine
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (c) 2026 Ronny Hansen
+ *
+ * Made for sintranx (its src/docs/emulator-run-program-request.md) and used by `nd100x --shell`
+ * itself, so both load and run a program the same way (docs/RUN-PROGRAM-LIBRARY.md). The
+ * loader is the shell's RUN-PROGRAM loader, moved here; the run loop is the machine loop the
+ * shell handed the program to.
+ *
+ * Nothing here reads the host's standard input. The program's terminal bytes go through the
+ * ConsoleIO of its session. Notices come back in the result for the caller to print; the one
+ * exception is the loader's own listing, printed only when the request asks for it (verbose,
+ * as the shell always did).
+ *
+ * nd100x has one CPU per process (its registers are globals), so one program runs at a time.
+ */
+#ifndef ND100_RUN_H
+#define ND100_RUN_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "cpu_types.h"     /* CpuMonHandlerCtx */
+#include "nd100x_ndmon.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Physical word address of Bank 2 of a 2-bank :PROG: the second 64K words, right above
+ * Bank 1 (which the loader puts at physical = virtual). */
+#define ND100_RUN_BANK2_PHYS_BASE 0x10000u
+
+/* What the loader did. */
+typedef enum Nd100LoadResult {
+    ND100_LOAD_ARMED = 0,  /* loaded, P at its start, the CPU set running */
+    ND100_LOAD_HELD,       /* a :BPUN with a non-zero action field: loaded, P set, CPU held */
+    ND100_LOAD_FAILED      /* not loaded; why[] says why */
+} Nd100LoadResult;
+
+typedef struct Nd100Loaded {
+    bool     is_prog;        /* :PROG (else :BPUN) */
+    bool     two_bank;       /* :PROG with a Bank 2 */
+    uint16_t first_bank2, last_bank2;
+    uint16_t start;          /* P at the start */
+    uint16_t action;         /* :BPUN action field */
+    bool     no_start;       /* a :BPUN with an empty preamble: no start address in the file;
+                              * first_bank2..last_bank2 then hold the range it loaded */
+} Nd100Loaded;
+
+/* Can the program file be opened for reading? false with why[] set ("Cannot open ..."). */
+bool nd100_run_can_open(const char *path, char *why, size_t whyn);
+
+/* Load the program file at host path `path` as the shell's RUN-PROGRAM does: the CPU reset as a
+ * fresh start leaves it (the run mode it had is kept), the image loaded, page tables 1 and 2
+ * for a :PROG, P at the start, the program noted in ndmonlib. verbose: the loader's own
+ * listing on stdout (the shell); false prints nothing. */
+Nd100LoadResult nd100_run_load(const char *path, bool verbose, Nd100Loaded *out, char *why,
+                               size_t whyn);
+
+/* How a run ended. */
+typedef enum Nd100RunEnd {
+    ND100_RUN_ENDED = 0,   /* the CPU stopped with no stop notice: the program's own end */
+    ND100_RUN_MON_STOP,    /* a monitor call stopped it (Nd100RunResult.text says which) */
+    ND100_RUN_ABORTED,     /* the caller's stop flag */
+    ND100_RUN_LOAD_FAILED  /* nd100_run_program only: not loaded, or a held :BPUN (why[]) */
+} Nd100RunEnd;
+
+typedef struct Nd100RunRequest {
+    struct MonSession *session; /* the session it runs in (NULL: the console session) */
+    /* Called after every slice of 5000 instructions, on the running thread: the host's own
+     * work between slices (the nd100x shell: keyboard, screens, telnet, the F12 menu). NULL:
+     * none. */
+    void (*tick)(void *host);
+    void *host;
+    volatile int *stop_flag;    /* set non-zero from any thread: the run ends (ABORTED) */
+    /* The CPU's MON handler for the run. NULL: the nd100_mon glue for `session`, collecting
+     * its stop notice into the result. The handler the CPU had is put back at the end. */
+    CpuMonHandlerCtx mon_handler;
+    void *mon_context;
+} Nd100RunRequest;
+
+typedef struct Nd100RunResult {
+    Nd100RunEnd end;
+    char text[4096];            /* the stop notice, as the shell printed it on stderr */
+} Nd100RunResult;
+
+/* Run the loaded program until the CPU stops. Returns res->end. */
+Nd100RunEnd nd100_run_execute(const Nd100RunRequest *req, Nd100RunResult *res);
+
+/* Load and run: nd100_run_load (not verbose) then nd100_run_execute. A failed load, or a :BPUN
+ * that is held (not an autostart image), gives ND100_RUN_LOAD_FAILED with why[] set. */
+Nd100RunEnd nd100_run_program(const Nd100RunRequest *req, const char *path, Nd100RunResult *res,
+                              char *why, size_t whyn);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* ND100_RUN_H */

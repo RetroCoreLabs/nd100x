@@ -1,13 +1,17 @@
 /*
  * nd100x_ndmon.c - monitor calls through ndmonlib, in shell mode only (nd100x_ndmon.h).
  *
+ * The library nd100_mon (src/ndmon) since 2026-12-01; it was a file of the nd100x front end.
+ * The handler takes a context (Nd100MonGlue: the session, and where the stop notices go), so
+ * sintranx can give it with its own state (docs/RUN-PROGRAM-LIBRARY.md).
+ *
  * nd100x - ND100 Virtual Machine
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
  * Copyright (c) 2026 Ronny Hansen
  *
  * The MON instruction (opcode_mon_monitor_call, src/cpu/cpu_instr.c) calls the handler set with
- * cpu_set_mon_handler(). It is set here and only here, and only when nd100x runs in shell mode;
+ * cpu_set_mon_handler_ctx(). It is set here and only here, and only when nd100x runs in shell mode;
  * in normal execution it stays NULL and MON traps to level 14 for SINTRAN.
  *
  * At the MON, P already points at the next word (the CPU moves P before it runs an instruction,
@@ -21,6 +25,7 @@
  */
 #include "nd100x_ndmon.h"
 
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -51,22 +56,46 @@ bool nd100x_ndmon_available(void)
 /* Ends the run: the program stops, the reason is printed on stderr (the terminal output of
  * the program stays on the console, unmixed). ndmonlib's halt reasons already name the call
  * ("MON 0B: no ND-100 calling form ..."); the reasons given here name it in the same form. */
-static void ndmon_stop(uint16_t mon_number, const char *why, bool names_call)
+/* The stop notice: on stderr, or into glue->stop_text when the glue collects it (the run call,
+ * src/ndmon/nd100_run.c, gives it back to its caller). */
+static void ndmon_say(Nd100MonGlue *glue, const char *fmt, ...)
 {
-    if (names_call)
+    va_list ap;
+    va_start(ap, fmt);
+    if (glue && glue->collect_stop)
     {
-        fprintf(stderr, "\n[STOP] %s\n", why ? why : "stopped");
+        size_t n = strlen(glue->stop_text);
+        if (n < sizeof glue->stop_text - 1)
+        {
+            vsnprintf(glue->stop_text + n, sizeof glue->stop_text - n, fmt, ap);
+        }
     }
     else
     {
-        fprintf(stderr, "\n[STOP] MON %oB: %s\n", (unsigned)mon_number, why);
+        vfprintf(stderr, fmt, ap);
+    }
+    va_end(ap);
+}
+
+static void ndmon_stop(Nd100MonGlue *glue, uint16_t mon_number, const char *why, bool names_call)
+{
+    if (names_call)
+    {
+        ndmon_say(glue, "\n[STOP] %s\n", why ? why : "stopped");
+    }
+    else
+    {
+        ndmon_say(glue, "\n[STOP] MON %oB: %s\n", (unsigned)mon_number, why);
     }
     /* The registers as the program had them at the MON (the call's parameters on the ND-100),
      * and P of the MON: what a call that is not carried out yet was asked to do. */
-    fprintf(stderr, "[STOP] at P=%06o: A=%06o D=%06o T=%06o X=%06o B=%06o L=%06o\n",
-            (unsigned)(uint16_t)(gPC - 1u), (unsigned)gA, (unsigned)gD, (unsigned)gT, (unsigned)gX,
-            (unsigned)gB, (unsigned)gL);
-    fflush(stderr);
+    ndmon_say(glue, "[STOP] at P=%06o: A=%06o D=%06o T=%06o X=%06o B=%06o L=%06o\n",
+              (unsigned)(uint16_t)(gPC - 1u), (unsigned)gA, (unsigned)gD, (unsigned)gT, (unsigned)gX,
+              (unsigned)gB, (unsigned)gL);
+    if (!(glue && glue->collect_stop))
+    {
+        fflush(stderr);
+    }
     cpu_set_run_mode(CPU_SHUTDOWN);
 }
 
@@ -92,8 +121,9 @@ static Nd100xNdmonStartProgram s_starter;
 static int s_started;
 static Nd100xNdmonInputEnded s_input_ended;
 
-static void ndmon_mon_handler(uint16_t mon_number)
+void nd100_mon_glue_call(void *context, uint16_t mon_number)
 {
+    Nd100MonGlue *glue = (Nd100MonGlue *)context;
     /* MON 33B and 34B change the CPU's page-table registers, which only the machine holds;
      * they are done there (mms_alt_page_table, src/cpu/cpu_mms.c, with the manual text). */
     if (mon_number == 033u || mon_number == 034u)
@@ -107,6 +137,7 @@ static void ndmon_mon_handler(uint16_t mon_number)
     ctx.mon_number = mon_number;
     ctx.instruction_address = (uint16_t)(gPC - 1u);
     ctx.return_address = gPC;
+    ctx.session = glue ? glue->session : NULL; /* NULL: the console session */
 
     MonNd100 c;
     memset(&c, 0, sizeof c);
@@ -173,7 +204,7 @@ static void ndmon_mon_handler(uint16_t mon_number)
     }
     if (ctx.halt_requested)
     {
-        ndmon_stop(mon_number, ctx.halt_reason, ctx.halt_reason != NULL);
+        ndmon_stop(glue, mon_number, ctx.halt_reason, ctx.halt_reason != NULL);
         return;
     }
     if (ctx.wait_requested)
@@ -186,7 +217,7 @@ static void ndmon_mon_handler(uint16_t mon_number)
          * With no input side, or when no byte can come any more, the run stops by name. */
         if (s_console.read_char == NULL)
         {
-            ndmon_stop(mon_number, "the call waits for input; this shell has no terminal input", false);
+            ndmon_stop(glue, mon_number, "the call waits for input; this shell has no terminal input", false);
             return;
         }
         if (s_input_ended && s_input_ended(s_console.context))
@@ -194,7 +225,7 @@ static void ndmon_mon_handler(uint16_t mon_number)
             char why[96];
             snprintf(why, sizeof why, "the program waits for input on device %oB and the input has ended",
                      (unsigned)ctx.wait_device);
-            ndmon_stop(mon_number, why, false);
+            ndmon_stop(glue, mon_number, why, false);
             return;
         }
         gPC = (uint16_t)ctx.instruction_address; /* the MON again */
@@ -202,7 +233,7 @@ static void ndmon_mon_handler(uint16_t mon_number)
     }
     if (ctx.break_requested)
     {
-        ndmon_stop(mon_number, "break requested by the call", false);
+        ndmon_stop(glue, mon_number, "break requested by the call", false);
         return;
     }
 
@@ -241,7 +272,7 @@ bool nd100x_ndmon_enable(Nd100xNdmonWriteChar write_char, void *ctx, const char 
         mon_file_table_set_console(NULL);
     }
     s_input_ended = NULL;
-    cpu_set_mon_handler(ndmon_mon_handler);
+    cpu_set_mon_handler_ctx(nd100_mon_glue_call, NULL);
     /* At the end of the run: each SINTRAN command the program asked for through MON 70B, with
      * a count and what was done (ndmonlib mon_command_summary; nothing when there was none). */
     static bool s_summary_registered = false;
@@ -408,9 +439,10 @@ void nd100x_ndmon_set_input(Nd100xNdmonReadChar read_char, Nd100xNdmonCharAvaila
 }
 
 
-static void ndmon_mon_handler(uint16_t mon_number)
+void nd100_mon_glue_call(void *context, uint16_t mon_number)
 {
-    ndmon_stop(mon_number, "this nd100x was built without ndmonlib (external/ndmonlib is not "
+    Nd100MonGlue *glue = (Nd100MonGlue *)context;
+    ndmon_stop(glue, mon_number, "this nd100x was built without ndmonlib (external/ndmonlib is not "
                            "checked out), so shell mode cannot run monitor calls",
                false);
 }
@@ -422,7 +454,7 @@ bool nd100x_ndmon_enable(Nd100xNdmonWriteChar write_char, void *ctx, const char 
     (void)ctx;
     (void)files_root;
     (void)user;
-    cpu_set_mon_handler(ndmon_mon_handler); /* MON stops by name; never level 14 here */
+    cpu_set_mon_handler_ctx(nd100_mon_glue_call, NULL); /* MON stops by name; never level 14 here */
     return false;
 }
 
@@ -430,5 +462,6 @@ bool nd100x_ndmon_enable(Nd100xNdmonWriteChar write_char, void *ctx, const char 
 
 void nd100x_ndmon_disable(void)
 {
+    cpu_set_mon_handler_ctx(NULL, NULL);
     cpu_set_mon_handler(NULL);
 }

@@ -6955,6 +6955,25 @@ void cpu_set_mon_handler(CpuMonHandler handler)
     s_mon_handler = handler;
 }
 
+/* The handler with a context (cpu_types.h, CpuMonHandlerCtx); used before s_mon_handler. */
+static CpuMonHandlerCtx s_mon_handler_ctx = NULL;
+static void *s_mon_context = NULL;
+
+void cpu_set_mon_handler_ctx(CpuMonHandlerCtx handler, void *context)
+{
+    s_mon_handler_ctx = handler;
+    s_mon_context = context;
+}
+
+CpuMonHandlerCtx cpu_get_mon_handler_ctx(void **context)
+{
+    if (context)
+    {
+        *context = s_mon_context;
+    }
+    return s_mon_handler_ctx;
+}
+
 /**
  * @brief MON - The MON instruction is used in special different contexts when running under an operating system.
  *
@@ -7008,7 +7027,7 @@ static void opcode_mon_monitor_call(uint16_t operand)
                     dump_p = strtol(at + 1, NULL, 8);
             }
         }
-        if (dump_mon >= 0 && (int)(operand & 0xFFu) == dump_mon && (s_mon_handler || CURR_LEVEL == 1) &&
+        if (dump_mon >= 0 && (int)(operand & 0xFFu) == dump_mon && (s_mon_handler || s_mon_handler_ctx || CURR_LEVEL == 1) &&
             (dump_p < 0 || dump_p == (long)gPC))
         {
             FILE *df = fopen(dump_file, "wb");
@@ -7031,7 +7050,12 @@ static void opcode_mon_monitor_call(uint16_t operand)
         }
     }
 
-    if (s_mon_handler)
+    if (s_mon_handler_ctx)
+    {
+        /* The same, through the handler given with a context (sintranx, the shell's glue). */
+        s_mon_handler_ctx(s_mon_context, (uint16_t)(operand & 0xFFu));
+    }
+    else if (s_mon_handler)
     {
         /* nd100x --shell / --monitor: no SINTRAN, ndmonlib answers the call. Bits 7-0 are
          * the call number (the opcode range is 153000-153377, so bit 8 is always 0 here). */

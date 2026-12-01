@@ -3,7 +3,6 @@ set(SOURCES
     config.c
     nd100x.c
     nd100x_shell.c
-    nd100x_ndmon.c
     screenmenu.c
     bootstatus.c
     vscreen.c
@@ -68,11 +67,10 @@ target_link_libraries(nd100x PRIVATE
     cjson_objects
 )
 
-# Monitor calls in shell mode (nd100x_ndmon.c); see ND100X_WITH_NDMON in the top CMakeLists.txt.
-if(ND100X_WITH_NDMON)
-    target_link_libraries(nd100x PRIVATE mon)
-    target_compile_definitions(nd100x PRIVATE ND100X_WITH_NDMON=1)
-endif()
+# Monitor calls in shell mode and the run-one-program call: the libraries in src/ndmon (they
+# carry mon and ND100X_WITH_NDMON when ndmonlib is built; see the top CMakeLists.txt).
+target_link_libraries(nd100x PRIVATE nd100_run nd100_mon)
+target_include_directories(nd100x PRIVATE ${CMAKE_SOURCE_DIR}/src/ndmon)
 
 if(NEED_MENU)
     target_link_libraries(nd100x PRIVATE

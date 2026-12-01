@@ -85,6 +85,7 @@ void debugger_stop_thread(void);
 #include "bootstatus.h"
 #include "nd100x_shell.h"
 #include "nd100x_ndmon.h"
+#include "nd100_run.h"
 
 #if !defined(__EMSCRIPTEN__)
 #include "../../ndlib/telnetserver.h"
@@ -971,6 +972,8 @@ static void printer_output_handler(Device *device, char c)
 // This handler stores to file on timeout or shutdown.
 static time_t tape_writer_last_output_time = 0;
 static bool tape_writer_active = false;
+// The paper tape punch device, for host_tick (set in main).
+static Device *s_ptw = NULL;
 
 static void paper_tape_writer_output_handler(Device *device, char c)
 {
@@ -1356,6 +1359,165 @@ static bool resolve_machine_config(MachineConfig *mc, const char *ini_path, cons
         return false;
     }
     return true;
+}
+
+// The host's work between two slices of the machine loop: the boot line, the print job and
+// paper tape time-outs, the keyboard, the F12 menu and the screen switch. The machine loop below
+// calls it after every slice, and so does the run library for a program the shell started
+// (nd100_run_execute, src/ndmon/nd100_run.c), so both run the same steps in the same order.
+static void host_tick(void *host)
+{
+    (void)host;
+    CPURunMode run_mode = cpu_get_run_mode();
+    boot_status_tick(run_mode == CPU_PAUSED || run_mode == CPU_BREAKPOINT);
+
+    // Check for print job timeout
+    if (print_job)
+    {
+        pj_check_timeout(print_job);
+    }
+
+    // Check for paper tape writer timeout (flush to file)
+    if (tape_writer_active && s_ptw)
+    {
+        time_t now = time(NULL);
+        if (tape_writer_last_output_time > 0 &&
+            (now - tape_writer_last_output_time) >= TAPE_WRITER_JOB_TIMEOUT)
+        {
+            flush_tape_writer(s_ptw);
+        }
+    }
+
+    // Handle keyboard input. While the active terminal's input queue is full,
+    // no key is taken from the keyboard or the --pipe stream: the rest of a long
+    // paste waits there, as on a real terminal that sends no faster than the line
+    // carries it (terminal_tick paces the line; BUGS.md T1). One key event can
+    // hold up to 32 bytes, so that much room is wanted.
+    bool input_full = (run_mode != CPU_PAUSED) && (run_mode != CPU_BREAKPOINT) &&
+                      !menu_is_active(&menu_state) && screens[active_screen].device &&
+                      screens[active_screen].isInputCapable &&
+                      screens[active_screen].localActive &&
+                      terminal_input_room(screens[active_screen].device) < 32;
+    if (run_mode != CPU_SHUTDOWN && !input_full)
+    {
+        KeyEvent key = kbd_read_key_event();
+
+        // The F12 menu and Alt+N redraw the whole screen; drop the boot line first.
+        if (key.type == KEY_F12 || key.type == KEY_ALT_DIGIT)
+        {
+            boot_status_done();
+        }
+
+        // If menu is active, route keys to menu and check timeouts
+        if (menu_is_active(&menu_state))
+        {
+#if !defined(__EMSCRIPTEN__)
+            menu_tick(&menu_state, telnet_server);
+            if (key.type != KEY_NONE)
+            {
+                menu_process_key(&menu_state, &key, telnet_server);
+            }
+#else
+            menu_tick(&menuState, NULL);
+            if (key.type != KEY_NONE)
+            {
+                menu_process_key(&menuState, &key, NULL);
+            }
+#endif
+        }
+        else if (key.type == KEY_ALT_DIGIT)
+        {
+            int alt_screen = key.ch - '0';
+            if (alt_screen > 0 && alt_screen <= screen_count)
+            {
+                int target = alt_screen - 1;
+#if !defined(__EMSCRIPTEN__)
+                // Block switching to telnet-connected terminal
+                if (telnet_server &&
+                    telnet_is_device_connected(telnet_server, screens[target].device))
+                {
+                    // Terminal in use by telnet - ignore
+                }
+                else
+#endif
+                {
+                    // If not locally active, re-activate it
+#if !defined(__EMSCRIPTEN__)
+                    if (telnet_server && screens[target].isInputCapable &&
+                        !screens[target].localActive)
+                    {
+                        screens[target].localActive = true;
+                        telnet_set_device_locally_active(telnet_server, screens[target].device,
+                                                         true);
+                        set_terminal_carrier(screens[target].device, false);
+                    }
+#endif
+                    active_screen = target;
+                    vscreen_redraw(&screens[active_screen]);
+                }
+            }
+        }
+        else if (key.type == KEY_F12)
+        {
+            // F12 - enter non-blocking menu
+#if !defined(__EMSCRIPTEN__)
+            menu_enter(&menu_state, telnet_server);
+#else
+            menu_enter(&menuState, NULL);
+#endif
+        }
+        else if (key.type != KEY_NONE)
+        {
+            // Process regular characters - forward every raw byte in the
+            // event (covers KEY_CHAR, KEY_ESCAPE, KEY_UNKNOWN multi-byte
+            // escape sequences the emulated terminal may want to consume).
+            // When a national charset is active, collapse UTF-8/Latin-1
+            // accented keystrokes (e.g. 'ae') to their single 7-bit code
+            // ('{') before queueing. CHARSET_OFF copies verbatim.
+            char mapped_seq[32];
+            int mapped_len =
+                charset_translate_input(key.seq, key.seqLen, mapped_seq, sizeof(mapped_seq));
+            for (int i = 0; i < mapped_len; i++)
+            {
+                char ch = mapped_seq[i];
+                terminal_input_trace('K', NULL, (uint8_t)ch);
+
+#if !defined(__EMSCRIPTEN__) && !defined(__riscv)
+                // --pipe control framing (0xFF <cmd> \n) is intercepted here as a command
+                // (e.g. floppy hot-swap), NOT forwarded to the emulated terminal as keystrokes.
+                if (config.pipeMode && pipe_control_feed(ch))
+                {
+                    continue;
+                }
+#endif
+
+                // ND doesnt like \n
+                if (ch == '\n')
+                {
+                    ch = '\r';
+                }
+
+                if ((run_mode == CPU_PAUSED) || (run_mode == CPU_BREAKPOINT))
+                {
+                    terminal_input_trace('D', NULL, (uint8_t)ch);
+                    debugger_kbd_input(ch);
+                }
+                else
+                {
+                    // Route keyboard input to the active screen's device (if input capable and locally active)
+                    if (screens[active_screen].isInputCapable &&
+                        screens[active_screen].localActive && screens[active_screen].device)
+                    {
+                        terminal_queue_key_code(screens[active_screen].device, ch);
+                    }
+                    else
+                    {
+                        terminal_input_trace('X', NULL, (uint8_t)ch);
+                    }
+                }
+            }
+        }
+    }
 }
 
 int main(int argc, char *argv[])
@@ -1832,6 +1994,7 @@ int main(int argc, char *argv[])
 
     // Screen: Paper Tape Punch (output only, file-based)
     Device *ptw = devmgr_get_device_by_address(0410);
+    s_ptw = ptw;
     if (ptw)
     {
         vscreen_init(&screens[screen_count], "Paper Tape Punch", ptw, 80, false);
@@ -1994,172 +2157,39 @@ int main(int argc, char *argv[])
     // Run the machine until it stops
     CPURunMode run_mode = cpu_get_run_mode();
 
-next_program:
-    while (run_mode != CPU_SHUTDOWN)
+    if (config.shellEnabled)
     {
-        run_mode = cpu_get_run_mode();
-        machine_run(5000);
-
-        run_mode = cpu_get_run_mode();
-        boot_status_tick(run_mode == CPU_PAUSED || run_mode == CPU_BREAKPOINT);
-
-        // Check for print job timeout
-        if (print_job)
+        // Shell mode: the program runs through the run library, with this front end's work
+        // between slices (host_tick). A stop notice of a monitor call comes back in the result
+        // and goes to stderr, where the glue wrote it before.
+        for (;;)
         {
-            pj_check_timeout(print_job);
-        }
-
-        // Check for paper tape writer timeout (flush to file)
-        if (tape_writer_active && ptw)
-        {
-            time_t now = time(NULL);
-            if (tape_writer_last_output_time > 0 &&
-                (now - tape_writer_last_output_time) >= TAPE_WRITER_JOB_TIMEOUT)
+            Nd100RunRequest req;
+            memset(&req, 0, sizeof req);
+            req.tick = host_tick;
+            Nd100RunResult res;
+            (void)nd100_run_execute(&req, &res);
+            if (res.text[0])
             {
-                flush_tape_writer(ptw);
+                fputs(res.text, stderr);
+                fflush(stderr);
             }
-        }
-
-        // Handle keyboard input. While the active terminal's input queue is full,
-        // no key is taken from the keyboard or the --pipe stream: the rest of a long
-        // paste waits there, as on a real terminal that sends no faster than the line
-        // carries it (terminal_tick paces the line; BUGS.md T1). One key event can
-        // hold up to 32 bytes, so that much room is wanted.
-        bool input_full = (run_mode != CPU_PAUSED) && (run_mode != CPU_BREAKPOINT) &&
-                          !menu_is_active(&menu_state) && screens[active_screen].device &&
-                          screens[active_screen].isInputCapable &&
-                          screens[active_screen].localActive &&
-                          terminal_input_room(screens[active_screen].device) < 32;
-        if (run_mode != CPU_SHUTDOWN && !input_full)
-        {
-            KeyEvent key = kbd_read_key_event();
-
-            // The F12 menu and Alt+N redraw the whole screen; drop the boot line first.
-            if (key.type == KEY_F12 || key.type == KEY_ALT_DIGIT)
+            // The program started another one through 70B and ended; that one is loaded with
+            // RUN-PROGRAM's loader and the machine runs on.
+            if (nd100x_shell_next_pending() && nd100x_shell_start_next() == SHELL_RESULT_RUN)
             {
-                boot_status_done();
+                continue;
             }
-
-            // If menu is active, route keys to menu and check timeouts
-            if (menu_is_active(&menu_state))
-            {
-#if !defined(__EMSCRIPTEN__)
-                menu_tick(&menu_state, telnet_server);
-                if (key.type != KEY_NONE)
-                {
-                    menu_process_key(&menu_state, &key, telnet_server);
-                }
-#else
-                menu_tick(&menuState, NULL);
-                if (key.type != KEY_NONE)
-                {
-                    menu_process_key(&menuState, &key, NULL);
-                }
-#endif
-            }
-            else if (key.type == KEY_ALT_DIGIT)
-            {
-                int alt_screen = key.ch - '0';
-                if (alt_screen > 0 && alt_screen <= screen_count)
-                {
-                    int target = alt_screen - 1;
-#if !defined(__EMSCRIPTEN__)
-                    // Block switching to telnet-connected terminal
-                    if (telnet_server &&
-                        telnet_is_device_connected(telnet_server, screens[target].device))
-                    {
-                        // Terminal in use by telnet - ignore
-                    }
-                    else
-#endif
-                    {
-                        // If not locally active, re-activate it
-#if !defined(__EMSCRIPTEN__)
-                        if (telnet_server && screens[target].isInputCapable &&
-                            !screens[target].localActive)
-                        {
-                            screens[target].localActive = true;
-                            telnet_set_device_locally_active(telnet_server, screens[target].device,
-                                                             true);
-                            set_terminal_carrier(screens[target].device, false);
-                        }
-#endif
-                        active_screen = target;
-                        vscreen_redraw(&screens[active_screen]);
-                    }
-                }
-            }
-            else if (key.type == KEY_F12)
-            {
-                // F12 - enter non-blocking menu
-#if !defined(__EMSCRIPTEN__)
-                menu_enter(&menu_state, telnet_server);
-#else
-                menu_enter(&menuState, NULL);
-#endif
-            }
-            else if (key.type != KEY_NONE)
-            {
-                // Process regular characters - forward every raw byte in the
-                // event (covers KEY_CHAR, KEY_ESCAPE, KEY_UNKNOWN multi-byte
-                // escape sequences the emulated terminal may want to consume).
-                // When a national charset is active, collapse UTF-8/Latin-1
-                // accented keystrokes (e.g. 'ae') to their single 7-bit code
-                // ('{') before queueing. CHARSET_OFF copies verbatim.
-                char mapped_seq[32];
-                int mapped_len =
-                    charset_translate_input(key.seq, key.seqLen, mapped_seq, sizeof(mapped_seq));
-                for (int i = 0; i < mapped_len; i++)
-                {
-                    char ch = mapped_seq[i];
-                    terminal_input_trace('K', NULL, (uint8_t)ch);
-
-#if !defined(__EMSCRIPTEN__) && !defined(__riscv)
-                    // --pipe control framing (0xFF <cmd> \n) is intercepted here as a command
-                    // (e.g. floppy hot-swap), NOT forwarded to the emulated terminal as keystrokes.
-                    if (config.pipeMode && pipe_control_feed(ch))
-                    {
-                        continue;
-                    }
-#endif
-
-                    // ND doesnt like \n
-                    if (ch == '\n')
-                    {
-                        ch = '\r';
-                    }
-
-                    if ((run_mode == CPU_PAUSED) || (run_mode == CPU_BREAKPOINT))
-                    {
-                        terminal_input_trace('D', NULL, (uint8_t)ch);
-                        debugger_kbd_input(ch);
-                    }
-                    else
-                    {
-                        // Route keyboard input to the active screen's device (if input capable and locally active)
-                        if (screens[active_screen].isInputCapable &&
-                            screens[active_screen].localActive && screens[active_screen].device)
-                        {
-                            terminal_queue_key_code(screens[active_screen].device, ch);
-                        }
-                        else
-                        {
-                            terminal_input_trace('X', NULL, (uint8_t)ch);
-                        }
-                    }
-                }
-            }
+            break;
         }
     }
-
-    // Shell mode: the program started another one through 70B and ended; that one is loaded
-    // with RUN-PROGRAM's loader and the machine runs on.
-    if (config.shellEnabled && nd100x_shell_next_pending())
+    else
     {
-        if (nd100x_shell_start_next() == SHELL_RESULT_RUN)
+        while (run_mode != CPU_SHUTDOWN)
         {
+            machine_run(5000);
             run_mode = cpu_get_run_mode();
-            goto next_program;
+            host_tick(NULL);
         }
     }
 

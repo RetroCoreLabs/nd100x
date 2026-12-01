@@ -1,0 +1,232 @@
+/*
+ * nd100_run.c - load and run one ND-100 program to its end, as a library call (nd100_run.h).
+ *
+ * nd100x - ND100 Virtual Machine
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (c) 2026 Ronny Hansen
+ *
+ * The loader is the shell's run_program_file (src/frontend/nd100x/nd100x_shell.c), moved here on
+ * 2026-12-01 with its comments; its messages come back in why[] and the shell prints them as
+ * before. The run loop is the machine loop of nd100x.c, with the host's own work between slices
+ * given as a callback.
+ */
+#include "nd100_run.h"
+
+#include <errno.h>
+#include <stdio.h>
+#include <string.h>
+#include <strings.h>
+
+#include "cpu_types.h"
+#include "cpu_protos.h"
+#include "machine_types.h"
+#include "machine_protos.h"
+#include "ndlib_types.h"
+#include "ndlib_protos.h"
+
+#ifdef ND100X_WITH_NDMON
+#include <ndmon/mon_session.h>
+#endif
+
+bool nd100_run_can_open(const char *path, char *why, size_t whyn)
+{
+    FILE *probe = fopen(path, "rb");
+    if (!probe)
+    {
+        snprintf(why, whyn, "Cannot open '%s': %s", path, strerror(errno));
+        return false;
+    }
+    fclose(probe);
+    return true;
+}
+
+Nd100LoadResult nd100_run_load(const char *path, bool verbose, Nd100Loaded *out, char *why,
+                               size_t whyn)
+{
+    memset(out, 0, sizeof *out);
+    why[0] = '\0';
+
+    /* Hard pre-check: program_load()/LoadBPUN() print an error but return 0 on
+     * a failed fopen (STARTADDR stays 0), so their return value cannot be
+     * trusted to gate execution. Verify the file is actually readable here so
+     * we never arm the CPU on a file we could not open. */
+    if (!nd100_run_can_open(path, why, whyn))
+    {
+        return ND100_LOAD_FAILED;
+    }
+
+    /* Each program starts on the CPU as a fresh start leaves it: registers 0, paging off, PCR 0,
+     * new empty page tables. Without this a 2-bank :PROG left paging on and its page tables
+     * behind (machine_prog_map_two_bank), and the next 1-bank program ran through them.
+     * cpu_reset() is the reset nd100x already has (cpu.c); it sets the same state as cpu_init():
+     * local memory cleared to 0, the memory banks kept. The program is loaded after it. It also
+     * arms the CPU (CPU_RUNNING), so the run mode the caller had is put back: only a successful
+     * load below arms the CPU. */
+    const CPURunMode mode_before = cpu_get_run_mode();
+    cpu_reset();
+    cpu_set_run_mode(mode_before);
+
+    /* Determine file type by extension. */
+    const char *ext = strrchr(path, '.');
+    out->is_prog = (ext && strcasecmp(ext, ".prog") == 0);
+
+    if (out->is_prog)
+    {
+        /* SINTRAN :PROG loadable image. program_load() writes the Bank 1 image
+         * and sets STARTADDR to the real entry; the entry also comes from the
+         * header via GetLastPROGHeader(). :PROG has no BPUN-style action field -
+         * it always autostarts at its start address. */
+        if (machine_program_load(BOOT_PROG, 0, path, verbose, 0, false) < 0)
+        {
+            snprintf(why, whyn, "Could not load :PROG '%s' - not running.", path);
+            return ND100_LOAD_FAILED;
+        }
+        PROG_Header phdr;
+        if (!prog_get_last_header(&phdr))
+        {
+            snprintf(why, whyn, "Could not read :PROG header - not running.");
+            return ND100_LOAD_FAILED;
+        }
+        /* Every :PROG gets page tables 1 and 2, as SINTRAN gives a background program
+         * (machine_prog_map_two_bank, machine.c, has the sources). Bank 2 of a two-bank
+         * file is put in the second 64K words of physical memory; for a one-bank file those
+         * 64K words are zero, as SINTRAN III showed a one-bank program through page table 2
+         * (measured with PED-ENG-J, see machine.c). */
+        if (machine_prog_map_two_bank(path, ND100_RUN_BANK2_PHYS_BASE, verbose) < 0)
+        {
+            snprintf(why, whyn, "Could not load Bank 2 of '%s' - not running.", path);
+            return ND100_LOAD_FAILED;
+        }
+        out->two_bank = phdr.twoBank;
+        out->first_bank2 = phdr.firstBank2;
+        out->last_bank2 = phdr.lastBank2;
+        out->start = phdr.startAddress;
+        gPC = phdr.startAddress;
+        nd100x_ndmon_program_loaded(path, phdr.startAddress);
+        cpu_set_run_mode(CPU_RUNNING);
+        return ND100_LOAD_ARMED;
+    }
+
+    /* Otherwise treat as :BPUN. LoadBPUN() returns only the obsolete
+     * bootstrap-loader "boot" address, which is NOT the program entry
+     * (e.g. MAC.BPUN has boot=0 but its real entry is start=0164316). The
+     * fopen pre-check above guards the file-not-found case; a genuinely corrupt
+     * image makes program_load() fail. */
+    if (machine_program_load(BOOT_BPUN, 0, path, verbose, 0, false) < 0)
+    {
+        snprintf(why, whyn, "Could not load BPUN '%s' - not running.", path);
+        return ND100_LOAD_FAILED;
+    }
+
+    /* Per the :BPUN format: the program entry is the "start" field; the
+     * "action" field controls autostart - if action == 0 execution begins at
+     * start, otherwise the CPU stays in OPCOM (halted) with P = start. Read the
+     * real header (program_load left STARTADDR = boot, which is wrong here). */
+    BPUN_Header hdr;
+    if (!bpun_get_last_header(&hdr))
+    {
+        snprintf(why, whyn, "Could not read BPUN header - not running.");
+        return ND100_LOAD_FAILED;
+    }
+
+    /* A BPUN with an empty preamble (only NUL bytes before '!') has no start address in it;
+     * hdr.start is then 0 by default, not a value from the file. Starting there ran
+     * DMAC-1915G through empty memory. Refuse by name instead; the caller words it (the
+     * numbers are printed in its radix): first_bank2/last_bank2 carry the loaded range. */
+    if (!hdr.hasStart)
+    {
+        out->no_start = true;
+        out->first_bank2 = hdr.address;
+        out->last_bank2 = (uint16_t)(hdr.address + hdr.count - 1u);
+        snprintf(why, whyn, "BPUN '%s' gives no start address (empty preamble), not running.", path);
+        return ND100_LOAD_FAILED;
+    }
+
+    out->start = hdr.start;
+    out->action = hdr.action;
+    gPC = hdr.start; /* the real program entry (P register) */
+    nd100x_ndmon_program_loaded(path, hdr.start);
+
+    if (hdr.action != 0)
+    {
+        /* Non-autostart image: leave the CPU halted with P = start, like a
+         * real ND-100 would sit in OPCOM. */
+        cpu_set_run_mode(CPU_STOPPED);
+        return ND100_LOAD_HELD;
+    }
+    cpu_set_run_mode(CPU_RUNNING);
+    return ND100_LOAD_ARMED;
+}
+
+Nd100RunEnd nd100_run_execute(const Nd100RunRequest *req, Nd100RunResult *res)
+{
+    memset(res, 0, sizeof *res);
+
+    void *context_before = NULL;
+    const CpuMonHandlerCtx handler_before = cpu_get_mon_handler_ctx(&context_before);
+    Nd100MonGlue glue;
+    memset(&glue, 0, sizeof glue);
+    glue.session = req->session;
+    glue.collect_stop = 1;
+    if (req->mon_handler)
+    {
+        cpu_set_mon_handler_ctx(req->mon_handler, req->mon_context);
+    }
+    else
+    {
+        cpu_set_mon_handler_ctx(nd100_mon_glue_call, &glue);
+    }
+
+    /* The machine loop of nd100x.c: a slice, then the host's work, until the CPU stops. The
+     * mode is read after the slice, as there, so the host's work runs once more after the
+     * slice in which the program ended. */
+    Nd100RunEnd end = ND100_RUN_ENDED;
+    CPURunMode run_mode = cpu_get_run_mode();
+    while (run_mode != CPU_SHUTDOWN)
+    {
+        machine_run(5000);
+        run_mode = cpu_get_run_mode();
+        if (req->tick)
+        {
+            req->tick(req->host);
+        }
+        if (req->stop_flag && *req->stop_flag && run_mode != CPU_SHUTDOWN)
+        {
+            cpu_set_run_mode(CPU_SHUTDOWN);
+            run_mode = CPU_SHUTDOWN;
+            end = ND100_RUN_ABORTED;
+        }
+    }
+
+    if (end != ND100_RUN_ABORTED && glue.stop_text[0])
+    {
+        end = ND100_RUN_MON_STOP;
+    }
+    snprintf(res->text, sizeof res->text, "%s", glue.stop_text);
+    res->end = end;
+
+    cpu_set_mon_handler_ctx(handler_before, context_before);
+    return end;
+}
+
+Nd100RunEnd nd100_run_program(const Nd100RunRequest *req, const char *path, Nd100RunResult *res,
+                              char *why, size_t whyn)
+{
+    memset(res, 0, sizeof *res);
+    Nd100Loaded loaded;
+    const Nd100LoadResult lr = nd100_run_load(path, false, &loaded, why, whyn);
+    if (lr == ND100_LOAD_FAILED)
+    {
+        res->end = ND100_RUN_LOAD_FAILED;
+        return res->end;
+    }
+    if (lr == ND100_LOAD_HELD)
+    {
+        snprintf(why, whyn, "'%s' is not an autostart image (action %o): loaded, not run", path,
+                 (unsigned)loaded.action);
+        res->end = ND100_RUN_LOAD_FAILED;
+        return res->end;
+    }
+    return nd100_run_execute(req, res);
+}
