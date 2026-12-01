@@ -129,9 +129,10 @@ static void test_one_bank(void)
 }
 
 /* Write a 2-bank :PROG in the real layout (prog-fileformat.md 1 and 3.2): header block,
- * Bank 1 words from 0x200, zero hole, Bank 2 words from 0x20000 with no second header.
- * 'poison' words are written over the place the old loader took for a second header, so a
- * loader reading Bank 2 from 0x20200 would load the wrong words. */
+ * Bank 1 words from 0x200, zero hole, Bank 2 words from 0x20200 with no second header.
+ * 0x20000..0x201FF is the last 256 words of the Bank 1 address space (0x200 + 64K words =
+ * 0x20200); 'poison' words are written there, so a loader reading Bank 2 from 0x20000 would
+ * load the wrong words (load_prog.c gives the measurement). */
 static const char *make_prog_two_bank(uint16_t start, uint16_t f1, uint16_t l1, const uint16_t *b1,
                                       uint16_t f2, uint16_t l2, const uint16_t *b2)
 {
@@ -162,6 +163,10 @@ static const char *make_prog_two_bank(uint16_t start, uint16_t f1, uint16_t l1, 
     {
         fputc(0, f);
     }
+    for (; pos < 0x20200; pos += 2)
+    {
+        put_be16(f, 0xBEEF); /* Bank 1 address space 0177400B..0177777B, not Bank 2 */
+    }
     for (int i = 0; i <= (int)(l2 - f2); i++)
     {
         put_be16(f, b2[i]);
@@ -176,7 +181,7 @@ static const char *make_prog_two_bank(uint16_t start, uint16_t f1, uint16_t l1, 
 
 static void test_two_bank_load(void)
 {
-    printf("TEST: LoadPROG 2-bank: Bank 1 at physical = virtual, Bank 2 from 0x20000 at the base\n");
+    printf("TEST: LoadPROG 2-bank: Bank 1 at physical = virtual, Bank 2 from 0x20200 at the base\n");
     memset(g_mem, 0, sizeof(g_mem));
     g_writes = 0;
 
@@ -200,7 +205,7 @@ static void test_two_bank_load(void)
     int n = prog_load_bank2(p, 0x10000u, false);
     CHECK(n == 4, "prog_load_bank2 should write 4 words, got %d", n);
     CHECK(g_writes == 4, "prog_load_bank2 should write 4 words, wrote %d", g_writes);
-    CHECK(g_mem[0x10000 + 040] == 0x2001, "Bank 2 word 0 = 0x%04X, want 0x2001 (from 0x20000)",
+    CHECK(g_mem[0x10000 + 040] == 0x2001, "Bank 2 word 0 = 0x%04X, want 0x2001 (from 0x20200)",
           g_mem[0x10000 + 040]);
     CHECK(g_mem[0x10000 + 043] == 0x2004, "Bank 2 word 3 = 0x%04X, want 0x2004",
           g_mem[0x10000 + 043]);

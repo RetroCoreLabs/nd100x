@@ -1622,6 +1622,13 @@ void mms_handle_pf(uint32_t virtual_address)
 // ---------------------------------------------------------------------------
 int Dbg_ReadPhysicalMemory(uint32_t physical_address)
 {
+    /* A bank that is not local RAM (the MFbus pool a SINTRAN lane puts programs in) answers
+     * from its own store and may sit above g_nd_memsize, as in mms_read_physical_memory. */
+    const NdMemoryBank *bank = mms_memory_bank_lookup(physical_address);
+    if (bank != NULL && bank->read != NULL)
+    {
+        return (int)bank->read(bank->ctx, physical_address - bank->start_word);
+    }
     if (physical_address >= (uint32_t)g_nd_memsize)
     {
         return -1;
@@ -1730,7 +1737,8 @@ static int dbg_map_virtual_to_physical(uint32_t virtual_address, bool use_apt, i
 
     int physical_address = ((ppn << 10) | dip) & 0xFFFFFF;
 
-    if ((uint32_t)physical_address >= g_nd_memsize)
+    if ((uint32_t)physical_address >= g_nd_memsize &&
+        mms_memory_bank_lookup((uint32_t)physical_address) == NULL)
     {
         return -1;
     }

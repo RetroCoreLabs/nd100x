@@ -25,15 +25,22 @@
 /*
  * SINTRAN :PROG loadable-image loader.
  *
- * File layout (NDInsight SINTRAN/File-Formats/prog-fileformat.md sections 1, 2.2 and 3.2,
- * verified there on the real two-bank file xmsg-in-l03.prog, and checked again on
- * (SYSTEM)BRF-LINKER-C01:PROG from ND5000.IMG: its Bank 2 of 11274 words from 0x20000,
- * rounded up to a page, is exactly the file length 0x26000):
+ * File layout (NDInsight SINTRAN/File-Formats/prog-fileformat.md sections 1, 2.2 and 3.2):
  *   Header : one 256-word (512-byte) block at file offset 0
  *   Bank 1 : from file offset 0x200 (512), virtual first..last of the NORMAL page table
- *   Bank 2 : from file offset 0x20000 (131072), virtual first..last of the ALTERNATIVE page
- *            table [2-bank only]. There is NO second header: the bytes at 0x20000 are the
- *            first Bank 2 words (prog-fileformat.md 2.2).
+ *   Bank 2 : from file offset 0x20200 (131584: the header block and then 64K words for Bank 1),
+ *            virtual first..last of the ALTERNATIVE page table [2-bank only]. There is NO
+ *            second header; 0x20000..0x201FF is the Bank 1 address space 0177400B..0177777B.
+ * The file length of NDInsight XMSG-IN-L03.PROG (Bank 2 000000B..057511B, 24394 words) is
+ * exactly 0x20200 + 2 * 24394 = 0x2C094.
+ * Bank 2 at 0x20200 is measured: (SYSTEM)FORTRAN-100-F02:PROG (Bank 2 000000B..027056B) under
+ * SINTRAN III VSX/500 L on nd100x (lane 2), its data space read at its first 321B call
+ * (ND100X_GUEST_MON_DUMP), held the file words from 0x20200 on: 11756 of the 11823 words equal
+ * (the rest written by the program before that call); from 0x20000 only 800 were equal. With
+ * Bank 2 read from 0x20000 the program read its device numbers from the wrong words and took
+ * device 0 for its terminal. prog-fileformat.md says 0x20000. Only a Bank 2 that starts at
+ * virtual 0 was measured; that a Bank 2 starting higher is read from 0x20200 too is an
+ * inference.
  *
  * Header block (all 16-bit big-endian):
  *   [0] Start address     [1] Restart address
@@ -53,7 +60,7 @@
 #include "ndlib_protos.h"
 
 #define PROG_HEADER_BYTES      512
-#define PROG_BANK2_DATA_OFFSET 0x20000 /* 131072: the first Bank 2 word, no header */
+#define PROG_BANK2_DATA_OFFSET 0x20200 /* 131584: the first Bank 2 word, no header */
 
 /* Declared here (not via cpu_protos.h, which needs the whole CPU type set) to
  * keep the loader dependency-light, mirroring load_bpun.c. */
@@ -231,7 +238,7 @@ int prog_load(const char *filename, bool verbose)
 
 /*
  * Load Bank 2 of a 2-bank :PROG into physical memory at phys_base + firstBank2 ..
- * phys_base + lastBank2, from file offset 0x20000 (no header there, see the layout at
+ * phys_base + lastBank2, from file offset 0x20200 (no header there, see the layout at
  * the top). The caller maps virtual page n of the alternative page table onto physical
  * page (phys_base >> 10) + n. Returns the number of words written, 0 for a 1-bank
  * file, -1 on an error (open, short header, seek, truncated bank).

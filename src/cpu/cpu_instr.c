@@ -6975,9 +6975,55 @@ void cpu_set_mon_handler(CpuMonHandler handler)
  * @param operand The full instruction word as fetched.
  * @see docs/cpu_documentation.md section MON
  */
+/* ND100X_GUEST_MON_TRACE: the call a level-1 program gave last and the address after it;
+ * g_guest_mon_number is -1 when no answer is waited for (cpu_run prints the answer). */
+uint16_t g_guest_mon_return = 0;
+int g_guest_mon_number = -1;
+
 static void opcode_mon_monitor_call(uint16_t operand)
 {
     uint16_t monitor_number = (operand & 0x1ff);
+
+    /* ND100X_GUEST_MON_DUMP=<call, octal>:<file>: at the first MON of that number given by a
+     * program (level 1 under SINTRAN III, any level in --shell), the program's memory is
+     * written to <file>: 64K words as the program fetches them (normal page table), then 64K
+     * words as its data references see them (D space, the alternative page table when status
+     * bit 0 is set), each word big-endian. For comparing a program under SINTRAN III with the
+     * same program in the shell at the same call. */
+    {
+        static int dump_mon = -2;
+        static const char *dump_file = NULL;
+        if (dump_mon == -2)
+        {
+            const char *e = getenv("ND100X_GUEST_MON_DUMP");
+            dump_mon = -1;
+            if (e && strchr(e, ':'))
+            {
+                dump_mon = (int)strtol(e, NULL, 8);
+                dump_file = strchr(e, ':') + 1;
+            }
+        }
+        if (dump_mon >= 0 && (int)(operand & 0xFFu) == dump_mon && (s_mon_handler || CURR_LEVEL == 1))
+        {
+            FILE *df = fopen(dump_file, "wb");
+            dump_mon = -1;
+            if (df)
+            {
+                for (uint32_t pass = 0; pass < 2; pass++)
+                {
+                    for (uint32_t a = 0; a < 0x10000u; a++)
+                    {
+                        int w = pass == 0 ? Dbg_ReadVirtualMemoryISpace_PIL(a, (int8_t)CURR_LEVEL)
+                                          : Dbg_ReadVirtualMemoryDSpace_PIL(a, (int8_t)CURR_LEVEL);
+                        if (w < 0) w = 0xFFFF; /* no page there: 177777B, not a word of memory */
+                        fputc((w >> 8) & 0xFF, df);
+                        fputc(w & 0xFF, df);
+                    }
+                }
+                fclose(df);
+            }
+        }
+    }
 
     if (s_mon_handler)
     {
@@ -6989,6 +7035,23 @@ static void opcode_mon_monitor_call(uint16_t operand)
     {
         if (CURR_LEVEL < 14)
         {
+            /* ND100X_GUEST_MON_TRACE set: one line on stderr for each MON a program on level 1
+             * (the background programs of SINTRAN III) gives, with the registers as they are
+             * at the MON, so a program's calls under SINTRAN can be compared with the shell's
+             * ND100X_MON_TRACE. Only the call is shown; SINTRAN answers it later. */
+            static int guest_trace = -1;
+            if (guest_trace < 0)
+                guest_trace = getenv("ND100X_GUEST_MON_TRACE") != NULL;
+            if (guest_trace && CURR_LEVEL == 1)
+            {
+                fprintf(stderr, "[GMON %oB] P=%06o A=%06o D=%06o T=%06o X=%06o B=%06o L=%06o\n",
+                        (unsigned)(operand & 0xFFu), (unsigned)gPC, (unsigned)gA, (unsigned)gD,
+                        (unsigned)gT, (unsigned)gX, (unsigned)gB, (unsigned)gL);
+                /* cpu_run prints the registers when level 1 runs again at P (here the address
+                 * after the MON) or P+1 (the skip return): what SINTRAN answered. */
+                g_guest_mon_return = gPC;
+                g_guest_mon_number = (int)(operand & 0xFFu);
+            }
             if ((monitor_number & (1 << 8)) != 0)
             {
                 monitor_number |= 0xFE00; // Sign extend

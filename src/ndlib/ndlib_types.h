@@ -95,7 +95,7 @@ typedef struct
 // ** PROG (SINTRAN :PROG loadable image) **
 // 512-byte header block: 6 big-endian 16-bit words, then padding.
 //   Bank 1 data starts at file offset 512.
-//   For 2-bank images the Bank 2 words start at file offset 0x20000 (131072),
+//   For 2-bank images the Bank 2 words start at file offset 0x20200 (131584, load_prog.c),
 //   with no second header (NDInsight prog-fileformat.md 2.2); Bank 2 is reached
 //   through the ALTERNATIVE page table.
 //   A 1-bank image has firstBank2 == 0xFFFF and lastBank2 == 0x0000 (no data).
@@ -178,7 +178,7 @@ int prog_load(const char *filename, bool verbose);
 /**
  * @brief Write Bank 2 of a 2-bank :PROG into physical memory.
  * @details Reads the header, then (lastBank2 - firstBank2 + 1) words from file
- *          offset 0x20000 into physical addresses phys_base + firstBank2 onward.
+ *          offset 0x20200 into physical addresses phys_base + firstBank2 onward.
  *          The caller maps the alternative page table onto that area.
  * @param filename  Path of the :PROG file.
  * @param phys_base Physical word address that Bank 2 virtual address 0 maps to.

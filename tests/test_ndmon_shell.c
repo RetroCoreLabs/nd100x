@@ -300,7 +300,7 @@ static void put_be16(FILE *f, uint16_t v)
 /*
  * A 2-bank :PROG in the real layout (NDInsight prog-fileformat.md 1 and 3.2): header words
  * start, restart, Bank 1 040..0106, Bank 2 040..041; Bank 1 words from 0x200, Bank 2 words
- * from 0x20000. Both banks have a word at virtual 040, 011111B in Bank 1 and 022222B in Bank 2,
+ * from 0x20200. Both banks have a word at virtual 040, 011111B in Bank 1 and 022222B in Bank 2,
  * so which bank a data reference reached shows in the value read.
  *
  * Bank 1 code at 0100 (ND-100 Reference Manual ND-06.014: SAX = 171400B + n, LDA = 044000B,
@@ -349,7 +349,7 @@ static const char *write_two_bank_prog(char *path, size_t path_sz)
         }
         put_be16(f, w);
     }
-    for (; pos < 0x20000; pos++)
+    for (; pos < 0x20200; pos++)
     {
         fputc(0, f);
     }

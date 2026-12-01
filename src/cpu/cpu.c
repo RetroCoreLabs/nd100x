@@ -1110,6 +1110,10 @@ void cpu_ring_dump(void)
 
 /// @param ticks_arg Number of ticks to run the CPU. Use -1 for infinite.
 /// @return Returns the number of ticks left to run.
+/* ND100X_GUEST_MON_TRACE, set in cpu_instr.c (opcode_mon_monitor_call). */
+extern uint16_t g_guest_mon_return;
+extern int g_guest_mon_number;
+
 int cpu_run(int ticks_arg)
 {
     /* volatile: a fault longjmp()s back to the setjmp() below, and C11 7.13.2.1
@@ -1188,6 +1192,17 @@ int cpu_run(int ticks_arg)
             {
                 uint16_t pre_pc = gPC;
                 uint16_t pre_pil = gPIL;
+                /* ND100X_GUEST_MON_TRACE (cpu_instr.c): the registers when the level-1 program
+                 * that gave a MON runs again, at the address after it (P+1) or the skip (P+2). */
+                if (g_guest_mon_number >= 0 && pre_pil == 1 &&
+                    (pre_pc == g_guest_mon_return || pre_pc == (uint16_t)(g_guest_mon_return + 1u)))
+                {
+                    fprintf(stderr, "[GRET %oB] %s A=%06o D=%06o T=%06o X=%06o\n",
+                            (unsigned)g_guest_mon_number,
+                            pre_pc == g_guest_mon_return ? "P+1" : "skip",
+                            (unsigned)gA, (unsigned)gD, (unsigned)gT, (unsigned)gX);
+                    g_guest_mon_number = -1;
+                }
                 private_cpu_tick();
                 ring_record(pre_pc, pre_pil, g_operand);
             }
