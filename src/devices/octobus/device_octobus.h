@@ -434,4 +434,18 @@ void octobus_set_cpu_attached(Device *self, bool attached);
  */
 void octobus_set_continue_accp(Device *self, void (*fn)(void *ctx), void *ctx);
 
+/**
+ * @brief Install the ND-5000 mailbox service the card calls from its tick.
+ *
+ * The MFbus bridge (src/machine/mfbus_bridge.c, mfbus_attach) installs
+ * mfbus_service_nd5000_mailboxes and its work word mfbus_tick_work; mfbus_detach
+ * installs NULL, NULL. The card ticks while *work is not zero and calls service()
+ * then. This library does not call the machine library by name, so the two do
+ * not need each other at link time.
+ *
+ * @param service The service, or NULL for none.
+ * @param work    The word that is not zero while the service has work, or NULL.
+ */
+void octobus_set_mailbox_service(int (*service)(void), const unsigned *work);
+
 #endif /* DEVICE_OCTOBUS_H */

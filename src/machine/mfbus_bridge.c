@@ -1900,6 +1900,8 @@ bool mfbus_attach(uint32_t size_bytes, uint32_t base_page)
     }
 
     s_attached = true;
+    /* The octobus card polls the mailboxes through this; see octobus_set_mailbox_service. */
+    octobus_set_mailbox_service(mfbus_service_nd5000_mailboxes, &mfbus_tick_work);
     LOG(LOG_CAT_MMS, LOG_INFO,
         "MFbus: %u MB shared pool as MPM5 at ND-100 page %o (word %u), %u words\n",
         (unsigned)(size_bytes / (1024u * 1024u)), (unsigned)base_page, (unsigned)s_base_word,
@@ -5167,6 +5169,9 @@ void mfbus_detach(void)
     {
         return;
     }
+
+    /* The card stops polling before the stations go. */
+    octobus_set_mailbox_service(NULL, NULL);
 
     /* Stations first: each one holds a pointer to the pool, and the fabric
      * holds a pointer to each station. */

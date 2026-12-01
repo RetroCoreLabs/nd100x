@@ -51,6 +51,15 @@ target_link_libraries(machine
     PUBLIC devices
 )
 
+# machine.c loads an a.out image with load_aout() from libsymbols (--boot=aout), so the machine
+# library carries libsymbols itself, debugger on or off. Before 2026-12-01 only the nd100x front
+# end linked it, and only a program that also linked the front end got load_aout; nd100_run in
+# another project (sintranx, DEBUGGER_ENABLED=OFF) did not link. libsymbols is added in the top
+# CMakeLists before this directory; on Windows it is not built and machine.c has no call.
+if(TARGET symbols_objects)
+    target_link_libraries(machine PRIVATE symbols_objects)
+endif()
+
 # NOTE: the MFbus bridge's compile definition and its nd500::ndbus link are
 # applied in the TOP-LEVEL CMakeLists, not here. This directory is added before
 # nd500x is detected, so ND100X_WITH_ND500 is still OFF at this point - testing

@@ -40,7 +40,29 @@
 
 #include "../devices_types.h"
 #include "../devices_protos.h"
-#include "../../machine/mfbus_bridge.h"
+
+/* THE ND-5000 MAILBOX SERVICE, INSTALLED BY THE MFBUS BRIDGE (octobus_set_mailbox_service).
+ * The bridge (src/machine/mfbus_bridge.c) is in the machine library, and the machine library
+ * links this one; the card calling the bridge by name made the two libraries need each other,
+ * and a program that links nd100_run without a link group did not link. The bridge puts its
+ * service and its work word here when it attaches and takes them away when it detaches.
+ * Both NULL: no ND-5000 side, nothing to poll. */
+static int (*s_mailbox_service)(void);
+static const unsigned *s_mailbox_work;
+
+void octobus_set_mailbox_service(int (*service)(void), const unsigned *work)
+{
+    s_mailbox_service = service;
+    s_mailbox_work = work;
+}
+
+/* True when the installed mailbox service has work (its work word is not zero). */
+static bool octobus_mailbox_work(void)
+{
+    const unsigned *work = s_mailbox_work;
+    return work != NULL && s_mailbox_service != NULL
+           && __atomic_load_n(work, __ATOMIC_ACQUIRE) != 0u;
+}
 
 // Recompute the interrupt line from the two request flip-flops and their
 // enables. Called after every event and every IDENT.
@@ -171,12 +193,10 @@ static bool octobus_tick_needed(Device *self)
             return true;
         }
     }
-#ifdef ND100X_WITH_ND500
-    if (__atomic_load_n(&mfbus_tick_work, __ATOMIC_ACQUIRE) != 0u)
+    if (octobus_mailbox_work())
     {
         return true;
     }
-#endif
     return false;
 }
 
@@ -230,16 +250,13 @@ static uint16_t octobus_tick(Device *self)
     // to poll, and the ND-100 clock reaching this tick is where that poll gets its
     // turn. Without it the monitor waits out its watchdog and reports
     // "ND-500(0) timeout". See mfbus_service_nd5000_mailboxes().
-    // Guarded exactly like the header it calls into: the mfbus bridge and every
-    // ND-5000 station live behind ND100X_WITH_ND500, so a build without the ND-500
-    // side has no mailbox to poll.
-#ifdef ND100X_WITH_ND500
+    // The bridge installs that service when it attaches (octobus_set_mailbox_service);
+    // a build without the ND-500 side never installs one, so there is no mailbox to poll.
     // Tested here so the idle tick makes no call: see mfbus_tick_work.
-    if (__atomic_load_n(&mfbus_tick_work, __ATOMIC_ACQUIRE) != 0u)
+    if (octobus_mailbox_work())
     {
-        (void)mfbus_service_nd5000_mailboxes();
+        (void)s_mailbox_service();
     }
-#endif
 
     return self->interruptBits;
 }

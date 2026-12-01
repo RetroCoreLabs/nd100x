@@ -1083,3 +1083,15 @@ target_link_libraries(test_ident PRIVATE
 add_dependencies(test_ident cpu devices)
 
 add_test(NAME ident_tests COMMAND test_ident)
+
+# nd100_run linked from a parent project, the debugger off, with no link group (sintranx's
+# use): configures and builds tests/link_subproject in a build folder of its own, then runs it.
+# A full build of nd100x, ndmonlib and nd500x, so it takes a while.
+if(NOT PLATFORM_WINDOWS AND NOT BUILD_WASM AND EXISTS ${ND100X_SOURCE_DIR}/external/ndmonlib/CMakeLists.txt)
+    set(_lsp_bin ${CMAKE_CURRENT_BINARY_DIR}/link_subproject)
+    add_test(NAME link_subproject
+        COMMAND sh -c "${CMAKE_COMMAND} -S ${CMAKE_CURRENT_SOURCE_DIR}/link_subproject -B ${_lsp_bin} -DND100X_DIR=${ND100X_SOURCE_DIR} -DND100X_ND500X_DIR=${ND100X_ND500X_DIR} > ${_lsp_bin}.log 2>&1 && ${CMAKE_COMMAND} --build ${_lsp_bin} --target link_subproject -j4 >> ${_lsp_bin}.log 2>&1 && ${_lsp_bin}/link_subproject || { tail -40 ${_lsp_bin}.log; exit 1; }")
+    set_tests_properties(link_subproject PROPERTIES
+        PASS_REGULAR_EXPRESSION "link_subproject: linked and started"
+        TIMEOUT 900)
+endif()
