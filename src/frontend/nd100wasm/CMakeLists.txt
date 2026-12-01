@@ -9,7 +9,7 @@ set(SOURCES
 # Generate prototypes with mktypes
 add_custom_command(
     OUTPUT ${CMAKE_CURRENT_SOURCE_DIR}/nd100wasm_protos.h
-    COMMAND ${CMAKE_SOURCE_DIR}/tools/mkptypes/mkptypes ${CMAKE_CURRENT_SOURCE_DIR}/nd100wasm.c > ${CMAKE_CURRENT_SOURCE_DIR}/nd100wasm_protos.h
+    COMMAND ${ND100X_SOURCE_DIR}/tools/mkptypes/mkptypes ${CMAKE_CURRENT_SOURCE_DIR}/nd100wasm.c > ${CMAKE_CURRENT_SOURCE_DIR}/nd100wasm_protos.h
     DEPENDS ${SOURCES}
     COMMENT "Generating prototypes for nd100wasm"
     VERBATIM
@@ -25,20 +25,20 @@ nd100x_apply_house_standard(nd100wasm)
 # Include directories
 target_include_directories(nd100wasm PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
-    ${CMAKE_SOURCE_DIR}/src/frontend/nd100x   # Include nd100x directory for nd100x_types.h
-    ${CMAKE_SOURCE_DIR}/src/ndlib
-    ${CMAKE_SOURCE_DIR}/src/cpu
-    ${CMAKE_SOURCE_DIR}/src/devices
-    ${CMAKE_SOURCE_DIR}/src/devices/panel
-    ${CMAKE_SOURCE_DIR}/src/devices/rtc
-    ${CMAKE_SOURCE_DIR}/src/devices/terminal
-    ${CMAKE_SOURCE_DIR}/src/devices/papertape
-    ${CMAKE_SOURCE_DIR}/src/devices/floppy
-    ${CMAKE_SOURCE_DIR}/src/devices/smd
-    ${CMAKE_SOURCE_DIR}/src/machine
-    ${CMAKE_SOURCE_DIR}/src/debugger
-    ${CMAKE_SOURCE_DIR}/external/libsymbols/include
-    ${CMAKE_SOURCE_DIR}/external/libdap/libdap/include
+    ${ND100X_SOURCE_DIR}/src/frontend/nd100x   # Include nd100x directory for nd100x_types.h
+    ${ND100X_SOURCE_DIR}/src/ndlib
+    ${ND100X_SOURCE_DIR}/src/cpu
+    ${ND100X_SOURCE_DIR}/src/devices
+    ${ND100X_SOURCE_DIR}/src/devices/panel
+    ${ND100X_SOURCE_DIR}/src/devices/rtc
+    ${ND100X_SOURCE_DIR}/src/devices/terminal
+    ${ND100X_SOURCE_DIR}/src/devices/papertape
+    ${ND100X_SOURCE_DIR}/src/devices/floppy
+    ${ND100X_SOURCE_DIR}/src/devices/smd
+    ${ND100X_SOURCE_DIR}/src/machine
+    ${ND100X_SOURCE_DIR}/src/debugger
+    ${ND100X_SOURCE_DIR}/external/libsymbols/include
+    ${ND100X_SOURCE_DIR}/external/libdap/libdap/include
 )
 
 # Modify nd100wasm.c to not include missing nd100x_types.h for now
@@ -91,7 +91,7 @@ endif()
 if(PLATFORM_WASM)
     # Make sure the output goes to the bin directory
     set_target_properties(nd100wasm PROPERTIES
-        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+        RUNTIME_OUTPUT_DIRECTORY "${ND100X_BINARY_DIR}/bin"
         SUFFIX ".js"
     )
     
@@ -127,16 +127,16 @@ if(PLATFORM_WASM)
         
         # Install HTML and JS files to bin directory
         install(FILES 
-            "${CMAKE_BINARY_DIR}/bin/nd100wasm.js"
-            "${CMAKE_BINARY_DIR}/bin/nd100wasm.wasm"
-            "${CMAKE_BINARY_DIR}/bin/nd100wasm.html"
+            "${ND100X_BINARY_DIR}/bin/nd100wasm.js"
+            "${ND100X_BINARY_DIR}/bin/nd100wasm.wasm"
+            "${ND100X_BINARY_DIR}/bin/nd100wasm.html"
             DESTINATION bin
         )
     else()
         # Install JS and WASM files to bin directory
         install(FILES 
-            "${CMAKE_BINARY_DIR}/bin/nd100wasm.js"
-            "${CMAKE_BINARY_DIR}/bin/nd100wasm.wasm"
+            "${ND100X_BINARY_DIR}/bin/nd100wasm.js"
+            "${ND100X_BINARY_DIR}/bin/nd100wasm.wasm"
             DESTINATION bin
         )
     endif()

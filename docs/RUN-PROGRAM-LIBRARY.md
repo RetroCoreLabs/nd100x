@@ -29,9 +29,18 @@ The ND-500 side is nd500x `docs/RUN-PROGRAM-LIBRARY.md`.
 4. **One ndmonlib.** When the parent build already has a `mon` target (sintranx), nd100x uses
    it and does not add `external/ndmonlib`.
 
+5. **nd500x inside nd100x has its MON libraries.** ndmonlib (the parent's `mon` target or
+   nd100x's own `external/ndmonlib`) is added before nd500x, and nd500x is built with
+   `ND500X_WITH_NDMON` equal to nd100x's own choice, so `nd500_mon` and `nd500_run` exist in
+   an nd100x build and use the same ndmonlib. Without ndmonlib (the Windows and RISC-V release
+   builds, WASM) it stays OFF, as before. nd500x's own tests are not built inside nd100x.
+
+6. **nd100x as a subproject.** Every nd100x CMake file names its own tree with
+   `ND100X_SOURCE_DIR` / `ND100X_BINARY_DIR`, never `CMAKE_SOURCE_DIR` / `CMAKE_BINARY_DIR`
+   (those are the parent's tree when sintranx adds nd100x). `cjson_objects` is made only when no
+   target of that name exists. `ND100X_LIBRARIES_ONLY` (ON by default when nd100x is not the
+   top-level project) builds no front end and no tests.
+
 ## Not done yet
 
-- Inside nd100x, nd500x is still built with `ND500X_WITH_NDMON=OFF` (its `nd500_mon` and
-  `nd500_run` libraries are not built there). sintranx using nd100x's copy of nd500x for the
-  :DOM run needs that switched on when a `mon` target exists; not changed in this round.
 - Several programs at once in one process (sintranx phase 1 step 8).

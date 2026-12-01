@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.14)
 
 # Prevent in-source builds to protect the existing Makefile
-if(CMAKE_SOURCE_DIR STREQUAL CMAKE_BINARY_DIR)
-    message(FATAL_ERROR 
+if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_CURRENT_BINARY_DIR)
+    message(FATAL_ERROR
         "In-source builds are not allowed!\n"
         "This would overwrite the existing Makefile in the root folder.\n"
         "Please create a build directory and run cmake from there:\n"
@@ -13,6 +13,23 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_BINARY_DIR)
 endif()
 
 project(nd100x VERSION 1.0.22 DESCRIPTION "ND100X Emulator" LANGUAGES C CXX)
+
+# nd100x's own source and build roots. Every CMake file of nd100x uses these, never
+# CMAKE_SOURCE_DIR / CMAKE_BINARY_DIR: when a parent project (sintranx) add_subdirectory()s
+# nd100x, those two name the PARENT's tree. PROJECT_SOURCE_DIR cannot be used in the
+# subdirectories either, since src/cpu, src/machine and others call project() of their own.
+set(ND100X_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR})
+set(ND100X_BINARY_DIR ${CMAKE_CURRENT_BINARY_DIR})
+
+# Built inside a parent project: only the libraries (no nd100x / nd100wasm front end, no
+# tests). Standalone: everything.
+if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
+    set(ND100X_LIBRARIES_ONLY_DEFAULT OFF)
+else()
+    set(ND100X_LIBRARIES_ONLY_DEFAULT ON)
+endif()
+option(ND100X_LIBRARIES_ONLY "Build the nd100x libraries only: no front end, no tests"
+    ${ND100X_LIBRARIES_ONLY_DEFAULT})
 
 # Options
 option(BUILD_DAP_TOOLS "Build libdap test tools" OFF)
@@ -58,8 +75,9 @@ else()
     message(WARNING "Unsupported platform: ${CMAKE_SYSTEM_NAME}")
 endif()
 
-# Add cJSON as an object library first
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/cJSON")
+# Add cJSON as an object library first. A parent project (sintranx, through its ndmonlib)
+# may already have a cjson_objects target; then that one is used, as ndmonlib and nd500x do.
+if(NOT TARGET cjson_objects AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/cJSON")
     add_library(cjson_objects OBJECT
         external/cJSON/cJSON.c
     )
@@ -78,13 +96,13 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/cJSON")
     # memory_map.c died with "cjson/cJSON.h file not found" at 99% of the build.
     # It has nothing to do with the debugger - anything that links cjson_objects
     # needs it, so it belongs with the target.
-    file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/include/cjson)
+    file(MAKE_DIRECTORY ${ND100X_BINARY_DIR}/include/cjson)
     configure_file(
         ${CMAKE_CURRENT_SOURCE_DIR}/external/cJSON/cJSON.h
-        ${CMAKE_BINARY_DIR}/include/cjson/cJSON.h
+        ${ND100X_BINARY_DIR}/include/cjson/cJSON.h
         COPYONLY
     )
-    target_include_directories(cjson_objects PUBLIC ${CMAKE_BINARY_DIR}/include)
+    target_include_directories(cjson_objects PUBLIC ${ND100X_BINARY_DIR}/include)
 
     message(STATUS "cJSON library support enabled")
 endif()
@@ -131,8 +149,8 @@ if(PLATFORM_RISCV)
     set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -static-libgcc")
     
     # Add include path for cJSON for RISC-V builds
-    include_directories(${CMAKE_SOURCE_DIR}/external/cJSON)
-    add_definitions(-DCJSON_INCLUDE_PATH="${CMAKE_SOURCE_DIR}/external/cJSON")
+    include_directories(${ND100X_SOURCE_DIR}/external/cJSON)
+    add_definitions(-DCJSON_INCLUDE_PATH="${ND100X_SOURCE_DIR}/external/cJSON")
 endif()
 
 # Handle debugger configuration
@@ -141,17 +159,17 @@ if(DEBUGGER_ENABLED)
     message(STATUS "Enabling debugger support with WITH_DEBUGGER flag")
     
     # Create a directory structure for cjson headers
-    file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/include/cjson)
+    file(MAKE_DIRECTORY ${ND100X_BINARY_DIR}/include/cjson)
     
     # Copy cJSON.h to the expected location
     configure_file(
-        ${CMAKE_SOURCE_DIR}/external/cJSON/cJSON.h
-        ${CMAKE_BINARY_DIR}/include/cjson/cJSON.h
+        ${ND100X_SOURCE_DIR}/external/cJSON/cJSON.h
+        ${ND100X_BINARY_DIR}/include/cjson/cJSON.h
         COPYONLY
     )
     
     # Add this to the include path
-    include_directories(${CMAKE_BINARY_DIR}/include)
+    include_directories(${ND100X_BINARY_DIR}/include)
     
     # Add libdap if it exists. Skipped on WASM (no sockets/pthreads in the
     # browser) and on Windows (libdap's source uses POSIX-only <sys/socket.h>
@@ -186,9 +204,9 @@ elseif(PLATFORM_WINDOWS)
 endif()
 
 # Output directories
-set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
-set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
-set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${ND100X_BINARY_DIR}/lib)
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${ND100X_BINARY_DIR}/lib)
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${ND100X_BINARY_DIR}/bin)
 
 # Build mkptypes tool first before we need it.
 #
@@ -211,7 +229,7 @@ endif()
 # "Permission denied". A command-line CC overrides the environment one. Same
 # line in nd500x (decided by Ronny 18-SEP-2026 for both repos).
 execute_process(
-    COMMAND make ${MKPTYPES_MAKE_ARGS} CC=gcc -C ${CMAKE_SOURCE_DIR}/tools/mkptypes
+    COMMAND make ${MKPTYPES_MAKE_ARGS} CC=gcc -C ${ND100X_SOURCE_DIR}/tools/mkptypes
     RESULT_VARIABLE MKTYPES_RESULT
 )
 if(NOT MKTYPES_RESULT EQUAL 0)
@@ -219,15 +237,15 @@ if(NOT MKTYPES_RESULT EQUAL 0)
 endif()
 
 # On Windows, the Makefile emits mkptypes.exe, but every downstream
-# CMakeLists references the tool as `${CMAKE_SOURCE_DIR}/tools/mkptypes/mkptypes`
+# CMakeLists references the tool as `${ND100X_SOURCE_DIR}/tools/mkptypes/mkptypes`
 # (no extension). Copy the binary to the extension-less name so those 30+
 # existing references keep working. Windows' CreateProcess will execute a
 # valid PE file regardless of whether its name ends in .exe.
 if(WIN32)
     execute_process(
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            ${CMAKE_SOURCE_DIR}/tools/mkptypes/mkptypes.exe
-            ${CMAKE_SOURCE_DIR}/tools/mkptypes/mkptypes
+            ${ND100X_SOURCE_DIR}/tools/mkptypes/mkptypes.exe
+            ${ND100X_SOURCE_DIR}/tools/mkptypes/mkptypes
         RESULT_VARIABLE MKTYPES_COPY_RESULT
     )
     if(NOT MKTYPES_COPY_RESULT EQUAL 0)
@@ -236,7 +254,7 @@ if(WIN32)
 endif()
 
 # House C standard (language level + warning set) for the project's own targets
-include(${CMAKE_SOURCE_DIR}/cmake/house_standard.cmake)
+include(${ND100X_SOURCE_DIR}/cmake/house_standard.cmake)
 
 # Add subdirectories in the correct order for header generation
 add_subdirectory(src/ndlib)
@@ -254,6 +272,32 @@ add_subdirectory(src/debugger)
 # listing machine_protos.h as a library source.
 if(TARGET cpu AND TARGET machine_protos_gen)
     add_dependencies(cpu machine_protos_gen)
+endif()
+
+# ndmonlib (external/ndmonlib): SINTRAN III monitor calls for the SHELL MODE only.
+#
+# `nd100x --shell` / `--monitor` runs an ND-100 program with no SINTRAN, and its MON
+# instructions are answered by ndmonlib (src/frontend/nd100x/nd100x_ndmon.c). In normal
+# execution MON traps to level 14 for SINTRAN and ndmonlib is never called.
+#
+# Silent when absent, like the ND-500 above: without the checkout the build is the same,
+# and a MON in shell mode stops the program and says that ndmonlib is not built in.
+# Not for the browser build (nd100wasm has no shell mode).
+set(ND100X_WITH_NDMON OFF)
+if(NOT BUILD_WASM AND TARGET mon)
+    # The parent build already has ndmonlib (sintranx): use that one, so one ndmonlib is
+    # linked and one SINTRAN state exists in the process (docs/RUN-PROGRAM-LIBRARY.md).
+    set(ND100X_WITH_NDMON ON)
+    message(STATUS "ndmonlib: using the parent build's mon target")
+elseif(NOT BUILD_WASM AND EXISTS "${CMAKE_CURRENT_LIST_DIR}/external/ndmonlib/CMakeLists.txt")
+    set(NDMONLIB_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    add_subdirectory(external/ndmonlib ${ND100X_BINARY_DIR}/ndmonlib EXCLUDE_FROM_ALL)
+    set(ND100X_WITH_NDMON ON)
+    message(STATUS "ndmonlib ENABLED for the shell mode (external/ndmonlib)")
+else()
+    message(STATUS "ndmonlib not built: external/ndmonlib not checked out "
+                   "(git submodule update --init external/ndmonlib); "
+                   "MON in shell mode stops the program")
 endif()
 
 # ---------------------------------------------------------------------------
@@ -316,13 +360,21 @@ elseif(ND100X_ND500X_DIR AND EXISTS "${ND100X_ND500X_DIR}/CMakeLists.txt")
     set(ND100X_WITH_ND500 ON)
     # nd500x's libraries are all nd500_-prefixed, so nothing collides with
     # ndlib/cpu/machine/devices/debugger here.
-    set(ND500X_WITH_NDMON OFF CACHE BOOL "" FORCE)
+    # nd500x's MON glue and run-one-program libraries (nd500_mon, nd500_run) are built
+    # when nd100x has ndmonlib: the parent's mon target (sintranx) or nd100x's own
+    # external/ndmonlib, added above so that nd500x finds TARGET mon and uses that one
+    # ndmonlib (one SINTRAN state in the process). sintranx runs :DOM programs through
+    # them. Without ndmonlib (Windows and RISC-V release builds, WASM) nd500x is the
+    # nd500_cpu + nd500_machine configuration with no ndmonlib, which still boots NDIX
+    # (NDIX needs only MON 600, served by nd500_fecall.c).
+    set(ND500X_WITH_NDMON ${ND100X_WITH_NDMON} CACHE BOOL "" FORCE)
+    set(ND500X_BUILD_TESTS OFF CACHE BOOL "" FORCE)
     # Both repositories vendor external/libdap, and two add_subdirectory()'d
     # trees creating the same target is a hard CMake error. nd100x's copy is
     # the one that stays; nd500x does not need it here, since DAP belongs to
     # its debugger and that is off in the WITH_NDMON=OFF configuration above.
     set(SKIP_LIBDAP ON CACHE BOOL "" FORCE)
-    add_subdirectory(${ND100X_ND500X_DIR} ${CMAKE_BINARY_DIR}/nd500x EXCLUDE_FROM_ALL)
+    add_subdirectory(${ND100X_ND500X_DIR} ${ND100X_BINARY_DIR}/nd500x EXCLUDE_FROM_ALL)
 
     # The MFbus bridge, src/machine/mfbus_bridge.c, joins the shared ND-5000
     # memory pool to the ND-100 bank table. It compiles to NOTHING without this
@@ -401,39 +453,16 @@ else()
     message(STATUS "Ethernet not built (ND100X_ENABLE_ETHERNET=OFF)")
 endif()
 
-# ndmonlib (external/ndmonlib): SINTRAN III monitor calls for the SHELL MODE only.
-#
-# `nd100x --shell` / `--monitor` runs an ND-100 program with no SINTRAN, and its MON
-# instructions are answered by ndmonlib (src/frontend/nd100x/nd100x_ndmon.c). In normal
-# execution MON traps to level 14 for SINTRAN and ndmonlib is never called.
-#
-# Silent when absent, like the ND-500 above: without the checkout the build is the same,
-# and a MON in shell mode stops the program and says that ndmonlib is not built in.
-# Not for the browser build (nd100wasm has no shell mode).
-set(ND100X_WITH_NDMON OFF)
-if(NOT BUILD_WASM AND TARGET mon)
-    # The parent build already has ndmonlib (sintranx): use that one, so one ndmonlib is
-    # linked and one SINTRAN state exists in the process (docs/RUN-PROGRAM-LIBRARY.md).
-    set(ND100X_WITH_NDMON ON)
-    message(STATUS "ndmonlib: using the parent build's mon target")
-elseif(NOT BUILD_WASM AND EXISTS "${CMAKE_CURRENT_LIST_DIR}/external/ndmonlib/CMakeLists.txt")
-    set(NDMONLIB_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-    add_subdirectory(external/ndmonlib ${CMAKE_BINARY_DIR}/ndmonlib EXCLUDE_FROM_ALL)
-    set(ND100X_WITH_NDMON ON)
-    message(STATUS "ndmonlib ENABLED for the shell mode (external/ndmonlib)")
-else()
-    message(STATUS "ndmonlib not built: external/ndmonlib not checked out "
-                   "(git submodule update --init external/ndmonlib); "
-                   "MON in shell mode stops the program")
-endif()
-
 # The MON glue and the run-one-program call (src/ndmon): libraries, for the shell and sintranx.
 if(NOT BUILD_WASM)
     add_subdirectory(src/ndmon)
 endif()
 
 # Add frontend subdirectories conditionally
-if(BUILD_WASM)
+# Not when only the libraries are built (ND100X_LIBRARIES_ONLY, a parent project's build).
+if(ND100X_LIBRARIES_ONLY)
+    message(STATUS "nd100x: libraries only (ND100X_LIBRARIES_ONLY): no front end, no tests")
+elseif(BUILD_WASM)
     add_subdirectory(src/frontend/nd100wasm)
 else()
     add_subdirectory(src/frontend/nd100x)
@@ -446,7 +475,7 @@ endif()
 # the CPU tests from the only platform most of this is developed on, so the
 # per-test guard now lives in tests/CMakeLists.txt instead: only test_printer
 # is skipped on Windows, everything else (test_hdlc, test_bcd) builds and runs.
-if(NOT (BUILD_WASM OR BUILD_RISCV))
+if(NOT (BUILD_WASM OR BUILD_RISCV OR ND100X_LIBRARIES_ONLY))
     enable_testing()
     add_subdirectory(tests)
 endif()
@@ -459,7 +488,7 @@ if(PLATFORM_WASM OR BUILD_WASM)
     message(STATUS "")
     message(STATUS "======================= WebAssembly Build Notes =======================")
     message(STATUS "To test in a browser, serve the build directory via HTTP server:")
-    message(STATUS "    cd ${CMAKE_BINARY_DIR}")
+    message(STATUS "    cd ${ND100X_BINARY_DIR}")
     message(STATUS "    python3 -m http.server")
     message(STATUS "Then open http://localhost:8000 in your browser.")
     message(STATUS "====================================================================")

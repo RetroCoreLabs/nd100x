@@ -13,7 +13,7 @@ if(NOT PLATFORM_WINDOWS)
     target_link_libraries(test_printer PRIVATE ndlib m)
 
     target_include_directories(test_printer PRIVATE
-        ${CMAKE_SOURCE_DIR}/src/ndlib
+        ${ND100X_SOURCE_DIR}/src/ndlib
     )
 
     add_test(NAME printer_tests COMMAND test_printer)
@@ -27,10 +27,10 @@ add_executable(test_hdlc
     test_hdlc_crc.c
     test_hdlc_frame.c
     test_hdlc_link_spec.c
-    ${CMAKE_SOURCE_DIR}/src/devices/hdlc/tcp_receive_buffer.c
-    ${CMAKE_SOURCE_DIR}/src/devices/hdlc/hdlc_frame.c
-    ${CMAKE_SOURCE_DIR}/src/devices/hdlc/hdlc_crc.c
-    ${CMAKE_SOURCE_DIR}/src/devices/hdlc/hdlc_link_spec.c
+    ${ND100X_SOURCE_DIR}/src/devices/hdlc/tcp_receive_buffer.c
+    ${ND100X_SOURCE_DIR}/src/devices/hdlc/hdlc_frame.c
+    ${ND100X_SOURCE_DIR}/src/devices/hdlc/hdlc_crc.c
+    ${ND100X_SOURCE_DIR}/src/devices/hdlc/hdlc_link_spec.c
 )
 
 # The serial transport, end to end through the modem layer, over a
@@ -38,14 +38,14 @@ add_executable(test_hdlc
 if(NOT PLATFORM_WINDOWS AND NOT PLATFORM_WASM)
     target_sources(test_hdlc PRIVATE
         test_serial_modem.c
-        ${CMAKE_SOURCE_DIR}/src/devices/hdlc/modem.c
-        ${CMAKE_SOURCE_DIR}/src/devices/hdlc/serial_port.c
+        ${ND100X_SOURCE_DIR}/src/devices/hdlc/modem.c
+        ${ND100X_SOURCE_DIR}/src/devices/hdlc/serial_port.c
         # The receive DMA displacement rule. dma_control_blocks.c logs through
         # ndlib, which only this POSIX block links.
         test_hdlc_displacement.c
-        ${CMAKE_SOURCE_DIR}/src/devices/hdlc/dma_control_blocks.c
-        ${CMAKE_SOURCE_DIR}/src/devices/hdlc/dma_dcb.c
-        ${CMAKE_SOURCE_DIR}/src/devices/hdlc/dma_param_buf.c
+        ${ND100X_SOURCE_DIR}/src/devices/hdlc/dma_control_blocks.c
+        ${ND100X_SOURCE_DIR}/src/devices/hdlc/dma_dcb.c
+        ${ND100X_SOURCE_DIR}/src/devices/hdlc/dma_param_buf.c
     )
     # modem.c logs through ndlib and its headers pull in the generated
     # cpu_protos.h / devices_protos.h.
@@ -54,10 +54,10 @@ if(NOT PLATFORM_WINDOWS AND NOT PLATFORM_WASM)
 endif()
 
 target_include_directories(test_hdlc PRIVATE
-    ${CMAKE_SOURCE_DIR}/src/devices/hdlc
-    ${CMAKE_SOURCE_DIR}/src/devices
-    ${CMAKE_SOURCE_DIR}/src/ndlib
-    ${CMAKE_SOURCE_DIR}/src/cpu
+    ${ND100X_SOURCE_DIR}/src/devices/hdlc
+    ${ND100X_SOURCE_DIR}/src/devices
+    ${ND100X_SOURCE_DIR}/src/ndlib
+    ${ND100X_SOURCE_DIR}/src/cpu
 )
 
 target_link_libraries(test_hdlc PRIVATE m)
@@ -77,7 +77,7 @@ if(NOT PLATFORM_WASM AND NOT PLATFORM_RISCV)
         add_test(
             NAME nd120_tpe_pipe
             COMMAND ${PYTHON_EXECUTABLE}
-                    ${CMAKE_SOURCE_DIR}/tools/examples/tpe_instruction_nd120.py
+                    ${ND100X_SOURCE_DIR}/tools/examples/tpe_instruction_nd120.py
                     ${NDX_TPE_FLOPPY}
         )
         set_tests_properties(nd120_tpe_pipe PROPERTIES
@@ -100,7 +100,7 @@ if(NOT PLATFORM_WASM AND NOT PLATFORM_RISCV)
     if(PYTHON_EXECUTABLE)
         add_test(
             NAME nd100x_expect_unit
-            COMMAND ${PYTHON_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/test_nd100x_expect.py
+            COMMAND ${PYTHON_EXECUTABLE} ${ND100X_SOURCE_DIR}/tests/test_nd100x_expect.py
         )
         set_tests_properties(nd100x_expect_unit PROPERTIES
             TIMEOUT 120
@@ -110,7 +110,7 @@ if(NOT PLATFORM_WASM AND NOT PLATFORM_RISCV)
         # (tools/installs/backup-manager-b02/bm_parameter.py), on bytes only.
         add_test(
             NAME bm_parameter_unit
-            COMMAND ${PYTHON_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/test_bm_parameter.py
+            COMMAND ${PYTHON_EXECUTABLE} ${ND100X_SOURCE_DIR}/tests/test_bm_parameter.py
         )
         set_tests_properties(bm_parameter_unit PROPERTIES
             TIMEOUT 60
@@ -120,7 +120,7 @@ if(NOT PLATFORM_WASM AND NOT PLATFORM_RISCV)
         # not only in --show-config (BUGS.md L1). Short runs of the built nd100x.
         add_test(
             NAME cli_over_ini_unit
-            COMMAND ${PYTHON_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/test_cli_over_ini.py
+            COMMAND ${PYTHON_EXECUTABLE} ${ND100X_SOURCE_DIR}/tests/test_cli_over_ini.py
         )
         set_tests_properties(cli_over_ini_unit PROPERTIES
             TIMEOUT 120
@@ -132,7 +132,7 @@ if(NOT PLATFORM_WASM AND NOT PLATFORM_RISCV)
         # a stand-in machine replaying real transcripts; no emulator.
         add_test(
             NAME install_dialogue_unit
-            COMMAND ${PYTHON_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/test_install_dialogue.py
+            COMMAND ${PYTHON_EXECUTABLE} ${ND100X_SOURCE_DIR}/tests/test_install_dialogue.py
         )
         set_tests_properties(install_dialogue_unit PROPERTIES
             TIMEOUT 60
@@ -153,7 +153,7 @@ if(NOT PLATFORM_WASM AND NOT PLATFORM_RISCV)
         add_test(
             NAME fpp32_instr
             COMMAND ${PYTHON_EXECUTABLE}
-                    ${CMAKE_SOURCE_DIR}/tests/test_fpp32_instr.py
+                    ${ND100X_SOURCE_DIR}/tests/test_fpp32_instr.py
                     $<TARGET_FILE:nd100x>
         )
         set_tests_properties(fpp32_instr PROPERTIES
@@ -172,15 +172,15 @@ endif()
 # test runs on every build, including Windows w64devkit where libcurl is absent.
 add_executable(test_floppydb
     test_floppydb.c
-    ${CMAKE_SOURCE_DIR}/src/ndlib/floppydb.c
-    ${CMAKE_SOURCE_DIR}/external/cJSON/cJSON.c
+    ${ND100X_SOURCE_DIR}/src/ndlib/floppydb.c
+    ${ND100X_SOURCE_DIR}/external/cJSON/cJSON.c
 )
 
 target_include_directories(test_floppydb PRIVATE
-    ${CMAKE_SOURCE_DIR}/src/ndlib
-    ${CMAKE_SOURCE_DIR}/src/machine
-    ${CMAKE_SOURCE_DIR}/src/cpu
-    ${CMAKE_SOURCE_DIR}/external/cJSON
+    ${ND100X_SOURCE_DIR}/src/ndlib
+    ${ND100X_SOURCE_DIR}/src/machine
+    ${ND100X_SOURCE_DIR}/src/cpu
+    ${ND100X_SOURCE_DIR}/external/cJSON
 )
 
 target_link_libraries(test_floppydb PRIVATE m)
@@ -199,14 +199,14 @@ add_test(NAME floppydb_tests COMMAND test_floppydb)
 # handlers and transfer engine are exercised without the machine or a disk image.
 add_executable(test_drum
     test_drum.c
-    ${CMAKE_SOURCE_DIR}/src/devices/drum/device_drum.c
+    ${ND100X_SOURCE_DIR}/src/devices/drum/device_drum.c
 )
 
 target_include_directories(test_drum PRIVATE
-    ${CMAKE_SOURCE_DIR}/src/devices/drum
-    ${CMAKE_SOURCE_DIR}/src/devices
-    ${CMAKE_SOURCE_DIR}/src/ndlib
-    ${CMAKE_SOURCE_DIR}/src/cpu
+    ${ND100X_SOURCE_DIR}/src/devices/drum
+    ${ND100X_SOURCE_DIR}/src/devices
+    ${ND100X_SOURCE_DIR}/src/ndlib
+    ${ND100X_SOURCE_DIR}/src/cpu
 )
 
 target_link_libraries(test_drum PRIVATE m)
@@ -225,14 +225,14 @@ add_test(NAME drum_tests COMMAND test_drum)
 # machine or the CPU memory subsystem.
 add_executable(test_cdc
     test_cdc.c
-    ${CMAKE_SOURCE_DIR}/src/devices/cdc/device_cdc.c
+    ${ND100X_SOURCE_DIR}/src/devices/cdc/device_cdc.c
 )
 
 target_include_directories(test_cdc PRIVATE
-    ${CMAKE_SOURCE_DIR}/src/devices/cdc
-    ${CMAKE_SOURCE_DIR}/src/devices
-    ${CMAKE_SOURCE_DIR}/src/ndlib
-    ${CMAKE_SOURCE_DIR}/src/cpu
+    ${ND100X_SOURCE_DIR}/src/devices/cdc
+    ${ND100X_SOURCE_DIR}/src/devices
+    ${ND100X_SOURCE_DIR}/src/ndlib
+    ${ND100X_SOURCE_DIR}/src/cpu
 )
 
 target_link_libraries(test_cdc PRIVATE m)
@@ -250,12 +250,12 @@ add_test(NAME cdc_tests COMMAND test_cdc)
 # pulling in the machine, the devices or a disk image.
 add_executable(test_bcd
     test_bcd.c
-    ${CMAKE_SOURCE_DIR}/src/cpu/bcd.c
+    ${ND100X_SOURCE_DIR}/src/cpu/bcd.c
 )
 
 target_include_directories(test_bcd PRIVATE
-    ${CMAKE_SOURCE_DIR}/src/cpu
-    ${CMAKE_SOURCE_DIR}/src/ndlib
+    ${ND100X_SOURCE_DIR}/src/cpu
+    ${ND100X_SOURCE_DIR}/src/ndlib
 )
 
 target_link_libraries(test_bcd PRIVATE m)
@@ -279,12 +279,12 @@ add_test(NAME bcd_tests COMMAND test_bcd)
 # 48-bit regression lock (captured 2026-07-27) plus the 32-bit FPP tests.
 add_executable(test_float
     test_float.c
-    ${CMAKE_SOURCE_DIR}/src/cpu/float.c
+    ${ND100X_SOURCE_DIR}/src/cpu/float.c
 )
 
 target_include_directories(test_float PRIVATE
-    ${CMAKE_SOURCE_DIR}/src/cpu
-    ${CMAKE_SOURCE_DIR}/src/ndlib
+    ${ND100X_SOURCE_DIR}/src/cpu
+    ${ND100X_SOURCE_DIR}/src/ndlib
 )
 
 target_link_libraries(test_float PRIVATE m)
@@ -308,25 +308,25 @@ add_test(NAME float_tests COMMAND test_float)
 if(NOT PLATFORM_WINDOWS)
     add_executable(test_machine_config
         test_machine_config.c
-        ${CMAKE_SOURCE_DIR}/src/machine/machine_config.c
+        ${ND100X_SOURCE_DIR}/src/machine/machine_config.c
         # The JSON export is the browser's view of the SAME config, so it is
         # tested beside the parser rather than left to be noticed in a UI.
-        ${CMAKE_SOURCE_DIR}/src/machine/machine_config_json.c
+        ${ND100X_SOURCE_DIR}/src/machine/machine_config_json.c
         # machine_config.c resolves 'cpu = ND110CX' through the model table.
         # A table of names, nothing else - it keeps this test free of the
         # machine and the devices, which is the point of building it this way.
-        ${CMAKE_SOURCE_DIR}/src/cpu/cpu_model.c
+        ${ND100X_SOURCE_DIR}/src/cpu/cpu_model.c
         # [controller.hdlc.N] baud is checked against the HDLC link spec's
         # list of rates; also a plain table, no device code.
-        ${CMAKE_SOURCE_DIR}/src/devices/hdlc/hdlc_link_spec.c
+        ${ND100X_SOURCE_DIR}/src/devices/hdlc/hdlc_link_spec.c
     )
 
     target_include_directories(test_machine_config PRIVATE
-        ${CMAKE_SOURCE_DIR}/src/machine
-        ${CMAKE_SOURCE_DIR}/src/cpu
-        ${CMAKE_SOURCE_DIR}/src/ndlib
-        ${CMAKE_SOURCE_DIR}/src/devices
-        ${CMAKE_SOURCE_DIR}/src
+        ${ND100X_SOURCE_DIR}/src/machine
+        ${ND100X_SOURCE_DIR}/src/cpu
+        ${ND100X_SOURCE_DIR}/src/ndlib
+        ${ND100X_SOURCE_DIR}/src/devices
+        ${ND100X_SOURCE_DIR}/src
     )
 
     target_link_libraries(test_machine_config PRIVATE m)
@@ -347,13 +347,13 @@ endif()
 if(NOT PLATFORM_WINDOWS)
     add_executable(test_rtc
         test_rtc.c
-        ${CMAKE_SOURCE_DIR}/src/devices/rtc/device_rtc.c
+        ${ND100X_SOURCE_DIR}/src/devices/rtc/device_rtc.c
     )
 
     target_include_directories(test_rtc PRIVATE
-        ${CMAKE_SOURCE_DIR}/src/devices
-        ${CMAKE_SOURCE_DIR}/src/ndlib
-        ${CMAKE_SOURCE_DIR}/src
+        ${ND100X_SOURCE_DIR}/src/devices
+        ${ND100X_SOURCE_DIR}/src/ndlib
+        ${ND100X_SOURCE_DIR}/src
     )
 
     target_link_libraries(test_rtc PRIVATE m)
@@ -374,17 +374,17 @@ endif()
 # uses its plain-fgets input path.
 add_executable(test_shell
     test_shell.c
-    ${CMAKE_SOURCE_DIR}/src/ndmon/nd100_run.c
+    ${ND100X_SOURCE_DIR}/src/ndmon/nd100_run.c
 )
 
 target_include_directories(test_shell PRIVATE
-    ${CMAKE_SOURCE_DIR}/src/frontend/nd100x
-    ${CMAKE_SOURCE_DIR}/src/ndmon
-    ${CMAKE_SOURCE_DIR}/src/machine
-    ${CMAKE_SOURCE_DIR}/src/cpu
-    ${CMAKE_SOURCE_DIR}/src/ndlib
-    ${CMAKE_SOURCE_DIR}/src
-    ${CMAKE_BINARY_DIR}
+    ${ND100X_SOURCE_DIR}/src/frontend/nd100x
+    ${ND100X_SOURCE_DIR}/src/ndmon
+    ${ND100X_SOURCE_DIR}/src/machine
+    ${ND100X_SOURCE_DIR}/src/cpu
+    ${ND100X_SOURCE_DIR}/src/ndlib
+    ${ND100X_SOURCE_DIR}/src
+    ${ND100X_BINARY_DIR}
 )
 
 target_link_libraries(test_shell PRIVATE m)
@@ -410,11 +410,11 @@ add_executable(test_load_prog
 )
 
 target_include_directories(test_load_prog PRIVATE
-    ${CMAKE_SOURCE_DIR}/src/ndlib
-    ${CMAKE_SOURCE_DIR}/src/cpu
-    ${CMAKE_SOURCE_DIR}/src/machine
-    ${CMAKE_SOURCE_DIR}/src
-    ${CMAKE_BINARY_DIR}
+    ${ND100X_SOURCE_DIR}/src/ndlib
+    ${ND100X_SOURCE_DIR}/src/cpu
+    ${ND100X_SOURCE_DIR}/src/machine
+    ${ND100X_SOURCE_DIR}/src
+    ${ND100X_BINARY_DIR}
 )
 
 target_link_libraries(test_load_prog PRIVATE m)
@@ -436,11 +436,11 @@ add_executable(test_load_bpun
     test_load_bpun.c
 )
 target_include_directories(test_load_bpun PRIVATE
-    ${CMAKE_SOURCE_DIR}/src/ndlib
-    ${CMAKE_SOURCE_DIR}/src/cpu
-    ${CMAKE_SOURCE_DIR}/src/machine
-    ${CMAKE_SOURCE_DIR}/src
-    ${CMAKE_BINARY_DIR}
+    ${ND100X_SOURCE_DIR}/src/ndlib
+    ${ND100X_SOURCE_DIR}/src/cpu
+    ${ND100X_SOURCE_DIR}/src/machine
+    ${ND100X_SOURCE_DIR}/src
+    ${ND100X_BINARY_DIR}
 )
 target_link_libraries(test_load_bpun PRIVATE m)
 if(PLATFORM_WINDOWS)
@@ -458,15 +458,15 @@ add_test(NAME load_bpun_tests COMMAND test_load_bpun)
 # memory subsystem. Same pattern as the CDC and drum tests above.
 add_executable(test_winchester
     test_winchester.c
-    ${CMAKE_SOURCE_DIR}/src/devices/winchester/device_winchester.c
-    ${CMAKE_SOURCE_DIR}/src/devices/winchester/disk_winchester.c
+    ${ND100X_SOURCE_DIR}/src/devices/winchester/device_winchester.c
+    ${ND100X_SOURCE_DIR}/src/devices/winchester/disk_winchester.c
 )
 
 target_include_directories(test_winchester PRIVATE
-    ${CMAKE_SOURCE_DIR}/src/devices/winchester
-    ${CMAKE_SOURCE_DIR}/src/devices
-    ${CMAKE_SOURCE_DIR}/src/ndlib
-    ${CMAKE_SOURCE_DIR}/src/cpu
+    ${ND100X_SOURCE_DIR}/src/devices/winchester
+    ${ND100X_SOURCE_DIR}/src/devices
+    ${ND100X_SOURCE_DIR}/src/ndlib
+    ${ND100X_SOURCE_DIR}/src/cpu
 )
 
 target_link_libraries(test_winchester PRIVATE m)
@@ -484,25 +484,25 @@ add_test(NAME winchester_tests COMMAND test_winchester)
 # repository, only its .bz2 is); the test reads a temporary copy of it.
 add_executable(test_winchester_units
     test_winchester_units.c
-    ${CMAKE_SOURCE_DIR}/src/devices/winchester/disk_winchester.c
-    ${CMAKE_SOURCE_DIR}/src/devices/device.c
+    ${ND100X_SOURCE_DIR}/src/devices/winchester/disk_winchester.c
+    ${ND100X_SOURCE_DIR}/src/devices/device.c
 )
 
 target_include_directories(test_winchester_units PRIVATE
-    ${CMAKE_SOURCE_DIR}/src/devices
-    ${CMAKE_SOURCE_DIR}/src/cpu
-    ${CMAKE_SOURCE_DIR}/src/machine
-    ${CMAKE_SOURCE_DIR}/src/ndlib
-    ${CMAKE_SOURCE_DIR}/src
+    ${ND100X_SOURCE_DIR}/src/devices
+    ${ND100X_SOURCE_DIR}/src/cpu
+    ${ND100X_SOURCE_DIR}/src/machine
+    ${ND100X_SOURCE_DIR}/src/ndlib
+    ${ND100X_SOURCE_DIR}/src
 )
 
 target_link_libraries(test_winchester_units PRIVATE ${ND_LINK_GROUP_BEGIN} ndlib ${ND_LINK_GROUP_END} m)
 add_dependencies(test_winchester_units cpu devices)
 
 add_test(NAME winchester_units_tests COMMAND test_winchester_units)
-if(EXISTS ${CMAKE_SOURCE_DIR}/WD0-SINTRAN-M.IMG)
+if(EXISTS ${ND100X_SOURCE_DIR}/WD0-SINTRAN-M.IMG)
     set_tests_properties(winchester_units_tests PROPERTIES
-        ENVIRONMENT "ND100X_WD_TEST_IMAGE=${CMAKE_SOURCE_DIR}/WD0-SINTRAN-M.IMG")
+        ENVIRONMENT "ND100X_WD_TEST_IMAGE=${ND100X_SOURCE_DIR}/WD0-SINTRAN-M.IMG")
 endif()
 
 # Floppy DMA controller (3112) test-mode unit tests
@@ -514,14 +514,14 @@ endif()
 # firmware ROM 34300G does them) run without the machine or an image file.
 add_executable(test_floppy_dma_testmode
     test_floppy_dma_testmode.c
-    ${CMAKE_SOURCE_DIR}/src/devices/floppy/device_floppy_dma.c
+    ${ND100X_SOURCE_DIR}/src/devices/floppy/device_floppy_dma.c
 )
 
 target_include_directories(test_floppy_dma_testmode PRIVATE
-    ${CMAKE_SOURCE_DIR}/src/devices/floppy
-    ${CMAKE_SOURCE_DIR}/src/devices
-    ${CMAKE_SOURCE_DIR}/src/ndlib
-    ${CMAKE_SOURCE_DIR}/src/cpu
+    ${ND100X_SOURCE_DIR}/src/devices/floppy
+    ${ND100X_SOURCE_DIR}/src/devices
+    ${ND100X_SOURCE_DIR}/src/ndlib
+    ${ND100X_SOURCE_DIR}/src/cpu
 )
 
 target_link_libraries(test_floppy_dma_testmode PRIVATE m)
@@ -544,15 +544,15 @@ add_test(NAME floppy_dma_testmode_tests COMMAND test_floppy_dma_testmode)
 # the verdict, and the other half of it lives in a different repository.
 add_executable(wd_trace
     wd_trace.c
-    ${CMAKE_SOURCE_DIR}/src/devices/winchester/device_winchester.c
-    ${CMAKE_SOURCE_DIR}/src/devices/winchester/disk_winchester.c
+    ${ND100X_SOURCE_DIR}/src/devices/winchester/device_winchester.c
+    ${ND100X_SOURCE_DIR}/src/devices/winchester/disk_winchester.c
 )
 
 target_include_directories(wd_trace PRIVATE
-    ${CMAKE_SOURCE_DIR}/src/devices/winchester
-    ${CMAKE_SOURCE_DIR}/src/devices
-    ${CMAKE_SOURCE_DIR}/src/ndlib
-    ${CMAKE_SOURCE_DIR}/src/cpu
+    ${ND100X_SOURCE_DIR}/src/devices/winchester
+    ${ND100X_SOURCE_DIR}/src/devices
+    ${ND100X_SOURCE_DIR}/src/ndlib
+    ${ND100X_SOURCE_DIR}/src/cpu
 )
 
 target_link_libraries(wd_trace PRIVATE m)
@@ -582,9 +582,9 @@ endif()
 # Logger unit tests (category/level logger in src/ndlib/log.c)
 add_executable(test_log
     test_log.c
-    ${CMAKE_SOURCE_DIR}/src/ndlib/log.c
+    ${ND100X_SOURCE_DIR}/src/ndlib/log.c
 )
-target_include_directories(test_log PRIVATE ${CMAKE_SOURCE_DIR}/src/ndlib)
+target_include_directories(test_log PRIVATE ${ND100X_SOURCE_DIR}/src/ndlib)
 if(NOT BUILD_WASM)
     find_package(Threads REQUIRED)
     target_link_libraries(test_log PRIVATE Threads::Threads)
@@ -598,7 +598,7 @@ foreach(_t IN LISTS _log_test_targets)
     get_target_property(_type ${_t} TYPE)
     get_target_property(_libs ${_t} LINK_LIBRARIES)
     if(_type STREQUAL "EXECUTABLE" AND NOT _t STREQUAL "test_log" AND NOT "ndlib" IN_LIST _libs)
-        target_sources(${_t} PRIVATE ${CMAKE_SOURCE_DIR}/src/ndlib/log.c)
+        target_sources(${_t} PRIVATE ${ND100X_SOURCE_DIR}/src/ndlib/log.c)
         if(NOT BUILD_WASM)
             target_link_libraries(${_t} PRIVATE Threads::Threads)
         endif()
@@ -628,16 +628,16 @@ endforeach()
 add_executable(test_memory_banks
     test_memory_banks_main.c
     test_memory_banks.c
-    ${CMAKE_SOURCE_DIR}/src/cpu/cpu_mms.c
+    ${ND100X_SOURCE_DIR}/src/cpu/cpu_mms.c
 )
 
 target_include_directories(test_memory_banks PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
-    ${CMAKE_SOURCE_DIR}/src
-    ${CMAKE_SOURCE_DIR}/src/cpu
-    ${CMAKE_SOURCE_DIR}/src/machine
-    ${CMAKE_SOURCE_DIR}/src/devices
-    ${CMAKE_SOURCE_DIR}/src/ndlib
+    ${ND100X_SOURCE_DIR}/src
+    ${ND100X_SOURCE_DIR}/src/cpu
+    ${ND100X_SOURCE_DIR}/src/machine
+    ${ND100X_SOURCE_DIR}/src/devices
+    ${ND100X_SOURCE_DIR}/src/ndlib
 )
 
 # Archive groups. GNU ld needs --start-group/--end-group to resolve the
@@ -672,11 +672,11 @@ add_executable(test_devmgr_tick
 
 target_include_directories(test_devmgr_tick PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
-    ${CMAKE_SOURCE_DIR}/src
-    ${CMAKE_SOURCE_DIR}/src/cpu
-    ${CMAKE_SOURCE_DIR}/src/machine
-    ${CMAKE_SOURCE_DIR}/src/devices
-    ${CMAKE_SOURCE_DIR}/src/ndlib
+    ${ND100X_SOURCE_DIR}/src
+    ${ND100X_SOURCE_DIR}/src/cpu
+    ${ND100X_SOURCE_DIR}/src/machine
+    ${ND100X_SOURCE_DIR}/src/devices
+    ${ND100X_SOURCE_DIR}/src/ndlib
 )
 
 target_link_libraries(test_devmgr_tick PRIVATE
@@ -694,11 +694,11 @@ add_executable(test_terminal_backlog
 
 target_include_directories(test_terminal_backlog PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
-    ${CMAKE_SOURCE_DIR}/src
-    ${CMAKE_SOURCE_DIR}/src/cpu
-    ${CMAKE_SOURCE_DIR}/src/machine
-    ${CMAKE_SOURCE_DIR}/src/devices
-    ${CMAKE_SOURCE_DIR}/src/ndlib
+    ${ND100X_SOURCE_DIR}/src
+    ${ND100X_SOURCE_DIR}/src/cpu
+    ${ND100X_SOURCE_DIR}/src/machine
+    ${ND100X_SOURCE_DIR}/src/devices
+    ${ND100X_SOURCE_DIR}/src/ndlib
 )
 
 target_link_libraries(test_terminal_backlog PRIVATE
@@ -717,11 +717,11 @@ add_executable(test_movb
 
 target_include_directories(test_movb PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
-    ${CMAKE_SOURCE_DIR}/src
-    ${CMAKE_SOURCE_DIR}/src/cpu
-    ${CMAKE_SOURCE_DIR}/src/machine
-    ${CMAKE_SOURCE_DIR}/src/devices
-    ${CMAKE_SOURCE_DIR}/src/ndlib
+    ${ND100X_SOURCE_DIR}/src
+    ${ND100X_SOURCE_DIR}/src/cpu
+    ${ND100X_SOURCE_DIR}/src/machine
+    ${ND100X_SOURCE_DIR}/src/devices
+    ${ND100X_SOURCE_DIR}/src/ndlib
 )
 
 target_link_libraries(test_movb PRIVATE
@@ -741,11 +741,11 @@ if(ND100X_WITH_NDMON)
         test_ndmon_shell.c
     )
     target_include_directories(test_ndmon_shell PRIVATE
-        ${CMAKE_SOURCE_DIR}/src/ndmon
-        ${CMAKE_SOURCE_DIR}/src/cpu
-        ${CMAKE_SOURCE_DIR}/src/machine
-        ${CMAKE_SOURCE_DIR}/src/devices
-        ${CMAKE_SOURCE_DIR}/src/ndlib
+        ${ND100X_SOURCE_DIR}/src/ndmon
+        ${ND100X_SOURCE_DIR}/src/cpu
+        ${ND100X_SOURCE_DIR}/src/machine
+        ${ND100X_SOURCE_DIR}/src/devices
+        ${ND100X_SOURCE_DIR}/src/ndlib
     )
     target_compile_definitions(test_ndmon_shell PRIVATE ND100X_WITH_NDMON=1)
     target_link_libraries(test_ndmon_shell PRIVATE
@@ -762,16 +762,16 @@ endif()
 # plausible ident claims that turned out to be wrong.
 add_executable(test_octobus
     test_octobus.c
-    ${CMAKE_SOURCE_DIR}/src/devices/octobus/device_octobus.c
-    ${CMAKE_SOURCE_DIR}/src/devices/device.c
+    ${ND100X_SOURCE_DIR}/src/devices/octobus/device_octobus.c
+    ${ND100X_SOURCE_DIR}/src/devices/device.c
 )
 
 target_include_directories(test_octobus PRIVATE
-    ${CMAKE_SOURCE_DIR}/src/devices
-    ${CMAKE_SOURCE_DIR}/src/cpu
-    ${CMAKE_SOURCE_DIR}/src/machine
-    ${CMAKE_SOURCE_DIR}/src/ndlib
-    ${CMAKE_SOURCE_DIR}/src
+    ${ND100X_SOURCE_DIR}/src/devices
+    ${ND100X_SOURCE_DIR}/src/cpu
+    ${ND100X_SOURCE_DIR}/src/machine
+    ${ND100X_SOURCE_DIR}/src/ndlib
+    ${ND100X_SOURCE_DIR}/src
 )
 
 target_link_libraries(test_octobus PRIVATE ${ND_LINK_GROUP_BEGIN} ndlib ${ND_LINK_GROUP_END} m)
@@ -786,22 +786,22 @@ add_test(NAME octobus_tests COMMAND test_octobus)
 # chip and the SCSI bus ARE linked, because the control word reaches both.
 add_executable(test_scsi
     test_scsi.c
-    ${CMAKE_SOURCE_DIR}/src/devices/scsi/ncr5386.c
-    ${CMAKE_SOURCE_DIR}/src/devices/scsi/scsi_bus.c
-    ${CMAKE_SOURCE_DIR}/src/devices/scsi/scsi_device.c
-    ${CMAKE_SOURCE_DIR}/src/devices/scsi/scsi_hdd.c
-    ${CMAKE_SOURCE_DIR}/src/devices/scsi/scsi_tape.c
-    ${CMAKE_SOURCE_DIR}/src/devices/scsi/tape_image.c
-    ${CMAKE_SOURCE_DIR}/src/devices/scsi/disk_scsi.c
-    ${CMAKE_SOURCE_DIR}/src/devices/device.c
+    ${ND100X_SOURCE_DIR}/src/devices/scsi/ncr5386.c
+    ${ND100X_SOURCE_DIR}/src/devices/scsi/scsi_bus.c
+    ${ND100X_SOURCE_DIR}/src/devices/scsi/scsi_device.c
+    ${ND100X_SOURCE_DIR}/src/devices/scsi/scsi_hdd.c
+    ${ND100X_SOURCE_DIR}/src/devices/scsi/scsi_tape.c
+    ${ND100X_SOURCE_DIR}/src/devices/scsi/tape_image.c
+    ${ND100X_SOURCE_DIR}/src/devices/scsi/disk_scsi.c
+    ${ND100X_SOURCE_DIR}/src/devices/device.c
 )
 
 target_include_directories(test_scsi PRIVATE
-    ${CMAKE_SOURCE_DIR}/src/devices
-    ${CMAKE_SOURCE_DIR}/src/cpu
-    ${CMAKE_SOURCE_DIR}/src/machine
-    ${CMAKE_SOURCE_DIR}/src/ndlib
-    ${CMAKE_SOURCE_DIR}/src
+    ${ND100X_SOURCE_DIR}/src/devices
+    ${ND100X_SOURCE_DIR}/src/cpu
+    ${ND100X_SOURCE_DIR}/src/machine
+    ${ND100X_SOURCE_DIR}/src/ndlib
+    ${ND100X_SOURCE_DIR}/src
 )
 
 target_link_libraries(test_scsi PRIVATE ${ND_LINK_GROUP_BEGIN} ndlib ${ND_LINK_GROUP_END} m)
@@ -816,17 +816,17 @@ add_test(NAME scsi_tests COMMAND test_scsi)
 # would be defined twice.
 add_executable(test_scsi_hdd
     test_scsi_hdd.c
-    ${CMAKE_SOURCE_DIR}/src/devices/scsi/scsi_bus.c
-    ${CMAKE_SOURCE_DIR}/src/devices/scsi/scsi_device.c
-    ${CMAKE_SOURCE_DIR}/src/devices/scsi/disk_scsi.c
+    ${ND100X_SOURCE_DIR}/src/devices/scsi/scsi_bus.c
+    ${ND100X_SOURCE_DIR}/src/devices/scsi/scsi_device.c
+    ${ND100X_SOURCE_DIR}/src/devices/scsi/disk_scsi.c
 )
 
 target_include_directories(test_scsi_hdd PRIVATE
-    ${CMAKE_SOURCE_DIR}/src/devices
-    ${CMAKE_SOURCE_DIR}/src/cpu
-    ${CMAKE_SOURCE_DIR}/src/machine
-    ${CMAKE_SOURCE_DIR}/src/ndlib
-    ${CMAKE_SOURCE_DIR}/src
+    ${ND100X_SOURCE_DIR}/src/devices
+    ${ND100X_SOURCE_DIR}/src/cpu
+    ${ND100X_SOURCE_DIR}/src/machine
+    ${ND100X_SOURCE_DIR}/src/ndlib
+    ${ND100X_SOURCE_DIR}/src
 )
 
 target_link_libraries(test_scsi_hdd PRIVATE ${ND_LINK_GROUP_BEGIN} ndlib ${ND_LINK_GROUP_END} m)
@@ -841,16 +841,16 @@ add_test(NAME scsi_hdd_tests COMMAND test_scsi_hdd)
 # here.
 add_executable(test_scsi_tape
     test_scsi_tape.c
-    ${CMAKE_SOURCE_DIR}/src/devices/scsi/scsi_bus.c
-    ${CMAKE_SOURCE_DIR}/src/devices/scsi/scsi_device.c
+    ${ND100X_SOURCE_DIR}/src/devices/scsi/scsi_bus.c
+    ${ND100X_SOURCE_DIR}/src/devices/scsi/scsi_device.c
 )
 
 target_include_directories(test_scsi_tape PRIVATE
-    ${CMAKE_SOURCE_DIR}/src/devices
-    ${CMAKE_SOURCE_DIR}/src/cpu
-    ${CMAKE_SOURCE_DIR}/src/machine
-    ${CMAKE_SOURCE_DIR}/src/ndlib
-    ${CMAKE_SOURCE_DIR}/src
+    ${ND100X_SOURCE_DIR}/src/devices
+    ${ND100X_SOURCE_DIR}/src/cpu
+    ${ND100X_SOURCE_DIR}/src/machine
+    ${ND100X_SOURCE_DIR}/src/ndlib
+    ${ND100X_SOURCE_DIR}/src
 )
 
 target_link_libraries(test_scsi_tape PRIVATE ${ND_LINK_GROUP_BEGIN} ndlib ${ND_LINK_GROUP_END} m)
@@ -865,16 +865,16 @@ add_test(NAME scsi_tape_tests COMMAND test_scsi_tape)
 # registers in its file-local data can be checked directly.
 add_executable(test_smd
     test_smd.c
-    ${CMAKE_SOURCE_DIR}/src/devices/smd/disk_smd.c
-    ${CMAKE_SOURCE_DIR}/src/devices/device.c
+    ${ND100X_SOURCE_DIR}/src/devices/smd/disk_smd.c
+    ${ND100X_SOURCE_DIR}/src/devices/device.c
 )
 
 target_include_directories(test_smd PRIVATE
-    ${CMAKE_SOURCE_DIR}/src/devices
-    ${CMAKE_SOURCE_DIR}/src/cpu
-    ${CMAKE_SOURCE_DIR}/src/machine
-    ${CMAKE_SOURCE_DIR}/src/ndlib
-    ${CMAKE_SOURCE_DIR}/src
+    ${ND100X_SOURCE_DIR}/src/devices
+    ${ND100X_SOURCE_DIR}/src/cpu
+    ${ND100X_SOURCE_DIR}/src/machine
+    ${ND100X_SOURCE_DIR}/src/ndlib
+    ${ND100X_SOURCE_DIR}/src
 )
 
 target_link_libraries(test_smd PRIVATE ${ND_LINK_GROUP_BEGIN} ndlib ${ND_LINK_GROUP_END} m)
@@ -890,25 +890,25 @@ add_test(NAME smd_tests COMMAND test_smd)
 # tree - it is not in the repository).
 add_executable(test_smd_units
     test_smd_units.c
-    ${CMAKE_SOURCE_DIR}/src/devices/smd/disk_smd.c
-    ${CMAKE_SOURCE_DIR}/src/devices/device.c
+    ${ND100X_SOURCE_DIR}/src/devices/smd/disk_smd.c
+    ${ND100X_SOURCE_DIR}/src/devices/device.c
 )
 
 target_include_directories(test_smd_units PRIVATE
-    ${CMAKE_SOURCE_DIR}/src/devices
-    ${CMAKE_SOURCE_DIR}/src/cpu
-    ${CMAKE_SOURCE_DIR}/src/machine
-    ${CMAKE_SOURCE_DIR}/src/ndlib
-    ${CMAKE_SOURCE_DIR}/src
+    ${ND100X_SOURCE_DIR}/src/devices
+    ${ND100X_SOURCE_DIR}/src/cpu
+    ${ND100X_SOURCE_DIR}/src/machine
+    ${ND100X_SOURCE_DIR}/src/ndlib
+    ${ND100X_SOURCE_DIR}/src
 )
 
 target_link_libraries(test_smd_units PRIVATE ${ND_LINK_GROUP_BEGIN} ndlib ${ND_LINK_GROUP_END} m)
 add_dependencies(test_smd_units cpu devices)
 
 add_test(NAME smd_units_tests COMMAND test_smd_units)
-if(EXISTS ${CMAKE_SOURCE_DIR}/BIGDISK0-K-100.IMG)
+if(EXISTS ${ND100X_SOURCE_DIR}/BIGDISK0-K-100.IMG)
     set_tests_properties(smd_units_tests PROPERTIES
-        ENVIRONMENT "ND100X_SMD_TEST_IMAGE=${CMAKE_SOURCE_DIR}/BIGDISK0-K-100.IMG")
+        ENVIRONMENT "ND100X_SMD_TEST_IMAGE=${ND100X_SOURCE_DIR}/BIGDISK0-K-100.IMG")
 endif()
 
 # The MFbus bridge: the ND-100 / ND-5000 shared-memory join.
@@ -919,22 +919,22 @@ endif()
 if(ND100X_WITH_ND500)
     add_executable(test_mfbus_bridge
         test_mfbus_bridge.c
-        ${CMAKE_SOURCE_DIR}/src/cpu/cpu_mms.c
+        ${ND100X_SOURCE_DIR}/src/cpu/cpu_mms.c
         # The octobus card, so the test can drive a real card on the real fabric.
-        ${CMAKE_SOURCE_DIR}/src/devices/octobus/device_octobus.c
+        ${ND100X_SOURCE_DIR}/src/devices/octobus/device_octobus.c
         # The config-to-machine mapping, which is the path a user actually takes.
-        ${CMAKE_SOURCE_DIR}/src/machine/mfbus_config.c
-        ${CMAKE_SOURCE_DIR}/src/machine/machine_config.c
+        ${ND100X_SOURCE_DIR}/src/machine/mfbus_config.c
+        ${ND100X_SOURCE_DIR}/src/machine/machine_config.c
     )
 
     target_compile_definitions(test_mfbus_bridge PRIVATE ND100X_WITH_ND500=1)
 
     target_include_directories(test_mfbus_bridge PRIVATE
-        ${CMAKE_SOURCE_DIR}/src
-        ${CMAKE_SOURCE_DIR}/src/cpu
-        ${CMAKE_SOURCE_DIR}/src/machine
-        ${CMAKE_SOURCE_DIR}/src/devices
-        ${CMAKE_SOURCE_DIR}/src/ndlib
+        ${ND100X_SOURCE_DIR}/src
+        ${ND100X_SOURCE_DIR}/src/cpu
+        ${ND100X_SOURCE_DIR}/src/machine
+        ${ND100X_SOURCE_DIR}/src/devices
+        ${ND100X_SOURCE_DIR}/src/ndlib
     )
 
     target_link_libraries(test_mfbus_bridge PRIVATE
@@ -962,7 +962,7 @@ add_executable(test_qpc_time
 )
 
 target_include_directories(test_qpc_time PRIVATE
-    ${CMAKE_SOURCE_DIR}/src/ndlib
+    ${ND100X_SOURCE_DIR}/src/ndlib
 )
 
 add_test(NAME qpc_time_tests COMMAND test_qpc_time)
@@ -976,11 +976,11 @@ add_executable(test_nd110_vectors
 
 target_include_directories(test_nd110_vectors PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
-    ${CMAKE_SOURCE_DIR}/src
-    ${CMAKE_SOURCE_DIR}/src/cpu
-    ${CMAKE_SOURCE_DIR}/src/machine
-    ${CMAKE_SOURCE_DIR}/src/devices
-    ${CMAKE_SOURCE_DIR}/src/ndlib
+    ${ND100X_SOURCE_DIR}/src
+    ${ND100X_SOURCE_DIR}/src/cpu
+    ${ND100X_SOURCE_DIR}/src/machine
+    ${ND100X_SOURCE_DIR}/src/devices
+    ${ND100X_SOURCE_DIR}/src/ndlib
 )
 
 target_compile_definitions(test_nd110_vectors PRIVATE
@@ -1033,9 +1033,9 @@ if(DEBUGGER_ENABLED AND TARGET dap_objects)
         /src/machine
         /src/devices
         /src/ndlib
-        ${CMAKE_SOURCE_DIR}/src/debugger
-        ${CMAKE_SOURCE_DIR}/external/libdap/libdap/include
-        ${CMAKE_SOURCE_DIR}/external/libsymbols/include
+        ${ND100X_SOURCE_DIR}/src/debugger
+        ${ND100X_SOURCE_DIR}/external/libdap/libdap/include
+        ${ND100X_SOURCE_DIR}/external/libsymbols/include
     )
 
     # A link GROUP as test_memory_banks (the libraries call each other), and
@@ -1055,7 +1055,7 @@ if(TARGET symbols_objects)
         test_srcmap_globals.c
     )
     target_include_directories(test_srcmap_globals PRIVATE
-        ${CMAKE_SOURCE_DIR}/external/libsymbols/include
+        ${ND100X_SOURCE_DIR}/external/libsymbols/include
     )
     target_link_libraries(test_srcmap_globals PRIVATE symbols_objects)
     add_test(NAME srcmap_globals_tests COMMAND test_srcmap_globals)

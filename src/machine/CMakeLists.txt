@@ -21,8 +21,8 @@ set(MACHINE_SOURCE_FILES
 add_custom_command(
     OUTPUT ${CMAKE_CURRENT_SOURCE_DIR}/machine_protos.h
     COMMAND ${CMAKE_COMMAND} -E echo "/* AUTO-GENERATED FILE. DO NOT EDIT! */" > ${CMAKE_CURRENT_SOURCE_DIR}/machine_protos.h
-    COMMAND ${CMAKE_SOURCE_DIR}/tools/mkptypes/mkptypes ${CMAKE_CURRENT_SOURCE_DIR}/machine.c >> ${CMAKE_CURRENT_SOURCE_DIR}/machine_protos.h
-    COMMAND ${CMAKE_SOURCE_DIR}/tools/mkptypes/mkptypes ${CMAKE_CURRENT_SOURCE_DIR}/io.c >> ${CMAKE_CURRENT_SOURCE_DIR}/machine_protos.h
+    COMMAND ${ND100X_SOURCE_DIR}/tools/mkptypes/mkptypes ${CMAKE_CURRENT_SOURCE_DIR}/machine.c >> ${CMAKE_CURRENT_SOURCE_DIR}/machine_protos.h
+    COMMAND ${ND100X_SOURCE_DIR}/tools/mkptypes/mkptypes ${CMAKE_CURRENT_SOURCE_DIR}/io.c >> ${CMAKE_CURRENT_SOURCE_DIR}/machine_protos.h
     DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/machine.c ${CMAKE_CURRENT_SOURCE_DIR}/io.c
     COMMENT "Generating prototypes for machine"
     VERBATIM
@@ -39,9 +39,9 @@ add_dependencies(machine machine_protos_gen)
 # Include directories
 target_include_directories(machine
     PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
-    PRIVATE ${CMAKE_SOURCE_DIR}/src/ndlib
-    PRIVATE ${CMAKE_SOURCE_DIR}/src/cpu
-    PRIVATE ${CMAKE_SOURCE_DIR}/src/devices
+    PRIVATE ${ND100X_SOURCE_DIR}/src/ndlib
+    PRIVATE ${ND100X_SOURCE_DIR}/src/cpu
+    PRIVATE ${ND100X_SOURCE_DIR}/src/devices
 )
 
 # Link dependencies

@@ -32,9 +32,9 @@ set(ND100X_VERSION_HEADER ${CMAKE_CURRENT_BINARY_DIR}/nd100x_version.h)
 add_custom_target(nd100x_version_stamp
     COMMAND ${CMAKE_COMMAND}
         -DOUT=${ND100X_VERSION_HEADER}
-        -DSRC_DIR=${CMAKE_SOURCE_DIR}
+        -DSRC_DIR=${ND100X_SOURCE_DIR}
         -DVERSION=${nd100x_VERSION}
-        -P ${CMAKE_SOURCE_DIR}/cmake/git_stamp.cmake
+        -P ${ND100X_SOURCE_DIR}/cmake/git_stamp.cmake
     BYPRODUCTS ${ND100X_VERSION_HEADER}
     COMMENT "Stamping nd100x_version.h (git hash + build time)")
 add_dependencies(nd100x nd100x_version_stamp)
@@ -43,11 +43,11 @@ add_dependencies(nd100x nd100x_version_stamp)
 target_include_directories(nd100x PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_BINARY_DIR}
-    ${CMAKE_SOURCE_DIR}/src/cpu
-    ${CMAKE_SOURCE_DIR}/src/ndlib
-    ${CMAKE_SOURCE_DIR}/src/devices
-    ${CMAKE_SOURCE_DIR}/src/machine
-    ${CMAKE_SOURCE_DIR}/src/debugger
+    ${ND100X_SOURCE_DIR}/src/cpu
+    ${ND100X_SOURCE_DIR}/src/ndlib
+    ${ND100X_SOURCE_DIR}/src/devices
+    ${ND100X_SOURCE_DIR}/src/machine
+    ${ND100X_SOURCE_DIR}/src/debugger
 )
 
 if(NEED_MENU)
@@ -70,7 +70,7 @@ target_link_libraries(nd100x PRIVATE
 # Monitor calls in shell mode and the run-one-program call: the libraries in src/ndmon (they
 # carry mon and ND100X_WITH_NDMON when ndmonlib is built; see the top CMakeLists.txt).
 target_link_libraries(nd100x PRIVATE nd100_run nd100_mon)
-target_include_directories(nd100x PRIVATE ${CMAKE_SOURCE_DIR}/src/ndmon)
+target_include_directories(nd100x PRIVATE ${ND100X_SOURCE_DIR}/src/ndmon)
 
 if(NEED_MENU)
     target_link_libraries(nd100x PRIVATE
@@ -96,9 +96,9 @@ target_compile_definitions(nd100x PRIVATE
 # If debugger is enabled, add external library dependencies
 if(DEBUGGER_ENABLED )
     # If libdap is available, link with it
-    if(EXISTS "${CMAKE_SOURCE_DIR}/external/libdap/CMakeLists.txt")
+    if(EXISTS "${ND100X_SOURCE_DIR}/external/libdap/CMakeLists.txt")
         target_include_directories(nd100x PRIVATE
-            ${CMAKE_SOURCE_DIR}/external/libdap/libdap/include
+            ${ND100X_SOURCE_DIR}/external/libdap/libdap/include
         )
         target_link_libraries(nd100x PRIVATE
             dap_objects
@@ -110,7 +110,7 @@ endif()
 # enabled in the root CMakeLists (skipped on Windows pending a port).
 if(TARGET symbols_objects)
     target_include_directories(nd100x PRIVATE
-        ${CMAKE_SOURCE_DIR}/external/libsymbols/include
+        ${ND100X_SOURCE_DIR}/external/libsymbols/include
     )
     target_link_libraries(nd100x PRIVATE
         symbols_objects
@@ -134,7 +134,7 @@ endif()
 # and nd100x.png beside the binary for the desktop menu to use.
 if(PLATFORM_WINDOWS)
     enable_language(RC)
-    set(ND100X_ICO ${CMAKE_SOURCE_DIR}/assets/nd100x.ico)
+    set(ND100X_ICO ${ND100X_SOURCE_DIR}/assets/nd100x.ico)
     configure_file(nd100x.rc.in ${CMAKE_CURRENT_BINARY_DIR}/nd100x.rc @ONLY)
     add_library(nd100x_rc OBJECT ${CMAKE_CURRENT_BINARY_DIR}/nd100x.rc)
     target_sources(nd100x PRIVATE $<TARGET_OBJECTS:nd100x_rc>)
@@ -155,7 +155,7 @@ endif()
 
 # Copy config file to build output directory
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/nd100x.conf
-    ${CMAKE_BINARY_DIR}/etc/nd100x.conf COPYONLY)
+    ${ND100X_BINARY_DIR}/etc/nd100x.conf COPYONLY)
 
 # Install nd100x binary
 install(TARGETS nd100x RUNTIME DESTINATION bin)
@@ -164,9 +164,9 @@ install(TARGETS nd100x RUNTIME DESTINATION bin)
 add_custom_command(
     OUTPUT ${CMAKE_CURRENT_SOURCE_DIR}/nd100x_protos.h
     COMMAND ${CMAKE_COMMAND} -E echo "/* AUTO-GENERATED FILE. DO NOT EDIT! */" > ${CMAKE_CURRENT_SOURCE_DIR}/nd100x_protos.h
-    COMMAND ${CMAKE_SOURCE_DIR}/tools/mkptypes/mkptypes ${CMAKE_CURRENT_SOURCE_DIR}/config.c >> ${CMAKE_CURRENT_SOURCE_DIR}/nd100x_protos.h
-    COMMAND ${CMAKE_SOURCE_DIR}/tools/mkptypes/mkptypes ${CMAKE_CURRENT_SOURCE_DIR}/nd100x.c >> ${CMAKE_CURRENT_SOURCE_DIR}/nd100x_protos.h
-    COMMAND ${CMAKE_SOURCE_DIR}/tools/mkptypes/mkptypes ${CMAKE_CURRENT_SOURCE_DIR}/menu.c >> ${CMAKE_CURRENT_SOURCE_DIR}/nd100x_protos.h
+    COMMAND ${ND100X_SOURCE_DIR}/tools/mkptypes/mkptypes ${CMAKE_CURRENT_SOURCE_DIR}/config.c >> ${CMAKE_CURRENT_SOURCE_DIR}/nd100x_protos.h
+    COMMAND ${ND100X_SOURCE_DIR}/tools/mkptypes/mkptypes ${CMAKE_CURRENT_SOURCE_DIR}/nd100x.c >> ${CMAKE_CURRENT_SOURCE_DIR}/nd100x_protos.h
+    COMMAND ${ND100X_SOURCE_DIR}/tools/mkptypes/mkptypes ${CMAKE_CURRENT_SOURCE_DIR}/menu.c >> ${CMAKE_CURRENT_SOURCE_DIR}/nd100x_protos.h
     DEPENDS ${SOURCES} ${CMAKE_CURRENT_SOURCE_DIR}/menu.c
     COMMENT "Generating nd100x_protos.h"
     VERBATIM

@@ -12,14 +12,14 @@ set(DEBUGGER_SOURCE_FILES
 )
 
 # Add include directories - locate libdap if present
-set(LIBDAP_INCLUDE_DIR "${CMAKE_SOURCE_DIR}/external/libdap/libdap/include")
-set(NDLIB_INCLUDE_DIR "${CMAKE_SOURCE_DIR}/src/ndlib")
+set(LIBDAP_INCLUDE_DIR "${ND100X_SOURCE_DIR}/external/libdap/libdap/include")
+set(NDLIB_INCLUDE_DIR "${ND100X_SOURCE_DIR}/src/ndlib")
 
 # Generate prototypes with mktypes
 add_custom_command(
     OUTPUT ${CMAKE_CURRENT_SOURCE_DIR}/debugger_protos.h
     COMMAND ${CMAKE_COMMAND} -E echo "/* AUTO-GENERATED FILE. DO NOT EDIT! */" > ${CMAKE_CURRENT_SOURCE_DIR}/debugger_protos.h
-    COMMAND ${CMAKE_SOURCE_DIR}/tools/mkptypes/mkptypes ${CMAKE_CURRENT_SOURCE_DIR}/debugger.c >> ${CMAKE_CURRENT_SOURCE_DIR}/debugger_protos.h
+    COMMAND ${ND100X_SOURCE_DIR}/tools/mkptypes/mkptypes ${CMAKE_CURRENT_SOURCE_DIR}/debugger.c >> ${CMAKE_CURRENT_SOURCE_DIR}/debugger_protos.h
     DEPENDS ${SOURCES}
     COMMENT "Generating prototypes for debugger"
     VERBATIM
@@ -32,10 +32,10 @@ nd100x_apply_house_standard(debugger)
 # Include directories
 target_include_directories(debugger
     PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
-    PUBLIC ${CMAKE_SOURCE_DIR}/src/ndlib
-    PRIVATE ${CMAKE_SOURCE_DIR}/src/cpu
-    PRIVATE ${CMAKE_SOURCE_DIR}/src/machine
-    PRIVATE ${CMAKE_SOURCE_DIR}/src/devices
+    PUBLIC ${ND100X_SOURCE_DIR}/src/ndlib
+    PRIVATE ${ND100X_SOURCE_DIR}/src/cpu
+    PRIVATE ${ND100X_SOURCE_DIR}/src/machine
+    PRIVATE ${ND100X_SOURCE_DIR}/src/devices
 )
 
 # Link dependencies
@@ -55,15 +55,15 @@ if(DEBUGGER_ENABLED)
 
     if(PLATFORM_WASM)
         # WASM: Include libdap/libsymbols headers for type definitions only (no linking)
-        if(EXISTS "${CMAKE_SOURCE_DIR}/external/libdap/CMakeLists.txt")
+        if(EXISTS "${ND100X_SOURCE_DIR}/external/libdap/CMakeLists.txt")
             target_include_directories(debugger
                 PRIVATE ${LIBDAP_INCLUDE_DIR}
             )
             message(STATUS "Debugger module: DAP headers included for WASM (no linking)")
         endif()
 
-        if(EXISTS "${CMAKE_SOURCE_DIR}/external/libsymbols")
-            set(LIBSYMBOLS_INCLUDE_DIR "${CMAKE_SOURCE_DIR}/external/libsymbols/include")
+        if(EXISTS "${ND100X_SOURCE_DIR}/external/libsymbols")
+            set(LIBSYMBOLS_INCLUDE_DIR "${ND100X_SOURCE_DIR}/external/libsymbols/include")
             target_include_directories(debugger
                 PRIVATE ${LIBSYMBOLS_INCLUDE_DIR}
             )
@@ -104,7 +104,7 @@ if(DEBUGGER_ENABLED)
         # Check if libsymbols target was built (may be absent on Windows etc.)
         if(TARGET symbols_objects)
             # Set libsymbols include directory
-            set(LIBSYMBOLS_INCLUDE_DIR "${CMAKE_SOURCE_DIR}/external/libsymbols/include")
+            set(LIBSYMBOLS_INCLUDE_DIR "${ND100X_SOURCE_DIR}/external/libsymbols/include")
 
             # Include libsymbols
             target_include_directories(debugger

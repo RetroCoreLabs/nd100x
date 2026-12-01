@@ -22,15 +22,15 @@ set(CPU_SOURCE_FILES
 add_custom_command(
     OUTPUT ${CMAKE_CURRENT_SOURCE_DIR}/cpu_protos.h
     COMMAND ${CMAKE_COMMAND} -E echo "/* AUTO-GENERATED FILE. DO NOT EDIT! */" > ${CMAKE_CURRENT_SOURCE_DIR}/cpu_protos.h
-    COMMAND ${CMAKE_SOURCE_DIR}/tools/mkptypes/mkptypes ${CMAKE_CURRENT_SOURCE_DIR}/cpu.c >> ${CMAKE_CURRENT_SOURCE_DIR}/cpu_protos.h
-    COMMAND ${CMAKE_SOURCE_DIR}/tools/mkptypes/mkptypes ${CMAKE_CURRENT_SOURCE_DIR}/cpu_instr.c >> ${CMAKE_CURRENT_SOURCE_DIR}/cpu_protos.h
-    COMMAND ${CMAKE_SOURCE_DIR}/tools/mkptypes/mkptypes ${CMAKE_CURRENT_SOURCE_DIR}/cpu_disasm.c >> ${CMAKE_CURRENT_SOURCE_DIR}/cpu_protos.h
-    COMMAND ${CMAKE_SOURCE_DIR}/tools/mkptypes/mkptypes ${CMAKE_CURRENT_SOURCE_DIR}/float.c >> ${CMAKE_CURRENT_SOURCE_DIR}/cpu_protos.h
-    COMMAND ${CMAKE_SOURCE_DIR}/tools/mkptypes/mkptypes ${CMAKE_CURRENT_SOURCE_DIR}/bcd.c >> ${CMAKE_CURRENT_SOURCE_DIR}/cpu_protos.h
-    COMMAND ${CMAKE_SOURCE_DIR}/tools/mkptypes/mkptypes ${CMAKE_CURRENT_SOURCE_DIR}/cpu_regs.c >> ${CMAKE_CURRENT_SOURCE_DIR}/cpu_protos.h
-    COMMAND ${CMAKE_SOURCE_DIR}/tools/mkptypes/mkptypes ${CMAKE_CURRENT_SOURCE_DIR}/cpu_mms.c >> ${CMAKE_CURRENT_SOURCE_DIR}/cpu_protos.h
-    COMMAND ${CMAKE_SOURCE_DIR}/tools/mkptypes/mkptypes ${CMAKE_CURRENT_SOURCE_DIR}/cpu_bkpt.c >> ${CMAKE_CURRENT_SOURCE_DIR}/cpu_protos.h
-    COMMAND ${CMAKE_SOURCE_DIR}/tools/mkptypes/mkptypes ${CMAKE_CURRENT_SOURCE_DIR}/expr_eval.c >> ${CMAKE_CURRENT_SOURCE_DIR}/cpu_protos.h
+    COMMAND ${ND100X_SOURCE_DIR}/tools/mkptypes/mkptypes ${CMAKE_CURRENT_SOURCE_DIR}/cpu.c >> ${CMAKE_CURRENT_SOURCE_DIR}/cpu_protos.h
+    COMMAND ${ND100X_SOURCE_DIR}/tools/mkptypes/mkptypes ${CMAKE_CURRENT_SOURCE_DIR}/cpu_instr.c >> ${CMAKE_CURRENT_SOURCE_DIR}/cpu_protos.h
+    COMMAND ${ND100X_SOURCE_DIR}/tools/mkptypes/mkptypes ${CMAKE_CURRENT_SOURCE_DIR}/cpu_disasm.c >> ${CMAKE_CURRENT_SOURCE_DIR}/cpu_protos.h
+    COMMAND ${ND100X_SOURCE_DIR}/tools/mkptypes/mkptypes ${CMAKE_CURRENT_SOURCE_DIR}/float.c >> ${CMAKE_CURRENT_SOURCE_DIR}/cpu_protos.h
+    COMMAND ${ND100X_SOURCE_DIR}/tools/mkptypes/mkptypes ${CMAKE_CURRENT_SOURCE_DIR}/bcd.c >> ${CMAKE_CURRENT_SOURCE_DIR}/cpu_protos.h
+    COMMAND ${ND100X_SOURCE_DIR}/tools/mkptypes/mkptypes ${CMAKE_CURRENT_SOURCE_DIR}/cpu_regs.c >> ${CMAKE_CURRENT_SOURCE_DIR}/cpu_protos.h
+    COMMAND ${ND100X_SOURCE_DIR}/tools/mkptypes/mkptypes ${CMAKE_CURRENT_SOURCE_DIR}/cpu_mms.c >> ${CMAKE_CURRENT_SOURCE_DIR}/cpu_protos.h
+    COMMAND ${ND100X_SOURCE_DIR}/tools/mkptypes/mkptypes ${CMAKE_CURRENT_SOURCE_DIR}/cpu_bkpt.c >> ${CMAKE_CURRENT_SOURCE_DIR}/cpu_protos.h
+    COMMAND ${ND100X_SOURCE_DIR}/tools/mkptypes/mkptypes ${CMAKE_CURRENT_SOURCE_DIR}/expr_eval.c >> ${CMAKE_CURRENT_SOURCE_DIR}/cpu_protos.h
     DEPENDS ${SOURCES}
     COMMENT "Generating prototypes for CPU"
     VERBATIM
@@ -46,7 +46,7 @@ endif()
 # Include directories
 target_include_directories(cpu
     PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
-    PRIVATE ${CMAKE_SOURCE_DIR}/src/ndlib
+    PRIVATE ${ND100X_SOURCE_DIR}/src/ndlib
 )
 
 # Link dependencies

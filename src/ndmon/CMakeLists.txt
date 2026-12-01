@@ -4,10 +4,10 @@
 # (docs/RUN-PROGRAM-LIBRARY.md). Without ndmonlib the glue stops every MON by name.
 set(ND100_MON_INCLUDES
     ${CMAKE_CURRENT_SOURCE_DIR}
-    ${CMAKE_SOURCE_DIR}/src/cpu
-    ${CMAKE_SOURCE_DIR}/src/ndlib
-    ${CMAKE_SOURCE_DIR}/src/machine
-    ${CMAKE_SOURCE_DIR}/src/devices
+    ${ND100X_SOURCE_DIR}/src/cpu
+    ${ND100X_SOURCE_DIR}/src/ndlib
+    ${ND100X_SOURCE_DIR}/src/machine
+    ${ND100X_SOURCE_DIR}/src/devices
 )
 
 add_library(nd100_mon STATIC nd100x_ndmon.c)

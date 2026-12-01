@@ -20,16 +20,16 @@ file(GLOB ETH_PORT_TESTS ${CMAKE_CURRENT_SOURCE_DIR}/test_eth_*.c)
 list(REMOVE_ITEM ETH_PORT_TESTS ${CMAKE_CURRENT_SOURCE_DIR}/test_eth_window.c) # own target below
 # The card sources under test are listed here as they are written.
 set(ETH_CARD_SRC
-    ${CMAKE_SOURCE_DIR}/src/devices/ethernet/eth_irq.c
-    ${CMAKE_SOURCE_DIR}/src/devices/ethernet/eth_m68k.c
-    ${CMAKE_SOURCE_DIR}/src/devices/ethernet/eth_mfp.c
-    ${CMAKE_SOURCE_DIR}/src/devices/ethernet/eth_mfp_regs.c
-    ${CMAKE_SOURCE_DIR}/src/devices/ethernet/eth_mfp_timer.c
-    ${CMAKE_SOURCE_DIR}/src/devices/ethernet/eth_mfp_usart.c
-    ${CMAKE_SOURCE_DIR}/src/devices/ethernet/net/eth_ipcsum.c)
+    ${ND100X_SOURCE_DIR}/src/devices/ethernet/eth_irq.c
+    ${ND100X_SOURCE_DIR}/src/devices/ethernet/eth_m68k.c
+    ${ND100X_SOURCE_DIR}/src/devices/ethernet/eth_mfp.c
+    ${ND100X_SOURCE_DIR}/src/devices/ethernet/eth_mfp_regs.c
+    ${ND100X_SOURCE_DIR}/src/devices/ethernet/eth_mfp_timer.c
+    ${ND100X_SOURCE_DIR}/src/devices/ethernet/eth_mfp_usart.c
+    ${ND100X_SOURCE_DIR}/src/devices/ethernet/net/eth_ipcsum.c)
 if(ETH_PORT_TESTS)
     add_executable(test_ethernet ${ETH_TEST_RUNNER} ${ETH_PORT_TESTS} ${ETH_CARD_SRC})
-    target_include_directories(test_ethernet PRIVATE ${CMAKE_SOURCE_DIR}/src/devices/ethernet)
+    target_include_directories(test_ethernet PRIVATE ${ND100X_SOURCE_DIR}/src/devices/ethernet)
     target_link_libraries(test_ethernet PRIVATE musashi)
     add_test(NAME ethernet_tests COMMAND test_ethernet)
 endif()
@@ -38,13 +38,13 @@ endif()
 # callbacks, so they compile the Musashi sources directly (Musashi's own
 # default m68kconf.h) instead of linking the card's musashi library.
 set(MUSASHI_SRC
-    ${CMAKE_SOURCE_DIR}/external/Musashi/m68kcpu.c
-    ${CMAKE_SOURCE_DIR}/external/Musashi/m68kdasm.c
-    ${CMAKE_SOURCE_DIR}/external/Musashi/softfloat/softfloat.c
-    ${CMAKE_SOURCE_DIR}/src/devices/ethernet/m68k/generated/m68kops.c)
+    ${ND100X_SOURCE_DIR}/external/Musashi/m68kcpu.c
+    ${ND100X_SOURCE_DIR}/external/Musashi/m68kdasm.c
+    ${ND100X_SOURCE_DIR}/external/Musashi/softfloat/softfloat.c
+    ${ND100X_SOURCE_DIR}/src/devices/ethernet/m68k/generated/m68kops.c)
 set(MUSASHI_INC
-    ${CMAKE_SOURCE_DIR}/external/Musashi
-    ${CMAKE_SOURCE_DIR}/src/devices/ethernet/m68k/generated)
+    ${ND100X_SOURCE_DIR}/external/Musashi
+    ${ND100X_SOURCE_DIR}/src/devices/ethernet/m68k/generated)
 
 add_executable(test_eth_musashi ${ETH_TEST_RUNNER} test_musashi_buserr.c ${MUSASHI_SRC})
 target_include_directories(test_eth_musashi PRIVATE ${MUSASHI_INC})
@@ -57,9 +57,9 @@ add_test(NAME eth_musashi COMMAND test_eth_musashi)
 # Musashi's own instruction suite (test/mc68000/*.bin) with its own driver,
 # as shipped (the driver selects a 68040 core; plan Phase 2.2).
 add_executable(musashi_test_driver
-    ${CMAKE_SOURCE_DIR}/external/Musashi/test/test_driver.c ${MUSASHI_SRC})
+    ${ND100X_SOURCE_DIR}/external/Musashi/test/test_driver.c ${MUSASHI_SRC})
 target_include_directories(musashi_test_driver PRIVATE ${MUSASHI_INC})
-set_source_files_properties(${CMAKE_SOURCE_DIR}/external/Musashi/test/test_driver.c
+set_source_files_properties(${ND100X_SOURCE_DIR}/external/Musashi/test/test_driver.c
     PROPERTIES COMPILE_OPTIONS "-w")
 if(NOT WIN32)
     target_link_libraries(musashi_test_driver PRIVATE m)
@@ -72,7 +72,7 @@ foreach(t abcd adda add_i addq add addx andi_to_ccr andi_to_sr and
           suba sub_i subq sub subx swap trapv)
     add_test(NAME eth_musashi_suite_${t}
              COMMAND musashi_test_driver test/mc68000/${t}.bin
-             WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/external/Musashi)
+             WORKING_DIRECTORY ${ND100X_SOURCE_DIR}/external/Musashi)
     set_tests_properties(eth_musashi_suite_${t} PROPERTIES
         PASS_REGULAR_EXPRESSION "test_fail_count = 0"
         FAIL_REGULAR_EXPRESSION "test_fail_count = [1-9]")
@@ -82,8 +82,8 @@ endforeach()
 # real cpu/machine/devices libraries like tests/test_memory_banks does.
 add_executable(test_eth_window ${ETH_TEST_RUNNER} test_eth_window.c)
 target_include_directories(test_eth_window PRIVATE
-    ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/src/cpu ${CMAKE_SOURCE_DIR}/src/machine
-    ${CMAKE_SOURCE_DIR}/src/devices ${CMAKE_SOURCE_DIR}/src/devices/ethernet ${CMAKE_SOURCE_DIR}/src/ndlib)
+    ${ND100X_SOURCE_DIR}/src ${ND100X_SOURCE_DIR}/src/cpu ${ND100X_SOURCE_DIR}/src/machine
+    ${ND100X_SOURCE_DIR}/src/devices ${ND100X_SOURCE_DIR}/src/devices/ethernet ${ND100X_SOURCE_DIR}/src/ndlib)
 target_link_libraries(test_eth_window PRIVATE
     ${ND_LINK_GROUP_BEGIN} cpu machine devices debugger ndlib ${ND_LINK_GROUP_END} m)
 add_dependencies(test_eth_window cpu devices)
@@ -91,9 +91,9 @@ add_test(NAME eth_window COMMAND test_eth_window)
 
 # Host network backends (none / UDP / TCP) on real sockets of this host.
 add_executable(test_eth_net ${ETH_TEST_RUNNER} net_eth_backend.c
-    ${CMAKE_SOURCE_DIR}/src/devices/ethernet/net/eth_net.c
-    ${CMAKE_SOURCE_DIR}/src/devices/ethernet/net/eth_pcap.c)
-target_include_directories(test_eth_net PRIVATE ${CMAKE_SOURCE_DIR}/src/devices/ethernet)
+    ${ND100X_SOURCE_DIR}/src/devices/ethernet/net/eth_net.c
+    ${ND100X_SOURCE_DIR}/src/devices/ethernet/net/eth_pcap.c)
+target_include_directories(test_eth_net PRIVATE ${ND100X_SOURCE_DIR}/src/devices/ethernet)
 find_package(Threads REQUIRED)
 target_link_libraries(test_eth_net PRIVATE ndlib Threads::Threads)
 if(WIN32)
@@ -103,6 +103,6 @@ add_test(NAME eth_net COMMAND test_eth_net)
 
 # The F12 packet view's frame decoder (frontend code, no device state).
 add_executable(test_eth_decode ${ETH_TEST_RUNNER} test_decode_frames.c
-    ${CMAKE_SOURCE_DIR}/src/frontend/nd100x/eth_decode.c)
-target_include_directories(test_eth_decode PRIVATE ${CMAKE_SOURCE_DIR}/src/frontend/nd100x)
+    ${ND100X_SOURCE_DIR}/src/frontend/nd100x/eth_decode.c)
+target_include_directories(test_eth_decode PRIVATE ${ND100X_SOURCE_DIR}/src/frontend/nd100x)
 add_test(NAME eth_decode COMMAND test_eth_decode)
