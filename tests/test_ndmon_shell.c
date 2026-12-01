@@ -31,12 +31,14 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/stat.h>
 
 #include "cpu_types.h"
 #include "machine_types.h"
 #include "machine_protos.h"
 #include "nd100x_ndmon.h"
 #include <ndmon/mon_terminal_state.h>
+#include <ndmon/mon_config.h>
 
 static int s_failed = 0;
 static int s_passed = 0;
@@ -681,6 +683,62 @@ static void test_310b_waits_for_line(void)
     nd100x_ndmon_set_input(NULL, NULL, NULL, NULL);
 }
 
+/* SHELL-PARITY COPY-IN, CHECK and COPY-OUT through nd100x_ndmon_parity and ndmonlib's
+ * mon_parity.c: "CAB" CR LF goes into (TEST)CAB:SYMB as C3 41 42 8D 0A and comes back as it was. */
+static void test_shell_parity(void)
+{
+    printf("TEST: SHELL-PARITY copy-in and copy-out under a temporary SINTRAN root\n");
+    char root[] = "/tmp/nd100x-parity-XXXXXX";
+    if (!mkdtemp(root))
+    {
+        CHECK(false, "SHELL-PARITY: temporary folder");
+        return;
+    }
+    char dir[128], pc[128], back[128], host[128];
+    snprintf(dir, sizeof dir, "%s/TEST", root);
+    snprintf(pc, sizeof pc, "%s/pc.txt", root);
+    snprintf(back, sizeof back, "%s/back.txt", root);
+    snprintf(host, sizeof host, "%s/TEST/CAB.SYMB", root);
+    mkdir(dir, 0755);
+    FILE *f = fopen(pc, "wb");
+    if (f)
+    {
+        fputs("CAB\r\n", f);
+        fclose(f);
+    }
+    char old_root[1024];
+    snprintf(old_root, sizeof old_root, "%s", mon_config_get_sintran_root());
+    mon_config_set_sintran_root(root);
+    char *in[] = {"SHELL-PARITY", "COPY-IN", pc, "(TEST)CAB:SYMB"};
+    nd100x_ndmon_parity(4, in);
+    unsigned char got[16];
+    size_t n = 0;
+    f = fopen(host, "rb");
+    if (f)
+    {
+        n = fread(got, 1, sizeof got, f);
+        fclose(f);
+    }
+    const unsigned char want[] = {0xC3, 0x41, 0x42, 0x8D, 0x0A};
+    CHECK(n == 5 && memcmp(got, want, 5) == 0, "SHELL-PARITY COPY-IN: C3 41 42 8D 0A");
+    char *out[] = {"SHELL-PARITY", "COPY-OUT", "(TEST)CAB:SYMB", back};
+    nd100x_ndmon_parity(4, out);
+    n = 0;
+    f = fopen(back, "rb");
+    if (f)
+    {
+        n = fread(got, 1, sizeof got, f);
+        fclose(f);
+    }
+    CHECK(n == 5 && memcmp(got, "CAB\r\n", 5) == 0, "SHELL-PARITY COPY-OUT: the PC text back");
+    mon_config_set_sintran_root(old_root);
+    unlink(host);
+    unlink(pc);
+    unlink(back);
+    rmdir(dir);
+    rmdir(root);
+}
+
 int main(void)
 {
     printf("=== MON through ndmonlib in shell mode ===\n");
@@ -705,6 +763,7 @@ int main(void)
     test_1b_terminal_input();
     test_1b_device0_command_line();
     test_310b_waits_for_line();
+    test_shell_parity();
 
     /* Back to normal: the handler is gone again. */
     test_normal_mode_traps_to_level_14();

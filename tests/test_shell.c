@@ -89,6 +89,17 @@ void nd100x_ndmon_get_terminal_type(void)
 {
     g_get_term_calls++;
 }
+/* SHELL-PARITY goes to ndmonlib (nd100x_ndmon.c); recorded here, tested in
+ * test_ndmon_shell.c with ndmonlib. */
+static int g_parity_calls = 0;
+static int g_parity_argc = 0;
+static char g_parity_last[64];
+void nd100x_ndmon_parity(int argc, char **argv)
+{
+    g_parity_calls++;
+    g_parity_argc = argc;
+    snprintf(g_parity_last, sizeof g_parity_last, "%s", argc >= 2 ? argv[argc - 1] : "");
+}
 /* RUN-PROGRAM hands the words after the name to ndmonlib (nd100x_ndmon.c); recorded here,
  * tested in test_ndmon_shell.c with ndmonlib. */
 static int g_cmdline_argc = -1;
@@ -487,6 +498,17 @@ static void test_terminal_type_commands(void)
     CHECK(execute_command(".", line) == 0 && g_get_term_calls == 1, "GET-TERMINAL-TYPE runs");
 }
 
+static void test_shell_parity_command(void)
+{
+    printf("TEST: SHELL-PARITY reaches ndmonlib with its words\n");
+    char line[MAX_CMD_LEN];
+    snprintf(line, sizeof line, "SHELL-PARITY COPY-IN hello.plnc (TEST)HELLO:SYMB");
+    CHECK(execute_command(".", line) == 0, "SHELL-PARITY returns 0");
+    CHECK(g_parity_calls == 1 && g_parity_argc == 4 && strcmp(g_parity_last, "(TEST)HELLO:SYMB") == 0,
+          "SHELL-PARITY passes its 4 words on (got %d, %d, '%s')", g_parity_calls, g_parity_argc,
+          g_parity_last);
+}
+
 static void test_run_program_path(void)
 {
     printf("TEST: RUN-PROGRAM resolve + pre-check + CPU arming\n");
@@ -750,6 +772,7 @@ int main(void)
     test_parse_tokens();
     test_execute_command();
     test_terminal_type_commands();
+    test_shell_parity_command();
     test_run_program_path();
     test_list_files();
     test_exit();

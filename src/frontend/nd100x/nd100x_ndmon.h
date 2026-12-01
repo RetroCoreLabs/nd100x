@@ -71,6 +71,12 @@ bool nd100x_ndmon_available(void);
 void nd100x_ndmon_set_terminal_type(int argc, char **argv);
 void nd100x_ndmon_get_terminal_type(void);
 
+/* SHELL-PARITY: the shell's own command, not SINTRAN's. argv[0] is the command word, argv[1]
+ * ADD, STRIP, CHECK, COPY-IN or COPY-OUT. Done by ndmonlib (mon_parity_command, the same code
+ * as nd500x's shell and the ndparity program); ADD, STRIP and CHECK take host file names, as
+ * this shell's other commands do. ndmonlib docs/parity.md. */
+void nd100x_ndmon_parity(int argc, char **argv);
+
 /* Called by RUN-PROGRAM before each program. The text after the program name on the line
  * (argv[0..argc-1], the words after the name), as the program reads it from device 0 (MON 1B
  * T 0): a space before each word, then CR. Also opens the scratch file as 100B, as SINTRAN III

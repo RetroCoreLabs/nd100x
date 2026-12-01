@@ -34,6 +34,7 @@
 #include <ndmon/mon_config.h>
 #include <ndmon/mon_file_table.h>
 #include <ndmon/mon_terminal_types.h>
+#include <ndmon/mon_parity.h>
 #endif
 
 bool nd100x_ndmon_available(void)
@@ -287,6 +288,11 @@ void nd100x_ndmon_get_terminal_type(void)
     mon_shell_get_terminal_type(stdout, ND100X_OWN_TERMINAL);
 }
 
+void nd100x_ndmon_parity(int argc, char **argv)
+{
+    mon_parity_command(stdout, "SHELL-PARITY", argc - 1, argv + 1, 0);
+}
+
 void nd100x_ndmon_set_command_line(int argc, char **argv)
 {
     /* What device 0 gives a program (MON 1B T 0): the rest of the command line from the space
@@ -353,6 +359,14 @@ void nd100x_ndmon_set_terminal_type(int argc, char **argv)
 void nd100x_ndmon_get_terminal_type(void)
 {
     nd100x_ndmon_set_terminal_type(0, NULL);
+}
+
+void nd100x_ndmon_parity(int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+    printf("This nd100x was built without ndmonlib (external/ndmonlib is not checked out); "
+           "SHELL-PARITY is not there. The ndparity program of ndmonlib does the same.\n");
 }
 
 void nd100x_ndmon_set_command_line(int argc, char **argv)
