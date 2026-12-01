@@ -13,7 +13,7 @@ Browser                                  Gateway (Node.js)
 +---------------------------+            +----------------------------+
 | Main Worker               |            |                            |
 |   WebSocket -- terminals ------------> | TCP :5001  PuTTY / telnet  |
-|            -- HDLC frames -----------> | TCP :5010  HDLC client     |
+|            -- HDLC frames -----------> | TCP :5020  HDLC client     |
 |            -- ETH frames ------------> | TCP :3094  RETH members    |
 |            -- control JSON ----------> |                            |
 | Disk Sub-Worker           |            |                            |
@@ -102,7 +102,7 @@ against the config file, so the shipped config reaches the repository root with
 |------|---------------|
 | 8765 | the browser: WebSocket, and static files when `--static` is used |
 | 5001 | PuTTY, telnet, any TCP terminal client |
-| 5010 | an HDLC peer |
+| 5020 | an HDLC peer |
 | 3094 | ethernet segment members -- see below |
 
 ## The four services
