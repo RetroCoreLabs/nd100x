@@ -14,6 +14,14 @@ if(NOT NDMONLIB_DIR)
     set(NDMONLIB_DIR ${ND100X_DIR}/external/ndmonlib)
 endif()
 
+# The parent makes cjson_objects, as sintranx does through its own ndmonlib, from nd100x's
+# external/cJSON (the same upstream commit as ndmonlib's): a CI checkout of nd100x does not
+# fetch ndmonlib's own submodules. <cjson/cJSON.h> is staged as nd100x does it.
+add_library(cjson_objects OBJECT ${ND100X_DIR}/external/cJSON/cJSON.c)
+file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/include/cjson)
+configure_file(${ND100X_DIR}/external/cJSON/cJSON.h ${CMAKE_BINARY_DIR}/include/cjson/cJSON.h COPYONLY)
+target_include_directories(cjson_objects PUBLIC ${ND100X_DIR}/external/cJSON ${CMAKE_BINARY_DIR}/include)
+
 set(NDMONLIB_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 add_subdirectory(${NDMONLIB_DIR} ndmonlib EXCLUDE_FROM_ALL)
 set(DEBUGGER_ENABLED OFF CACHE BOOL "" FORCE)
