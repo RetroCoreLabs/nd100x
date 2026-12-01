@@ -2707,6 +2707,74 @@ static bool mfbus_resume_runner(MfbusCpuSlot *c, uint8_t station_number)
  * DIFFERENT process is loaded in between, because that is the only case where
  * the block is read again." PLACE-DOMAIN is that case.
  */
+/* THE OWN TRAP ENABLE REGISTER GOES BACK INTO THE DOMAIN INFORMATION TABLE AT
+ * EVERY STOP.
+ *
+ * Where: ND-05.009.4 (ND-500 Reference Manual) page 47, Table 6 "Domain
+ * Information Table": "Own trap enable 226B, 4 bytes, category O/M". The table
+ * lists 4 bytes and the next row is 236B; OTE is a 64-bit register whose low half
+ * is OTE1 and high half OTE2 (page 25), so OTE2 is taken to be the word at 232B.
+ * That is the same pair of addresses mfbus_load_domain_state_at_start() reads
+ * (DPA + 0x16 = 226B, DPA + 0x1A = 232B), so what is written here is what the
+ * next start reads back.
+ *
+ * Why: SINTRAN's swapper decides "programmed trap" against "error 18, NO SUCH
+ * PAGE" from bit 29 (PRT) of OTE1 in this table, read after the process has
+ * stopped on the fault (nd-lang docs/measurements/ada-link-load-2026-12-01.md
+ * section 11, traced on lane 2). LINK-LOAD-ADA sets PRT itself with `OTE1:=`;
+ * without this write the table kept SINTRAN's 0 and the program got NO SUCH PAGE
+ * instead of its trap.
+ *
+ * WHEN THE WRITE HAPPENS IS AN INFERENCE. No manual states when a program-set OTE
+ * reaches the table (section 10.3 of that document). The swapper trace shows
+ * only that it must be there by the time the swapper reads it. Writing it at the
+ * stop - the fault park, the monitor-call park and every context save, which all
+ * come through mfbus_save_context() - is the owner's choice of 2026-12-01; the
+ * CPU's OTE1:=/OTE2:=/SETE/CLTE instructions are not changed.
+ *
+ * INSIDE A TRAP HANDLER the live OTE is not the domain's OTE: ENTT clears OTE and
+ * RETT reloads it from the domain information table (page 51, and page 68: "The
+ * OTE register is reloaded from the domain information table on return from the
+ * trap handler"). So while the handler runs, the table must keep the value from
+ * before the trap; nd500x holds that value in trap_saved_OTE1/2 (Entt.c), and
+ * that is what is written then. Writing the live 0 would make the value RETT
+ * restores on the real machine 0. */
+static void mfbus_store_own_trap_enables(MfbusCpuSlot *c)
+{
+    uint32_t table = c->cpu.DITBASE;
+    if (table == 0u)
+    {
+        return;
+    }
+
+    uint32_t dpa = table + ((uint32_t)c->cpu.CED * 256u) + 0x80u;
+    uint32_t ote1 = c->cpu.in_trap_handler ? c->cpu.trap_saved_OTE1 : c->cpu.OTE1;
+    uint32_t ote2 = c->cpu.in_trap_handler ? c->cpu.trap_saved_OTE2 : c->cpu.OTE2;
+
+    /* A line only when the table changes, so a run shows each program's own OTE:=
+     * reaching the table without one line per stop. */
+    uint32_t was1 = ndbus_pool_read32(&s_pool, dpa + 0x16u);
+    uint32_t was2 = ndbus_pool_read32(&s_pool, dpa + 0x1Au);
+    if (was1 != ote1 || was2 != ote2)
+    {
+        LOG(LOG_CAT_MMS, LOG_INFO,
+            "MFbus: %s OTE to the domain information table 0x%X (PS=%u CED=%u%s): "
+            "0x%08X%08X -> 0x%08X%08X\n",
+            c->name, (unsigned)dpa, (unsigned)c->cpu.PS, (unsigned)c->cpu.CED,
+            c->cpu.in_trap_handler ? ", inside the trap handler" : "", (unsigned)was2,
+            (unsigned)was1, (unsigned)ote2, (unsigned)ote1);
+    }
+
+    if (!ndbus_pool_write32(&s_pool, dpa + 0x16u, ote1)
+        || !ndbus_pool_write32(&s_pool, dpa + 0x1Au, ote2))
+    {
+        LOG(LOG_CAT_MMS, LOG_WARN,
+            "MFbus: %s OTE NOT WRITTEN to the domain information table at 0x%X (CED=%u) - "
+            "the swapper will read a stale OTE\n",
+            c->name, (unsigned)dpa, (unsigned)c->cpu.CED);
+    }
+}
+
 static bool mfbus_save_context(MfbusCpuSlot *c)
 {
     if (!c->context_set)
@@ -2735,6 +2803,10 @@ static bool mfbus_save_context(MfbusCpuSlot *c)
         }
         ok = ndbus_context_write(&c->context, f->offset, value) && ok;
     }
+
+    /* The process's own trap enables, into its domain information table, where
+     * SINTRAN's swapper reads them after this stop. */
+    mfbus_store_own_trap_enables(c);
 
     /* And what the block does not carry, into the table every CPU reads: the
      * process's next message may be served by another CPU. */
@@ -5190,6 +5262,28 @@ bool mfbus_store_context(uint8_t station_number)
         return false;
     }
     return mfbus_save_context(&s_cpus[slot]);
+}
+
+/* Sets the registers mfbus_store_own_trap_enables() reads, so the unit test can
+ * drive a stop and check the domain information table. With in_trap_handler the
+ * CPU is left as raise_trap leaves it: OTE cleared, the old value kept for RETT. */
+bool mfbus_set_trap_enable_state(uint8_t station_number, uint32_t dit_base, uint8_t ced,
+                                 uint32_t ote1, uint32_t ote2, bool in_trap_handler)
+{
+    int slot = mfbus_slot_of(station_number);
+    if (slot < 0 || !s_cpus[slot].present)
+    {
+        return false;
+    }
+    Nd500Cpu *cpu = &s_cpus[slot].cpu;
+    cpu->DITBASE = dit_base;
+    cpu->CED = ced;
+    cpu->in_trap_handler = in_trap_handler;
+    cpu->trap_saved_OTE1 = in_trap_handler ? ote1 : 0u;
+    cpu->trap_saved_OTE2 = in_trap_handler ? ote2 : 0u;
+    cpu->OTE1 = in_trap_handler ? 0u : ote1;
+    cpu->OTE2 = in_trap_handler ? 0u : ote2;
+    return true;
 }
 
 /* The guard closes HERE, after the last definition, not after mfbus_is_attached():

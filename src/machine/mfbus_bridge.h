@@ -323,6 +323,24 @@ bool mfbus_context_register_get(uint8_t station_number, size_t index, uint32_t *
 bool mfbus_store_context(uint8_t station_number);
 
 /**
+ * @brief Set the domain-table base, CED and own trap enables of a station's CPU.
+ *
+ * For the unit test of the OTE write-back at a stop (mfbus_store_context()).
+ * With in_trap_handler the CPU is left as a trap entry leaves it: OTE1/OTE2
+ * cleared and the given values kept as the ones RETT restores.
+ *
+ * @param station_number Octobus station, 070B..076B.
+ * @param dit_base       Pool byte address of the process's domain information tables.
+ * @param ced            Current executing domain.
+ * @param ote1           OTE bits 0..31.
+ * @param ote2           OTE bits 32..63.
+ * @param in_trap_handler True to put the CPU inside a trap handler.
+ * @return false for an unknown station.
+ */
+bool mfbus_set_trap_enable_state(uint8_t station_number, uint32_t dit_base, uint8_t ced,
+                                 uint32_t ote1, uint32_t ote2, bool in_trap_handler);
+
+/**
  * @brief Start the host thread of the CPU at this station.
  * @param station_number The station whose CPU to run.
  * @return true when the thread started; false when the station has no CPU, the

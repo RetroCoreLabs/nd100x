@@ -664,6 +664,34 @@ int main(void)
         CHECK(ok && got == seeded[k], name);
     }
 
+    /* ---- OTE goes back into the domain information table at a stop ---------
+     * ND-05.009.4 page 47 Table 6: own trap enable at 226B of the domain's
+     * 256-byte table (OTE2 at 232B). SINTRAN's swapper reads bit 29 (PRT) there
+     * after a page fault; a program that set PRT with OTE1:= got NO SUCH PAGE
+     * because the table still held 0 (nd-lang ada-link-load-2026-12-01.md
+     * section 11). Domain 2, so a table index of CED*256 that is ignored fails. */
+    {
+        const uint32_t dit = 0x80000u;
+        const uint32_t dpa = dit + 2u * 256u;
+        CHECK(ndbus_pool_write32(pool, dpa + 0226u, 0u), "the table's OTE1 starts at 0");
+        CHECK(ndbus_pool_write32(pool, dpa + 0232u, 0u), "and OTE2");
+        CHECK(mfbus_set_trap_enable_state(56, dit, 2u, 0x20000000u, 0x00000005u, false),
+              "the program sets PRT (bit 29) in OTE1 and two bits in OTE2");
+        CHECK(mfbus_store_context(56), "the process stops");
+        CHECK(ndbus_pool_read32(pool, dpa + 0226u) == 0x20000000u,
+              "OTE1 is in the domain information table at 226B");
+        CHECK(ndbus_pool_read32(pool, dpa + 0232u) == 0x00000005u,
+              "OTE2 is in the domain information table at 232B");
+
+        /* Inside the trap handler the live OTE is 0 (ENTT cleared it); the table
+         * keeps the value RETT will reload, not the 0. */
+        CHECK(mfbus_set_trap_enable_state(56, dit, 2u, 0xFC015800u, 0u, true),
+              "the process is inside its trap handler");
+        CHECK(mfbus_store_context(56), "and stops there");
+        CHECK(ndbus_pool_read32(pool, dpa + 0226u) == 0xFC015800u,
+              "the table keeps the OTE1 from before the trap, not the cleared live one");
+    }
+
     mfbus_detach();
 
     /* ---- the card on the REAL fabric, reaching a REAL ND-5000 -------------
