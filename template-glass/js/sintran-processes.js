@@ -436,15 +436,15 @@
           }
           visited[addr] = true;
           return Promise.all([
-            sym.readWord(addr + sym.IO_DF.ISTAT),
+            sym.readWord(addr + sym.IO_DF.TYPRI),
             sym.readWord(addr + sym.IO_DF.RTRES),
             sym.readWord(addr + sym.IO_DF.RESLI)
           ]).then(function(vals) {
-            var istat = vals[0], rtres = vals[1], nextAddr = vals[2];
-            var devName = identifyDevice(addr, istat);
+            var typri = vals[0], rtres = vals[1], nextAddr = vals[2];
+            var devName = identifyDevice(addr, typri);
             var resTip = 'I/O Datafield at ' + sym.toOctal(addr) + '\n' +
               'Device: ' + devName + '\n' +
-              'ISTAT: ' + sym.toOctal(istat) + '\n' +
+              'TYPRI: ' + sym.toOctal(typri) + '\n' +
               'Owner RT: ' + sym.toOctal(rtres) + '\n' +
               'This device is reserved (locked) by this RT program.';
             var itemHtml = '<div class="proc-res-item" title="' + escAttr(resTip) + '">' +
@@ -469,14 +469,15 @@
     });
   }
 
-  // Identify device by ISTAT bits and known datafield address ranges.
+  // Identify device by the device type bits (TYPRI, datafield word 3; the
+  // symbol lists K03/L07/M06 have TYPRI=3, ISTAT=4) and known datafield
+  // address ranges. Bit numbers: 5TERM=5, 5FLOP=10B, 5MT=11B, 5BAD=4.
   // Terminal DFs come in read/write pairs 13 octal (11 decimal) words apart.
   // DT01R address is version-dependent; terminals are sequential from there.
-  function identifyDevice(dfAddr, istat) {
+  function identifyDevice(dfAddr, typri) {
     var vsym = sym.getVersionSymbols();
 
-    // Check ISTAT terminal bit first (most common)
-    if (sym.testBit(istat, sym.ISTAT_BITS.TERM)) {
+    if (sym.testBit(typri, sym.TYPRI_BITS.TERM)) {
       var termNum = identifyTerminalNum(dfAddr, vsym);
       if (termNum >= 0) {
         var rw = isTerminalWrite(dfAddr, vsym) ? 'W' : 'R';
@@ -485,21 +486,12 @@
       return 'Terminal';
     }
 
-    // Floppy
-    if (sym.testBit(istat, sym.ISTAT_BITS.FLOP)) return 'Floppy Disc';
+    if (sym.testBit(typri, sym.TYPRI_BITS.FLOP)) return 'Floppy Disc';
+    if (sym.testBit(typri, sym.TYPRI_BITS.MT)) return 'Magnetic Tape';
+    if (sym.testBit(typri, sym.TYPRI_BITS.BAD)) return 'BAD device';
 
-    // Magnetic tape
-    if (sym.testBit(istat, sym.ISTAT_BITS.MT)) return 'Magnetic Tape';
-
-    // Bad device flag
-    if (sym.testBit(istat, sym.ISTAT_BITS.BAD)) return 'Bad Device';
-
-    // No ISTAT type bits set - likely a disk or other mass storage.
-    // ISTAT=0 is typical for SMD/Winchester disk datafields.
-    if (istat === 0) return 'Disk/Mass Storage';
-
-    // Fallback: show raw ISTAT so user can investigate
-    return 'Device (' + sym.toOctal(istat) + ')';
+    // No type bit named above: show the raw TYPRI word.
+    return 'Device (TYPRI ' + sym.toOctal(typri) + ')';
   }
 
   // Try to identify terminal number from datafield address.

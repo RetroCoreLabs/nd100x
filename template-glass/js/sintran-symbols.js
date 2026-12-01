@@ -39,7 +39,7 @@
          SBPRT:0x9AAF, DT01R:0x23DA, BPRTS:11,
          LGTFP:null, LGDGM:25 },       // K03: no LGTFPHPAGE symbol, max group 31oct=25dec
     L: { FBPR:0x26DF, LTBP:0x3145, LBPR:0x3221, STSIN:0x144F,
-         SBPRT:0xBE73, DT01R:0x5787, BPRTS:12,
+         SBPRT:0xBC73, DT01R:0x5787, BPRTS:12,   // L07 SBPRT=136163B (SYMBOL-2-LIST)
          LGTFP:0xF093, LGDGM:31 },     // L07: LGTFPHPAGE=170223oct, max group 37oct=31dec
     M: { FBPR:0x29CC, LTBP:0x3B12, LBPR:0x3BEE, STSIN:0x147C,
          SBPRT:0xBF08, DT01R:0x6013, BPRTS:12,
@@ -366,9 +366,20 @@
   }
 
   // Get the DPIT (Alternative Page Table) number.
-  // DPIT is always PIT #7 in SINTRAN III - hardcoded because:
-  // 1) Level 0 (idle/DUMMY) uses ADTPI (PIT#15), not DPIT
-  // 2) All kernel data levels (1,2,4,5,10-16) use APIT = DPIT #7
+  // SINTRAN reaches its own tables through the alternative page table, and that
+  // is page table 7 on every level SINTRAN uses. Sources:
+  // - Symbol lists K03, L07, M06 (SYMBOL-1/2-LIST): DPIT=7, ADPIT=001600B
+  //   (7 in the PCR alternative page table field, bits 10-7).
+  // - PCCS, the table of start PCR values per interrupt level
+  //   (NPL PH-P2-RESTART, L07 PCCS=031776B): every used level is
+  //   N?PIT+ADPIT+ring+level.
+  // - Carved L07 bytes (NDInsight sintran-segment-carver
+  //   versions/L-VSX-500/resident/SINTRAN-DATA_commoncode.bin, word 031776B):
+  //   051606 051616 051626 065637 041646 031656 000064 000074 000104 000114
+  //   051726 065736 051746 051756 051766 000174. Levels 0-5 and 10-14 have
+  //   alternative page table 7; levels 6-9 and 15 are unused (plain level bits).
+  // Some routines change the alternative page table for a short time and then
+  // set it back to DPIT (NPL 5P-P2-MON60 5GDSEG "RESET ALT.PIT TO DPIT").
   function getDPITNumber() {
     return 7;
   }

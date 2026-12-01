@@ -93,6 +93,43 @@ check('SEGST  = 004321', FX.SEGST, 0o4321);
 check('RT stride = 22 words (5RTSI=26 octal)', sintranSymbols.RT_DESC.SIZE, 22);
 
 // ---------------------------------------------------------------
+// 2b. Per-version addresses checked against the shipped symbol lists
+//     data/symbols/{K03,L07,M06}/SYMBOL-2-LIST.SYMB.TXT (octal NAME=VALUE).
+//     FBPR/LTBP/LBPR are stored as 9FBPR/9LTBP/9LBPR. K03 has no
+//     LGTFPHPAGE (LGTFP) symbol. The datafield offsets, TYPRI/STATU bits,
+//     BPRTS, LGDGM and DPIT are in SYMBOL-1-LIST, which is not shipped here.
+// ---------------------------------------------------------------
+function readSymbolList(ver) {
+  var text = fs.readFileSync(path.join(GLASS_ROOT, 'data', 'symbols', ver,
+                                       'SYMBOL-2-LIST.SYMB.TXT'), 'latin1');
+  var map = {};
+  var re = /([^=\s]+)=([0-7]+)/g, m;
+  while ((m = re.exec(text)) !== null) {
+    if (!(m[1] in map)) map[m[1]] = parseInt(m[2], 8);
+  }
+  return map;
+}
+
+function testVersionedAgainstLists() {
+  var lists = { K: 'K03', L: 'L07', M: 'M06' };
+  var listName = { FBPR: '9FBPR', LTBP: '9LTBP', LBPR: '9LBPR', STSIN: 'STSIN',
+                   SBPRT: 'SBPRT', DT01R: 'DT01R', LGTFP: 'LGTFP' };
+  var letters = ['K', 'L', 'M'];
+  for (var i = 0; i < letters.length; i++) {
+    var ver = lists[letters[i]];
+    console.log('--- ' + ver + ' VERSIONED against SYMBOL-2-LIST ---');
+    var map = readSymbolList(ver);
+    var v = sintranSymbols.VERSIONED[letters[i]];
+    var keys = Object.keys(listName);
+    for (var k = 0; k < keys.length; k++) {
+      var want = (listName[keys[k]] in map) ? map[listName[keys[k]]] : null;
+      check(ver + ' ' + keys[k] + ' = ' + listName[keys[k]], v[keys[k]], want);
+    }
+  }
+}
+testVersionedAgainstLists();
+
+// ---------------------------------------------------------------
 // 3. Symbol table loading + RT name resolution per version.
 //    RT slot n lives at read(RTSTA) + n*22; its name is the symbol
 //    with that exact address. Table bases below are the values the
