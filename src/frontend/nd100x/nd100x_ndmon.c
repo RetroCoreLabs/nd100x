@@ -145,6 +145,12 @@ static void ndmon_mon_handler(uint16_t mon_number)
             {
                 fprintf(stderr, " %06o", (unsigned)ndmon_read_word(NULL, (uint16_t)(gT + k)));
             }
+            fprintf(stderr, "\n   @(A):");   /* A as a list of addresses: the word at each */
+            for (uint16_t k = 0; k < 6u; k++)
+            {
+                fprintf(stderr, " %06o",
+                        (unsigned)ndmon_read_word(NULL, ndmon_read_word(NULL, (uint16_t)(gA + k))));
+            }
             fprintf(stderr, "\n   @X:");
             for (uint16_t k = 0; k < 020u; k++)
             {
