@@ -36,6 +36,7 @@
 #include <ndmon/mon_xat.h>
 #include <ndmon/mon_terminal_types.h>
 #include <ndmon/mon_parity.h>
+#include <ndmon/mon_session.h>
 #endif
 
 bool nd100x_ndmon_available(void)
@@ -328,6 +329,10 @@ void nd100x_ndmon_set_command_text(const char *text)
     mon_ensure_scratch_file();
 }
 
+void nd100x_ndmon_program_loaded(const char *path, uint16_t start)
+{
+    mon_program_load(MON_CPU_ND100, path, start);
+}
 
 static int ndmon_start_program(const char *name, const char *args)
 {
@@ -347,6 +352,12 @@ void nd100x_ndmon_set_starter(Nd100xNdmonStartProgram fn)
 void nd100x_ndmon_set_command_text(const char *text)
 {
     (void)text;
+}
+
+void nd100x_ndmon_program_loaded(const char *path, uint16_t start)
+{
+    (void)path;
+    (void)start;
 }
 
 void nd100x_ndmon_set_starter(Nd100xNdmonStartProgram fn)

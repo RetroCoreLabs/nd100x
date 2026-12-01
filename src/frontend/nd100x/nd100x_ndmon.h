@@ -93,6 +93,10 @@ void nd100x_ndmon_set_command_line(int argc, char **argv);
  * program name, every space kept: nd-lang probe MONPU on lane 2). */
 void nd100x_ndmon_set_command_text(const char *text);
 
+/* The loader has loaded a program and starts it at `start`: ndmonlib's record of the running
+ * program (mon_program_load, ndmonlib mon_session.h) is filled from it. */
+void nd100x_ndmon_program_loaded(const char *path, uint16_t start);
+
 /* The starter ndmonlib calls when a program names another program in 70B (mon_set_start_program):
  * 0 it will start once the caller has ended, 1 no such program, other values: cannot tell. */
 typedef int (*Nd100xNdmonStartProgram)(const char *name, const char *args);

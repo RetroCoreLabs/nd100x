@@ -122,6 +122,11 @@ void nd100x_ndmon_set_starter(Nd100xNdmonStartProgram fn)
 {
     (void)fn;
 }
+void nd100x_ndmon_program_loaded(const char *path, uint16_t start)
+{
+    (void)path;
+    (void)start;
+}
 
 /* STARTADDR is a real global in cpu.c; define it here so the test links. */
 uint16_t g_start_addr = 0;

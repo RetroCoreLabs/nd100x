@@ -519,6 +519,7 @@ static int run_program_file(const char *search_dir, const char *filename)
         }
 
         gPC = phdr.startAddress;
+        nd100x_ndmon_program_loaded(filepath, phdr.startAddress);
         cpu_set_run_mode(CPU_RUNNING);
         char at[24];
         printf("Starting at %s - handing control to the ND-100...\n\n",
@@ -564,6 +565,7 @@ static int run_program_file(const char *search_dir, const char *filename)
     }
 
     gPC = hdr.start; /* the real program entry (P register) */
+    nd100x_ndmon_program_loaded(filepath, hdr.start);
 
     if (hdr.action != 0)
     {
