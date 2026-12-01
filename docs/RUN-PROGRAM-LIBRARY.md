@@ -41,6 +41,16 @@ The ND-500 side is nd500x `docs/RUN-PROGRAM-LIBRARY.md`.
    target of that name exists. `ND100X_LIBRARIES_ONLY` (ON by default when nd100x is not the
    top-level project) builds no front end and no tests.
 
+7. **The machine set-up is a library call too** (`src/ndmon/nd100_run_machine.c`, in
+   `nd100_run`): `nd100_run_machine_defaults` fills an `Nd100MachineSettings` with what
+   `nd100x --shell` uses with no .ini and no options (ND-100/CX, 4 MB, MMS2, 48-bit FPP,
+   wall-clock RTC, no debugger); `nd100_run_machine_start` puts the settings in force, runs an
+   optional `before_init` hook and then `machine_init`; `nd100_run_machine_stop` is
+   `machine_cleanup`. nd100x's own `initialize()` (every mode, the shell included) sets the
+   machine up through it; the front end's .ini `[machine]` section and the verbose banner are
+   its hook. No new process-wide state: the settings are copied into the globals the machine
+   already has (one machine per process).
+
 ## Not done yet
 
 - Several programs at once in one process (sintranx phase 1 step 8).

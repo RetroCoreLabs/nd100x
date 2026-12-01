@@ -440,6 +440,31 @@ static void set_default_idle_for_boot(BOOT_TYPE type)
     }
 }
 
+/* Run by nd100_run_machine_start after the settings are in force and before machine_init.
+ * The .ini's CPU model, FPP width and RTC base go in here, BEFORE machine_init -
+ * Setup_Instructions() reads CurrentCPUType to decide which opcode groups exist, so a model
+ * chosen after it would never reach the guest. Then the boot banner (not [INFO]-prefixed),
+ * printed before the first device is created inside machine_init: the resolved CPU and the
+ * installed ND_Memsize (16-bit WORDS; words*2/1MiB is the Mbyte figure CONFIGURATION reports). */
+static void machine_before_init(void *context)
+{
+    (void)context;
+    if (use_machine_config)
+    {
+        MachineConfigApplyOpts mc_opts;
+        mc_opts.fpp_already_set = config.fppSet ? 1 : 0;
+        mc_opts.rtc_already_set = config.rtcSet ? 1 : 0;
+        mc_opts.mms_already_set = config.mmsSet ? 1 : 0;
+        mc_apply_cpu(&machine_config, &mc_opts);
+    }
+
+    if (config.verbose)
+    {
+        printf("CPU: %s   Memory: %.3f Mbytes (%u words)\n", cpumodel_display_name(g_current_cpu_type),
+               (double)g_nd_memsize * 2.0 / (1024.0 * 1024.0), (unsigned)g_nd_memsize);
+    }
+}
+
 void initialize(void)
 {
     srand(time(NULL)); /* Generate PRNG Seed */
@@ -469,75 +494,35 @@ void initialize(void)
         disasm_init();
     }
 
-    // Select the MMU paging-system type BEFORE machine_init -> cpu_init -> CreatePagingTables(),
-    // which reads this cpu_mms.c global to size/lay out the shadow RAM (MMS1 = 4 page tables;
-    // MMS2 = 16 page tables). Default MMS2 keeps SINTRAN / every existing machine byte-identical.
-    g_mms_type = (config.mmsType == 1) ? MMS1 : MMS2;
-
-    // Install main memory size BEFORE machine_init -> cpu_init (which lazily sizes the
-    // ECC latch calloc(ND_Memsize,...) and the MMS shadow), and before the boot banner
-    // below, so all of them see the configured size. words = MB * 524288; range 1..16 MB
-    // was already validated by --memory / the .ini memory= key. Bounded by the physical
-    // backing array as a belt-and-braces guard (the option parsers already enforce <=16).
-    g_nd_memsize = (uint32_t)config.memoryMB * ND_WORDS_PER_MB;
-    if (g_nd_memsize > ND_MEMSIZE_MAX_WORDS)
+    // The machine: CPU model, memory size, paging system, FPP width and RTC time base, then
+    // machine_init (drive tables, CPU, devices). One library call, nd100_run_machine_start
+    // (src/ndmon/nd100_run.c), so sintranx sets a machine up exactly as this does.
+    //
+    // With no --cputype the model is ND-100/CX - the identity the (hardcoded) VERSN path
+    // reports and what TPE/CONFIGURATION prints; ND-100/CX and ND1 register the SAME
+    // instruction set (only the ND110* models gate extra opcodes). An unknown --cputype is a
+    // hard error (exit 1), never a fall-back. --memory was range-checked by the option parsers.
+    // The FPP width is a separate factory option from the model; --fpp and --rtc win over the
+    // .ini keys (applied in the before_init hook only when the option was not given).
+    Nd100MachineSettings ms;
+    nd100_run_machine_defaults(&ms);
+    if (config.cpuType != NULL)
     {
-        g_nd_memsize = ND_MEMSIZE_MAX_WORDS;
+        apply_cputype_override(config.cpuType);
+        ms.cpu_type = g_current_cpu_type;
     }
-
-    // Resolve the CPU model BEFORE machine_init, so Setup_Instructions() inside cpu_init
-    // sees the selected model when it gates VERSN / ND-110 opcodes. With no --cputype the
-    // built-in default is ND-100/CX - the identity the (hardcoded) VERSN path reports and
-    // what TPE/CONFIGURATION prints. Without this, CurrentCPUType is a zero-initialised
-    // global (== ND1), which would mislabel the boot line as "ND-1" even though the machine
-    // presents itself as ND-100/CX. ND-100/CX and ND1 register the SAME instruction set
-    // (only the ND110* models gate extra opcodes), so this default is behaviour-neutral for
-    // execution - it only makes the reported label consistent.
-    if (config.cpuType == NULL)
+    ms.memory_mb = config.memoryMB;
+    ms.mms_type = (config.mmsType == 1) ? 1 : 2;
+    ms.fpp_bits = (config.fppBits == 32) ? 32 : 48;
+    ms.rtc_wall = config.rtcWall;
+    ms.debugger_enabled = config.debuggerEnabled;
+    ms.debugger_port = config.debuggerPort;
+    ms.before_init = machine_before_init;
+    ms.before_init_context = NULL;
+    char why[256];
+    if (nd100_run_machine_start(&ms, why, sizeof why) != 0)
     {
-        g_current_cpu_type = ND100CX;
-    }
-    apply_cputype_override(config.cpuType);
-
-    // Select the installed FPP width. The 32-bit single-precision FPP was a factory
-    // option independent of the CPU model, so this is a separate knob from --cputype.
-    // The CLI flag wins over the .ini [machine] fpp= key (applied in
-    // apply_machine_config below only when --fpp was not given). Default: FPP48.
-    g_current_fpp_type = (config.fppBits == 32) ? FPP32 : FPP48;
-
-    // RTC time base. The CLI flag wins over the .ini [machine] rtc= key (applied
-    // in apply_machine_config below only when --rtc was not given). Default: wall.
-    rtc_set_wall_clock_mode(config.rtcWall);
-
-    // Boot banner: LEAD the output with a clean, standalone CPU + memory line (NOT
-    // [INFO]-prefixed), printed BEFORE the first device is created (device creation
-    // happens inside machine_init below, and the noisy device-manager [INFO] lines are
-    // silenced). Reflects the resolved CpuType (--cputype / default) and the installed
-    // ND_Memsize just set above. ND_Memsize is in 16-bit WORDS; a word is 2 bytes, so the
-    // Mbyte figure is words*2/1MiB - the same "Total memory size" CONFIGURATION reports.
-    // The config's CPU model, FPP width and RTC base, BEFORE machine_init()
-    // below - Setup_Instructions() reads CurrentCPUType to decide which opcode
-    // groups exist, so a model chosen after it would never reach the guest.
-    // It also means the banner on the next line reports the CPU the machine is
-    // actually about to be, instead of the default it used to print.
-    if (use_machine_config)
-    {
-        MachineConfigApplyOpts mc_opts;
-        mc_opts.fpp_already_set = config.fppSet ? 1 : 0;
-        mc_opts.rtc_already_set = config.rtcSet ? 1 : 0;
-        mc_opts.mms_already_set = config.mmsSet ? 1 : 0;
-        mc_apply_cpu(&machine_config, &mc_opts);
-    }
-
-    if (config.verbose)
-    {
-        printf("CPU: %s   Memory: %.3f Mbytes (%u words)\n", cpumodel_display_name(g_current_cpu_type),
-               (double)g_nd_memsize * 2.0 / (1024.0 * 1024.0), (unsigned)g_nd_memsize);
-    }
-
-    if (machine_init(config.debuggerEnabled, config.debuggerPort) != 0)
-    {
-        fprintf(stderr, "nd100x: machine initialisation failed\n");
+        fprintf(stderr, "nd100x: machine initialisation failed: %s\n", why);
         exit(1);
     }
 

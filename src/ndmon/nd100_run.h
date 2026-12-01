@@ -98,6 +98,38 @@ Nd100RunEnd nd100_run_execute(const Nd100RunRequest *req, Nd100RunResult *res);
 Nd100RunEnd nd100_run_program(const Nd100RunRequest *req, const char *path, Nd100RunResult *res,
                               char *why, size_t whyn);
 
+/* ---- The machine a program runs on ------------------------------------------------------- */
+
+/* What the machine is set up with before machine_init(). nd100x has one machine per process
+ * (the CPU registers, the memory and the device manager are globals), so these are copied into
+ * those globals; nothing else is kept. */
+typedef struct Nd100MachineSettings {
+    CpuType cpu_type;       /* the CPU model; it decides which opcodes exist (VERSN, ND-110) */
+    int memory_mb;          /* installed main memory, 1..16 MB */
+    int mms_type;           /* paging system: 1 = MMS1 (4 page tables), 2 = MMS2 (16) */
+    int fpp_bits;           /* floating point width: 48 (standard) or 32 (the option) */
+    bool rtc_wall;          /* RTC time base: true = wall clock 20 ms, false = instruction ticks */
+    bool debugger_enabled;  /* the DAP debugger thread */
+    int debugger_port;
+    /* Optional: called after the fields above are in force and before machine_init(), for a
+     * caller that changes the CPU half of the machine itself (nd100x applies the [machine]
+     * section of its .ini here, mc_apply_cpu). NULL: nothing. */
+    void (*before_init)(void *context);
+    void *before_init_context;
+} Nd100MachineSettings;
+
+/* The settings `nd100x --shell` uses with no .ini and no options: ND-100/CX, 4 MB, MMS2,
+ * 48-bit FPP, wall-clock RTC, no debugger (port 4711), no hook. */
+void nd100_run_machine_defaults(Nd100MachineSettings *s);
+
+/* Put the settings in force and set the machine up (machine_init: drive tables, CPU, devices).
+ * Returns 0, or -1 with why[] set: a setting out of range (nothing changed), or the machine
+ * could not be set up. */
+int nd100_run_machine_start(const Nd100MachineSettings *s, char *why, size_t whyn);
+
+/* Take the machine down again (machine_cleanup). */
+void nd100_run_machine_stop(void);
+
 #ifdef __cplusplus
 }
 #endif
