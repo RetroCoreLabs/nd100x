@@ -6984,7 +6984,8 @@ static void opcode_mon_monitor_call(uint16_t operand)
 {
     uint16_t monitor_number = (operand & 0x1ff);
 
-    /* ND100X_GUEST_MON_DUMP=<call, octal>:<file>: at the first MON of that number given by a
+    /* ND100X_GUEST_MON_DUMP=<call, octal>[@<P, octal>]:<file>: at the first MON of that number
+     * (with @P: at that P, the address after the MON as [GMON] prints it) given by a
      * program (level 1 under SINTRAN III, any level in --shell), the program's memory is
      * written to <file>: 64K words as the program fetches them (normal page table), then 64K
      * words as its data references see them (D space, the alternative page table when status
@@ -6992,6 +6993,7 @@ static void opcode_mon_monitor_call(uint16_t operand)
      * same program in the shell at the same call. */
     {
         static int dump_mon = -2;
+        static long dump_p = -1;
         static const char *dump_file = NULL;
         if (dump_mon == -2)
         {
@@ -7001,9 +7003,13 @@ static void opcode_mon_monitor_call(uint16_t operand)
             {
                 dump_mon = (int)strtol(e, NULL, 8);
                 dump_file = strchr(e, ':') + 1;
+                const char *at = strchr(e, '@');
+                if (at && at < dump_file)
+                    dump_p = strtol(at + 1, NULL, 8);
             }
         }
-        if (dump_mon >= 0 && (int)(operand & 0xFFu) == dump_mon && (s_mon_handler || CURR_LEVEL == 1))
+        if (dump_mon >= 0 && (int)(operand & 0xFFu) == dump_mon && (s_mon_handler || CURR_LEVEL == 1) &&
+            (dump_p < 0 || dump_p == (long)gPC))
         {
             FILE *df = fopen(dump_file, "wb");
             dump_mon = -1;
