@@ -117,6 +117,12 @@ struct DAPServer;
 void debugger_start(void);
 
 /**
+ * @brief Give the CPU the debugger functions it calls (CpuDebuggerHooks, cpu_types.h). Call it
+ *        before machine_init when the debugger is enabled; without it machine_init fails.
+ */
+void debugger_install(void);
+
+/**
  * @brief Create the DAP server on a TCP transport, register every request
  *        callback (launch, continue, stackTrace, variables, readMemory, ...),
  *        set the supported capabilities and start listening.

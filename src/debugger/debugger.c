@@ -7037,3 +7037,25 @@ void debugger_kbd_input(char c)
 }
 
 #endif // !WITH_DEBUGGER
+
+/* The functions the CPU calls in a WITH_DEBUGGER build (CpuDebuggerHooks, cpu_types.h). A
+ * program that runs the machine with the debugger enabled calls this before machine_init
+ * (nd100x, nd100wasm); without it machine_init fails by name. */
+#ifdef WITH_DEBUGGER
+static const CpuDebuggerHooks s_cpu_debugger_hooks = {
+    debugger_start,
+    debugger_stop_thread,
+    debugger_build_stack_trace,
+    debugger_update_jpl_entrypoint,
+};
+
+void debugger_install(void)
+{
+    cpu_set_debugger_hooks(&s_cpu_debugger_hooks);
+}
+#else
+void debugger_install(void)
+{
+    /* the CPU is built without WITH_DEBUGGER and calls no debugger function */
+}
+#endif

@@ -455,12 +455,6 @@ add_test(NAME load_bpun_tests COMMAND test_load_bpun)
 if(ND100X_WITH_NDMON AND TARGET nd100_run AND NOT PLATFORM_WINDOWS)
     find_package(Threads REQUIRED)
     add_executable(test_run_end test_run_end.c)
-    # cpu first, then the debugger it calls when built WITH_DEBUGGER (the test reads the CPU's
-    # run mode, so cpu.c is taken from this first copy of libcpu), as nd100x itself links them.
-    target_link_libraries(test_run_end PRIVATE cpu)
-    if(TARGET debugger AND DEBUGGER_ENABLED)
-        target_link_libraries(test_run_end PRIVATE debugger)
-    endif()
     target_link_libraries(test_run_end PRIVATE nd100_run Threads::Threads)
     add_test(NAME run_end_tests COMMAND test_run_end)
 endif()
@@ -1130,6 +1124,13 @@ if(NOT PLATFORM_WINDOWS AND NOT BUILD_WASM AND EXISTS ${ND100X_SOURCE_DIR}/exter
     add_test(NAME link_subproject
         COMMAND sh -c "${CMAKE_COMMAND} -S ${CMAKE_CURRENT_SOURCE_DIR}/link_subproject -B ${_lsp_bin} -DND100X_DIR=${ND100X_SOURCE_DIR} -DND100X_ND500X_DIR=${ND100X_ND500X_DIR} > ${_lsp_bin}.log 2>&1 && ${CMAKE_COMMAND} --build ${_lsp_bin} --target link_subproject -j4 >> ${_lsp_bin}.log 2>&1 && ${_lsp_bin}/link_subproject || { tail -40 ${_lsp_bin}.log; exit 1; }")
     set_tests_properties(link_subproject PROPERTIES
+        PASS_REGULAR_EXPRESSION "link_subproject: linked and started"
+        TIMEOUT 900)
+    # The same with the debugger on: nd100_run links alone (CpuDebuggerHooks, cpu_types.h).
+    set(_lspd_bin ${CMAKE_CURRENT_BINARY_DIR}/link_subproject_debugger)
+    add_test(NAME link_subproject_debugger
+        COMMAND sh -c "${CMAKE_COMMAND} -S ${CMAKE_CURRENT_SOURCE_DIR}/link_subproject -B ${_lspd_bin} -DLSP_DEBUGGER=ON -DND100X_DIR=${ND100X_SOURCE_DIR} -DND100X_ND500X_DIR=${ND100X_ND500X_DIR} > ${_lspd_bin}.log 2>&1 && ${CMAKE_COMMAND} --build ${_lspd_bin} --target link_subproject -j4 >> ${_lspd_bin}.log 2>&1 && ${_lspd_bin}/link_subproject || { tail -40 ${_lspd_bin}.log; exit 1; }")
+    set_tests_properties(link_subproject_debugger PROPERTIES
         PASS_REGULAR_EXPRESSION "link_subproject: linked and started"
         TIMEOUT 900)
 endif()

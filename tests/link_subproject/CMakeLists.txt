@@ -1,5 +1,5 @@
 # A parent project that uses nd100x the way sintranx does: its own `mon` target (ndmonlib),
-# nd100x added below it with the debugger off, and an executable that calls
+# nd100x added below it with the debugger off or on (LSP_DEBUGGER), and an executable that calls
 # nd100_run_machine_start and nd100_run_program, linked against nd100_run alone. Built by the
 # ctest link_subproject (tests/CMakeLists.txt). Until 2026-12-01 this did not link: the octobus
 # card (devices) called the MFbus bridge (machine) by name, and machine.c's load_aout
@@ -24,7 +24,13 @@ target_include_directories(cjson_objects PUBLIC ${ND100X_DIR}/external/cJSON ${C
 
 set(NDMONLIB_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 add_subdirectory(${NDMONLIB_DIR} ndmonlib EXCLUDE_FROM_ALL)
-set(DEBUGGER_ENABLED OFF CACHE BOOL "" FORCE)
+# Built twice by ctest: with the debugger off (link_subproject) and on (link_subproject_debugger,
+# -DLSP_DEBUGGER=ON). With it on the CPU calls the debugger only through CpuDebuggerHooks
+# (cpu_types.h), so nd100_run still links alone.
+if(NOT DEFINED LSP_DEBUGGER)
+    set(LSP_DEBUGGER OFF)
+endif()
+set(DEBUGGER_ENABLED ${LSP_DEBUGGER} CACHE BOOL "" FORCE)
 add_subdirectory(${ND100X_DIR} nd100x EXCLUDE_FROM_ALL)
 
 add_executable(link_subproject main.c)

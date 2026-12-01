@@ -1147,7 +1147,7 @@ void cpu_init(bool, int);
  * breakpoint manager and start the debugger thread (start_debugger()). No-op when
  * WITH_DEBUGGER is not compiled in, or when the debugger is not enabled.
  */
-void cpu_init_debugger(void);
+int cpu_init_debugger(void);
 
 /**
  * @brief Reset the CPU: zero volatile memory and the register set (preserving
@@ -1246,6 +1246,25 @@ void cpu_set_mon_handler(CpuMonHandler handler);
  * so there is no CPU argument.
  */
 typedef void (*CpuMonHandlerCtx)(void *context, uint16_t mon_number);
+
+/*
+ * The debugger functions the CPU calls in a WITH_DEBUGGER build. The debugger library gives them
+ * (debugger_install, src/debugger/debugger.c) before the machine is set up, so the CPU library
+ * does not call the debugger by name: a program can link the CPU (nd100_run) without the
+ * debugger library. With the debugger enabled and none given, cpu_init_debugger returns -1.
+ */
+typedef struct CpuDebuggerHooks
+{
+    void (*start)(void);                                      /* debugger_start */
+    void (*stop_thread)(void);                                /* debugger_stop_thread */
+    void (*build_stack_trace)(uint16_t pc, uint16_t operand); /* before each instruction */
+    void (*update_jpl_entrypoint)(uint16_t ea);               /* after a JPL */
+} CpuDebuggerHooks;
+
+/**
+ * @brief Give the debugger functions the CPU calls (NULL: none); see CpuDebuggerHooks.
+ */
+void cpu_set_debugger_hooks(const CpuDebuggerHooks *hooks);
 
 /**
  * @brief Set or clear (NULL) the MON handler with a context; see CpuMonHandlerCtx.

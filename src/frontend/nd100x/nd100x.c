@@ -71,6 +71,8 @@
 #ifdef WITH_DEBUGGER
 void debugger_stop_thread(void);
 #endif
+/* Gives the CPU the debugger functions it calls (src/debugger/debugger.c, CpuDebuggerHooks). */
+void debugger_install(void);
 
 #include "nd100x_types.h"
 #include "nd100x_protos.h"
@@ -520,6 +522,7 @@ void initialize(void)
     ms.before_init = machine_before_init;
     ms.before_init_context = NULL;
     char why[256];
+    debugger_install();
     if (nd100_run_machine_start(&ms, why, sizeof why) != 0)
     {
         fprintf(stderr, "nd100x: machine initialisation failed: %s\n", why);

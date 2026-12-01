@@ -129,8 +129,6 @@ void cpu_ring_dump(void);
 
 
 #ifdef WITH_DEBUGGER
-void debugger_stop_thread(void);
-
 /* Shared with the DAP server thread; see ../ndlib/atomic_compat.h. */
 static NdAtomicInt s_cpu_run_mode;             // CPURunMode
 static NdAtomicInt s_cpu_stop_reason;          // CpuStopReason
@@ -146,9 +144,14 @@ int CurrentCPURunMode;
 #include "../machine/machine_protos.h"
 
 
-// forward declaration for debugger.c function
-void debugger_build_stack_trace(uint16_t pc, uint16_t operand);
-void debugger_update_jpl_entrypoint(uint16_t ea);
+/* The debugger's functions the CPU calls (CpuDebuggerHooks, cpu_types.h). The debugger
+ * gives them with debugger_install(); the CPU library does not link the debugger itself. */
+static const CpuDebuggerHooks *s_debugger_hooks = NULL;
+
+void cpu_set_debugger_hooks(const CpuDebuggerHooks *hooks)
+{
+    s_debugger_hooks = hooks;
+}
 
 
 // Global CPU variable definitions
@@ -871,7 +874,7 @@ static void private_cpu_tick(void)
     if (gDebuggerEnabled)
     {
         // Debugger need to build the stack-trace to be used for single stepping (step-out)
-        debugger_build_stack_trace(gPC, g_operand);
+        s_debugger_hooks->build_stack_trace(gPC, g_operand);
     }
 #endif
 
@@ -887,7 +890,7 @@ static void private_cpu_tick(void)
         if ((g_operand & 0xF800) == 0134000)
         {
             // We need to update the entry point of the JPL instruction to be able to find the symbol for the stack frame
-            debugger_update_jpl_entrypoint(gPC);
+            s_debugger_hooks->update_jpl_entrypoint(gPC);
         }
     }
 #endif
@@ -1408,16 +1411,23 @@ void cpu_init(bool debugger_enabled, int debugger_port)
 /// @brief Initialize the CPU debugger
 /// @details This function initializes the CPU debugger thread
 
-void cpu_init_debugger(void)
+/// @return 0, or -1 when the debugger is enabled and no debugger was installed
+///         (debugger_install, src/debugger/debugger.c)
+int cpu_init_debugger(void)
 {
 #ifdef WITH_DEBUGGER
     if (!gDebuggerEnabled)
     {
-        return;
+        return 0;
+    }
+    if (s_debugger_hooks == NULL)
+    {
+        return -1;
     }
     bkpt_manager_init();
-    debugger_start();
+    s_debugger_hooks->start();
 #endif
+    return 0;
 }
 
 /// @brief Reset the CPU
@@ -1459,9 +1469,9 @@ void cpu_cleanup(void)
     mms_destroy_paging_tables();
 
 #ifdef WITH_DEBUGGER
-    if (gDebuggerEnabled)
+    if (gDebuggerEnabled && s_debugger_hooks)
     {
-        debugger_stop_thread();
+        s_debugger_hooks->stop_thread();
     }
 #endif
 }

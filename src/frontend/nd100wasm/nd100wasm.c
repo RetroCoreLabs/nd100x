@@ -378,7 +378,9 @@ EMSCRIPTEN_EXPORT const char *InitWithConfig(const char *iniText)
     }
 
 #ifdef WITH_DEBUGGER
-    // Initialize machine with debugger enabled
+    // Initialize machine with debugger enabled; the CPU calls the debugger through the
+    // functions debugger_install gives it (CpuDebuggerHooks, cpu_types.h).
+    debugger_install();
     int mrc = machine_init(1, 4711);
 #else
     // Initialize machine components including devices

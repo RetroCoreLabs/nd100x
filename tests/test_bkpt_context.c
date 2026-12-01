@@ -122,6 +122,7 @@ static void fixture(int32_t pcr_level1)
     gPC = 0;
     gA = 0;
     gDebuggerEnabled = true;
+    debugger_install(); /* the CPU calls the debugger through CpuDebuggerHooks (cpu_types.h) */
 
     if (g_breakpoint_mgr)
     {

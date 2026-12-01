@@ -221,7 +221,12 @@ int machine_init(bool debugger_enabled, int debugger_port)
     cpu_init(debugger_enabled, debugger_port);
 
     // Initialize the CPU debugger (if enabled, starts the debugger thread)
-    cpu_init_debugger();
+    if (cpu_init_debugger() != 0)
+    {
+        LOG(LOG_CAT_MACHINE, LOG_ERROR,
+            "machine_init: the debugger is enabled, but no debugger was installed (debugger_install)\n");
+        return -1;
+    }
 
     // Initialize IO devices
     if (io_init() != 0)
