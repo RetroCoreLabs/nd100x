@@ -4594,8 +4594,16 @@ static void opcode_ioxt_exchange_with_io_system_t_addressed(uint16_t operand)
  * @param operand The full instruction word as fetched.
  * @see docs/cpu_documentation.md section IOT
  */
+static bool shell_mon_from_iot(uint16_t operand);
+
 static void opcode_iot_nord_1_legacy_do_not_use(uint16_t operand)
 {
+    /* Shell mode: a program's IOT 161000B-161177B is a monitor call (see shell_mon_from_iot). */
+    if (shell_mon_from_iot(operand))
+    {
+        return;
+    }
+
     // ND110 Microcode:
     // IOT - INSTRUCTION IS PRIVILEGED WHEN RING = 0 OR 1
     //                  AND ILLEGAL    WHEN RING = 2 OR 3
@@ -6963,6 +6971,47 @@ void cpu_set_mon_handler_ctx(CpuMonHandlerCtx handler, void *context)
 {
     s_mon_handler_ctx = handler;
     s_mon_context = context;
+}
+
+/*
+ * Shell mode (a MON handler is set, no SINTRAN): IOT 161000B-161177B in a program that may not
+ * give privileged instructions is answered as monitor call 0-177B, the low seven bits. Returns
+ * true when it was; then the IOT has been answered and nothing else is done.
+ *
+ * This is what SINTRAN III does with it: an IOT from ring 0 or 1 is a privileged instruction
+ * (internal interrupt 6), and SINTRAN's level-14 handler IIC06 reads the instruction and
+ * "IF 177600/\D=161000 THEN T:=177/\D; GO FAR MONCALL FI % IF 161XXX THEN MONCALL";
+ * any other privileged instruction gives an error message and ends the program. Source:
+ * NDInsight SINTRAN/OS/13-INT14-HANDLER-DETAILED.md section 7.7.
+ *
+ * Measured on SINTRAN III VSX/500 L (nd-lang lane 2), QED-1644L: its W command opens the file
+ * with IOT 161042B (A = the file name, T = 2) and, when that fails, gives IOT 161064B (A = the
+ * error number 76B; SINTRAN printed FILE ALREADY EXISTS) and IOT 161043B (T = 177777B).
+ * Without this the shell made the IOT do nothing and QED printed "?" for every W.
+ *
+ * The rule is the same as check_priv's: paging on and ring 0 or 1. With paging off an IOT
+ * is an I/O instruction, as before.
+ */
+static bool shell_mon_from_iot(uint16_t operand)
+{
+    if ((operand & 0177600u) != 0161000u || (s_mon_handler_ctx == NULL && s_mon_handler == NULL))
+    {
+        return false;
+    }
+    if (!STS_PAGING_ON_IS_SET || (g_reg->reg_PCR[CURR_LEVEL] & 0x03u) >= 2u)
+    {
+        return false;
+    }
+    uint16_t number = (uint16_t)(operand & 0177u);
+    if (s_mon_handler_ctx)
+    {
+        s_mon_handler_ctx(s_mon_context, number);
+    }
+    else
+    {
+        s_mon_handler(number);
+    }
+    return true;
 }
 
 CpuMonHandlerCtx cpu_get_mon_handler_ctx(void **context)

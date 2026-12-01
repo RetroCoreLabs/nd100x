@@ -765,6 +765,28 @@ add_dependencies(test_rdiv cpu devices)
 
 add_test(NAME rdiv_tests COMMAND test_rdiv)
 
+add_executable(test_iot_mon
+    test_iot_mon.c
+)
+
+target_include_directories(test_iot_mon PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${ND100X_SOURCE_DIR}/src
+    ${ND100X_SOURCE_DIR}/src/cpu
+    ${ND100X_SOURCE_DIR}/src/machine
+    ${ND100X_SOURCE_DIR}/src/devices
+    ${ND100X_SOURCE_DIR}/src/ndlib
+)
+
+target_link_libraries(test_iot_mon PRIVATE
+    ${ND_LINK_GROUP_BEGIN} cpu machine devices debugger ndlib ${ND_LINK_GROUP_END} m)
+
+# cpu_types.h #includes the generated cpu_protos.h; force the cpu target (which
+# runs mkptypes to emit it) to build first.
+add_dependencies(test_iot_mon cpu devices)
+
+add_test(NAME iot_mon_tests COMMAND test_iot_mon)
+
 # Shell mode: MON through ndmonlib (the library nd100_mon, src/ndmon/nd100x_ndmon.c) on the real CPU loop,
 # with the answers SINTRAN III gave the same ND-100 calls; and normal execution, where MON
 # traps to level 14. Only when ndmonlib is in the build (top CMakeLists.txt, ND100X_WITH_NDMON).
