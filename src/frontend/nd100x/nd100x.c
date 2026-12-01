@@ -292,6 +292,16 @@ static void handle_sigint(int sig)
 }
 
 
+#ifndef _WIN32
+// SA_RESETHAND has put the default action back, so raising the signal again ends the run the
+// way the crash would have, after the terminal is restored.
+static void handle_crash(int sig)
+{
+    ndlib_unsetcbreak();
+    raise(sig);
+}
+#endif
+
 static void register_signals(void)
 {
 #ifdef _WIN32
@@ -321,6 +331,22 @@ static void register_signals(void)
         perror("sigabrt");
         exit(1);
     }
+    // A closed terminal ends the run as Ctrl-C does.
+    (void)sigaction(SIGHUP, &sa, NULL);
+
+    // A crash: the host terminal is put back from raw mode (the program's typed characters
+    // are echoed by the emulated system, not by the host), then the signal does what it does
+    // by default, so the crash is still reported and a core still written.
+    struct sigaction crash;
+    memset(&crash, 0, sizeof(crash));
+    crash.sa_handler = handle_crash;
+    sigemptyset(&crash.sa_mask);
+    crash.sa_flags = SA_RESETHAND;
+    (void)sigaction(SIGSEGV, &crash, NULL);
+    (void)sigaction(SIGBUS, &crash, NULL);
+    (void)sigaction(SIGFPE, &crash, NULL);
+    (void)sigaction(SIGILL, &crash, NULL);
+    (void)sigaction(SIGQUIT, &crash, NULL);
 #endif
 }
 
@@ -809,10 +835,34 @@ static void ndmon_console_write(void *ctx, int ch)
 #define NDMON_TERMINAL_INPUT_STATUS 0302u
 #define NDMON_TERMINAL_DATA_AVAILABLE (1u << 3)
 
+// SINTRAN's input interrupt takes each byte off the card into the terminal's input buffer as it
+// comes, which frees the UART for the next byte on the line; a read call then takes from that
+// buffer. Shell mode does the same here: every look at the input first moves the byte the card
+// holds into s_ndmon_in, so the line keeps moving at line speed while a call waits for a whole
+// line (310B, 1B after an empty wait), and ndmonlib's look-ahead (peek_waiting) sees the bytes
+// that have come and not the ones still on the line. The look is made on every try of a waiting
+// call, which is made again on every machine step while it waits. 64 places: SINTRAN's terminal
+// input ring buffer (DTxxR MAX, nd100x BUGS.md T1); when it is full, bytes wait on the line.
+#define NDMON_INPUT_BUFFER 64u
+static uint8_t s_ndmon_in[NDMON_INPUT_BUFFER];
+static size_t s_ndmon_in_head = 0;
+static size_t s_ndmon_in_count = 0;
+
+static void ndmon_console_take_from_card(Device *dev)
+{
+    while (dev && s_ndmon_in_count < NDMON_INPUT_BUFFER &&
+           (dev_read(dev, NDMON_TERMINAL_INPUT_STATUS) & NDMON_TERMINAL_DATA_AVAILABLE) != 0u)
+    {
+        s_ndmon_in[(s_ndmon_in_head + s_ndmon_in_count) % NDMON_INPUT_BUFFER] =
+            (uint8_t)(dev_read(dev, NDMON_TERMINAL_INPUT_DATA) & 0xFFu);
+        s_ndmon_in_count++;
+    }
+}
+
 static bool ndmon_console_char_available(void *ctx)
 {
-    Device *dev = (Device *)ctx;
-    return dev && (dev_read(dev, NDMON_TERMINAL_INPUT_STATUS) & NDMON_TERMINAL_DATA_AVAILABLE) != 0u;
+    ndmon_console_take_from_card((Device *)ctx);
+    return s_ndmon_in_count > 0;
 }
 
 static int ndmon_console_read(void *ctx)
@@ -821,7 +871,21 @@ static int ndmon_console_read(void *ctx)
     {
         return -1;
     }
-    return (int)(dev_read((Device *)ctx, NDMON_TERMINAL_INPUT_DATA) & 0xFFu);
+    const int b = s_ndmon_in[s_ndmon_in_head];
+    s_ndmon_in_head = (s_ndmon_in_head + 1) % NDMON_INPUT_BUFFER;
+    s_ndmon_in_count--;
+    return b;
+}
+
+// The bytes that have come and are not read yet, oldest first, without taking them.
+static size_t ndmon_console_peek(void *ctx, uint8_t *out, size_t max)
+{
+    ndmon_console_take_from_card((Device *)ctx);
+    for (size_t i = 0; i < s_ndmon_in_count && i < max; i++)
+    {
+        out[i] = s_ndmon_in[(s_ndmon_in_head + i) % NDMON_INPUT_BUFFER];
+    }
+    return s_ndmon_in_count;
 }
 
 // No byte can come again: stdin has ended, every key read from it has gone through the card's
@@ -1888,7 +1952,8 @@ int main(int argc, char *argv[])
         {
             printf("Note: built without ndmonlib - a monitor call stops the program.\n");
         }
-        nd100x_ndmon_set_input(ndmon_console_read, ndmon_console_char_available, ndmon_console_input_ended);
+        nd100x_ndmon_set_input(ndmon_console_read, ndmon_console_char_available, ndmon_console_input_ended,
+                               ndmon_console_peek);
         // The shell reads its command lines from stdin with fgets, and the program it starts reads
         // the same stdin through the keyboard (read() on the file descriptor). A buffered fgets
         // would take a whole block of a piped or redirected stdin, and the lines meant for the

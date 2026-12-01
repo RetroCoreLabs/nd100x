@@ -36,6 +36,7 @@
 #include "machine_types.h"
 #include "machine_protos.h"
 #include "nd100x_ndmon.h"
+#include <ndmon/mon_terminal_state.h>
 
 static int s_failed = 0;
 static int s_passed = 0;
@@ -558,7 +559,7 @@ static bool fake_input_ended(void *ctx)
 static void test_1b_terminal_input(void)
 {
     printf("1B InByte from the terminal in shell mode\n");
-    nd100x_ndmon_set_input(fake_read_char, fake_char_available, fake_input_ended);
+    nd100x_ndmon_set_input(fake_read_char, fake_char_available, fake_input_ended, NULL);
 
     put(PROG, OP_SAT(1));
     put(PROG + 1, OP_SAA(0));
@@ -587,7 +588,7 @@ static void test_1b_terminal_input(void)
     CHECK(cpu_get_run_mode() == CPU_SHUTDOWN && gPC == (uint16_t)(mon_at + 1) && gA == 0,
           "1B: input ended - the run stops at the MON by name, A as loaded");
 
-    nd100x_ndmon_set_input(NULL, NULL, NULL);
+    nd100x_ndmon_set_input(NULL, NULL, NULL, NULL);
 }
 
 /* 1B T 0 after RUN-PROGRAM with words after the name, as SINTRAN III gave it (nd-lang probe
@@ -598,7 +599,7 @@ static void test_1b_device0_command_line(void)
     char w[] = "C";
     char *argv[] = {w};
     nd100x_ndmon_set_command_line(1, argv);
-    nd100x_ndmon_set_input(fake_read_char, fake_char_available, fake_input_ended);
+    nd100x_ndmon_set_input(fake_read_char, fake_char_available, fake_input_ended, NULL);
     static const uint16_t want[] = {0240, 0303, 0215, 0321};
     for (int k = 0; k < 4; k++)
     {
@@ -613,7 +614,71 @@ static void test_1b_device0_command_line(void)
         printf("  read %d: %c A=%06o\n", k, got, gA);
         CHECK(got == 'S' && gA == want[k], "1B T 0: space, C, CR with parity, then the terminal");
     }
-    nd100x_ndmon_set_input(NULL, NULL, NULL);
+    nd100x_ndmon_set_input(NULL, NULL, NULL, NULL);
+}
+
+/* ---- the terminal input of 310B: a line whose bytes come one at a time --------------------- */
+static const char *s_line = "";
+static size_t s_line_pos = 0;  /* bytes taken by the program */
+static size_t s_line_have = 0; /* bytes typed so far */
+static bool line_char_available(void *ctx)
+{
+    (void)ctx;
+    return s_line_pos < s_line_have;
+}
+static int line_read_char(void *ctx)
+{
+    (void)ctx;
+    return s_line_pos < s_line_have ? (unsigned char)s_line[s_line_pos++] : -1;
+}
+static size_t line_peek(void *ctx, uint8_t *out, size_t max)
+{
+    (void)ctx;
+    size_t n = s_line_have - s_line_pos;
+    for (size_t i = 0; i < n && i < max; i++)
+    {
+        out[i] = (uint8_t)s_line[s_line_pos + i];
+    }
+    return n;
+}
+static bool line_input_ended(void *ctx)
+{
+    (void)ctx;
+    return false;
+}
+
+/* 310B In8AndFlag, T = 1, after 4B break strategy 1 (COB-GEN-C00 reads its input file name this
+ * way). The terminal card gives the typed bytes one at a time, so with A B typed the call waits
+ * at the MON, and with A B C RETURN typed it reads them in one call, as SINTRAN III gave it
+ * (nd-lang probe MONQZ: A D = A B C RETURN with parity, T 100004B), each byte echoed. Before the
+ * look-ahead the call read A and B and stopped the run ("the input ended after 2 bytes"). */
+static void test_310b_waits_for_line(void)
+{
+    printf("310B In8AndFlag waits until the line is typed\n");
+    nd100x_ndmon_set_input(line_read_char, line_char_available, line_input_ended, line_peek);
+    mon_set_break_strategy(1u, 1, NULL, 0u);
+
+    put(PROG, OP_SAT(1));
+    put(PROG + 1, OP_SAA(0));
+    uint16_t mon_at = put_call_tail(PROG + 2, 0310);
+    s_line = "ABC\r";
+    s_line_pos = 0;
+    s_line_have = 2;
+    (void)run_program();
+    printf("  A B typed: run mode %d P=%06o taken=%zu\n", (int)cpu_get_run_mode(), gPC, s_line_pos);
+    CHECK(cpu_get_run_mode() != CPU_SHUTDOWN && gPC == mon_at && s_line_pos == 0,
+          "310B: A B typed - waits at the MON, nothing taken");
+
+    s_line_have = 4;
+    (void)run_program();
+    char got = returned_where(mon_at);
+    printf("  A B C RETURN typed: %c A=%06o D=%06o T=%06o echo=%zu\n", got, gA, gD, gT, s_out_len);
+    CHECK(got == 'S' && gA == 0040502 && gD == 0141615 && gT == 0100004,
+          "310B: one call, A D T as SINTRAN III gave (MONQZ)");
+    CHECK(s_out_len == 4, "310B: the four bytes echoed");
+
+    mon_terminal_state_reset();
+    nd100x_ndmon_set_input(NULL, NULL, NULL, NULL);
 }
 
 int main(void)
@@ -639,6 +704,7 @@ int main(void)
     test_312b_262b();
     test_1b_terminal_input();
     test_1b_device0_command_line();
+    test_310b_waits_for_line();
 
     /* Back to normal: the handler is gone again. */
     test_normal_mode_traps_to_level_14();

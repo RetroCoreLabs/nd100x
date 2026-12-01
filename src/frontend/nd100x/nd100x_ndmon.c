@@ -251,10 +251,11 @@ bool nd100x_ndmon_enable(Nd100xNdmonWriteChar write_char, void *ctx, const char 
 }
 
 void nd100x_ndmon_set_input(Nd100xNdmonReadChar read_char, Nd100xNdmonCharAvailable char_available,
-                            Nd100xNdmonInputEnded input_ended)
+                            Nd100xNdmonInputEnded input_ended, Nd100xNdmonPeekInput peek_input)
 {
     s_console.read_char = read_char;
     s_console.char_available = char_available;
+    s_console.peek_waiting = peek_input;
     s_input_ended = input_ended;
 }
 

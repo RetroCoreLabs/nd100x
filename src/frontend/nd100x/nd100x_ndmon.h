@@ -20,6 +20,8 @@
 #define ND100X_NDMON_H
 
 #include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
 #include <stdint.h>
 
 /* Where ndmonlib writes the terminal bytes of a program (2B, 22B, 162B to the own terminal):
@@ -32,12 +34,17 @@ typedef void (*Nd100xNdmonWriteChar)(void *ctx, int ch);
 typedef int (*Nd100xNdmonReadChar)(void *ctx);
 typedef bool (*Nd100xNdmonCharAvailable)(void *ctx);
 typedef bool (*Nd100xNdmonInputEnded)(void *ctx);
+/* The bytes typed and not read yet, without taking them: up to max copied to out, oldest
+ * first; returns how many there are (ndmonlib ConsoleIO peek_waiting). */
+typedef size_t (*Nd100xNdmonPeekInput)(void *ctx, uint8_t *out, size_t max);
 
 /* Give shell mode its terminal input (after nd100x_ndmon_enable). A call that reads the terminal
  * (1B) with nothing typed waits: the MON is made again until a byte has come; when input_ended
- * says none can come, the run stops by name. With no input set, a wait stops the run by name. */
+ * says none can come, the run stops by name. With no input set, a wait stops the run by name.
+ * peek_input lets a call that waits for a whole line (310B, 1B after an empty wait) look at the
+ * bytes typed without taking them; NULL: those calls read what has come, as before. */
 void nd100x_ndmon_set_input(Nd100xNdmonReadChar read_char, Nd100xNdmonCharAvailable char_available,
-                            Nd100xNdmonInputEnded input_ended);
+                            Nd100xNdmonInputEnded input_ended, Nd100xNdmonPeekInput peek_input);
 
 /*
  * Turns shell mode on: from now on every MON instruction, on every level, goes to ndmonlib
