@@ -20,7 +20,7 @@ Browser                                     Gateway Server (Node.js)
 +-----------------------------------+       +---------------------------+
 | Main Worker (emu-worker.js)       |       |                           |
 |   WebSocket -------- terminal I/O ------> | TCP :5001 <-> PuTTY/telnet|
-|                +----- HDLC frames ------> | TCP :5010 <-> HDLC client |
+|                +----- HDLC frames ------> | TCP :5020 <-> HDLC client |
 |                +----- ETH frames -------> | TCP :3094 <-> RETH members|
 |                +----- control JSON -----> |         (nd500x, reth-tap)|
 |                                   |       |                           |
@@ -57,7 +57,7 @@ The gateway server reads a JSON configuration file (`gateway.conf.json`):
   "staticDir": "",
   "terminals": { "port": 5001, "welcome": "ND-100/CX Terminal Server" },
   "hdlc": [
-    { "name": "HDLC-0", "channel": 0, "port": 5010, "enabled": false },
+    { "name": "HDLC-0", "channel": 0, "port": 5020, "enabled": false },
     { "name": "HDLC-1", "channel": 1, "port": 5011, "enabled": false }
   ],
   "smd": {
