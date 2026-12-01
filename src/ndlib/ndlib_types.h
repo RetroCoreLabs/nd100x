@@ -62,6 +62,7 @@ typedef struct
 // Physical memory functions in cpu_mms.c
 extern int mms_read_physical_memory(int physical_address, bool privileged);
 extern void mms_write_physical_memory(int physical_address, uint16_t value, bool privileged);
+extern void mms_dma_write_physical_memory(int physical_address, uint16_t value);
 /* Also provided by the cpu module: the -a disassembler records each word a
  * loader deposits (cpu_disasm.c; declared for the cpu module in cpu_types.h). */
 extern int g_disasm;

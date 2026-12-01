@@ -313,3 +313,10 @@ int main(void)
     printf("\n%d checks, %d failed\n", s_checks, s_failed);
     return s_failed == 0 ? 0 : 1;
 }
+
+/* device.c dev_dma_write goes through this (cpu_mms.c): a bus write, here the stub above. */
+void mms_dma_write_physical_memory(int addr, uint16_t v);
+void mms_dma_write_physical_memory(int addr, uint16_t v)
+{
+    mms_write_physical_memory(addr, v, false);
+}

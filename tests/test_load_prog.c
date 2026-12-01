@@ -19,15 +19,16 @@
 
 /* ---- Stubs for load_prog.c's externals -------------------------------- */
 /* Stubs for the real functions in src/cpu (cpu_protos.h); prototypes match. */
-void mms_write_physical_memory(int physical_address, uint16_t value, bool privileged);
+void mms_dma_write_physical_memory(int physical_address, uint16_t value);
 void disasm_addword(uint16_t addr, uint16_t myword);
 
-/* Two banks of 64K words: Bank 2 is written at a physical base above Bank 1. */
+/* Two banks of 64K words: Bank 2 is written at a physical base above Bank 1. The loader
+ * writes as a DMA transfer does (memory, never the page-table shadow memory); the shell
+ * test test_ndmon_shell.c test_prog_last_page checks that with the real memory code. */
 static uint16_t g_mem[2 * 65536];
 static int g_writes;
-void mms_write_physical_memory(int physical_address, uint16_t value, bool privileged)
+void mms_dma_write_physical_memory(int physical_address, uint16_t value)
 {
-    (void)privileged;
     if (physical_address >= 0 && physical_address < 2 * 65536)
     {
         g_mem[physical_address] = value;

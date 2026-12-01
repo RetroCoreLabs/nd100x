@@ -456,9 +456,7 @@ int32_t dev_io_buffer_write_word(Device *dev, uint8_t *buf, int32_t word_offset,
 
 void dev_dma_write(uint32_t core_address, uint16_t data)
 {
-    g_dma_access = true;
-    mms_write_physical_memory(core_address & 0xFFFFFF, data, false);
-    g_dma_access = false;
+    mms_dma_write_physical_memory((int)(core_address & 0xFFFFFF), data);
 }
 
 int32_t dev_dma_read(uint32_t core_address)

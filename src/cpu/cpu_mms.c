@@ -1462,6 +1462,17 @@ void mms_write_physical_memory(int physical_address, uint16_t value, bool privil
     mms_write_physical_memory_wm(physical_address, value, privileged, WRITEMODE_WORD);
 }
 
+/* A write from the memory bus, not from the CPU: a DMA transfer (device.c dev_dma_write) or a
+ * program brought in from the disc (load_prog.c, as SINTRAN reads a :PROG into memory by disc
+ * DMA). It reaches memory at every address; the page-table shadow memory at 177400B..177777B
+ * answers only the CPU (mms_is_address_shadow_memory). */
+void mms_dma_write_physical_memory(int physical_address, uint16_t value)
+{
+    g_dma_access = true;
+    mms_write_physical_memory(physical_address, value, false);
+    g_dma_access = false;
+}
+
 
 // Write to physical memory (with writemode to handle MSB/LSB/WORD)
 void mms_write_physical_memory_wm(int physical_address, uint16_t value, bool privileged,

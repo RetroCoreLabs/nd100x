@@ -438,6 +438,86 @@ static void test_two_bank_prog(void)
     CHECK(gA == 033333, "1-bank program after the 2-bank one: LDA ,X 40 read physical 040");
 }
 
+/*
+ * A 1-bank :PROG whose last page (177400B..177777B) holds program words, started at 177777B,
+ * the way MAC-1415C:PROG and FMAC-1408D:PROG start (header start 177777B; words 177776B and
+ * 177777B are 173415B and 125377B in MAC-1415C). 125377B is JMP I *-1 (nd100-dis: P-relative,
+ * indirect, displacement -1), so the start jumps to the address held in 177776B; B plays no
+ * part. Under SINTRAN III VSX/500 L (lane 2) MAC-1415C runs, so the word at 177777B is the
+ * program's word there.
+ *
+ * The loader runs right after cpu_reset(), with paging off. A CPU write to 177400B..177777B
+ * with paging off goes to the page-table shadow memory (cpu_mms.c, mms_is_address_shadow_memory),
+ * so the last page of the program never reached memory, and the start fetched 0 (STZ) from
+ * there. SINTRAN brings a program in from the disc by DMA, which writes memory and never the
+ * shadow memory (device.c dev_dma_write).
+ *   0100 SAA 7      A = 7
+ *   0101 MON 0      the run stops here
+ *   177776 000100   the address the start jumps through
+ *   177777 125377   JMP I *-1
+ */
+static void test_prog_last_page(void)
+{
+    printf("1-bank :PROG with its start in the last page (177777B), loaded after a reset\n");
+    char path[64];
+    snprintf(path, sizeof path, "%s", "/tmp/nd100x-lastpage-XXXXXX");
+    int fd = mkstemp(path);
+    if (fd < 0)
+    {
+        CHECK(false, "could not write the temporary :PROG");
+        return;
+    }
+    FILE *f = fdopen(fd, "wb");
+    const uint16_t hdr[6] = {0177777u, 0177777u, 0100u, 0177777u, 0177777u, 0};
+    for (int i = 0; i < 6; i++)
+    {
+        put_be16(f, hdr[i]);
+    }
+    for (long pos = 12; pos < 0x200; pos++)
+    {
+        fputc(0, f);
+    }
+    for (uint32_t a = 0100; a <= 0177777u; a++)
+    {
+        uint16_t w = 0;
+        switch (a)
+        {
+        case 0100: w = OP_SAA(7); break;
+        case 0101: w = OP_MON(0); break;
+        case 0177400: w = 054321u; break; /* first word of the shadow range */
+        case 0177776: w = 0100u; break;
+        case 0177777: w = 0125377u; break;
+        default: break;
+        }
+        put_be16(f, w);
+    }
+    fclose(f);
+
+    cpu_reset(); /* as RUN-PROGRAM does before it loads (nd100x_shell.c run_program_file) */
+    CHECK(machine_program_load(BOOT_PROG, 0, path, false, 0, false) == 0 && g_start_addr == 0177777,
+          "machine_program_load: start 177777B");
+    CHECK(machine_prog_map_two_bank(path, 0x10000u, false) == 0, "page tables 1 and 2");
+    unlink(path);
+
+    /* Not privileged, with paging on and ring 0: memory, not the shadow memory. */
+    CHECK(mms_read_physical_memory(0177777, false) == 0125377 &&
+              mms_read_physical_memory(0177400, false) == 054321,
+          "the last page is in memory: physical 177777B = 125377B, 177400B = 054321B");
+    CHECK((mms_get_page_table_entry(1, 63, Four) & 0x1FFu) == 63u,
+          "page table 1 page 63 -> physical page 63, not overwritten by program words");
+
+    gA = 0;
+    gPC = 0177777;
+    cpu_set_run_mode(CPU_RUNNING);
+    for (int i = 0; i < 20 && cpu_get_run_mode() != CPU_SHUTDOWN; i++)
+    {
+        (void)cpu_run(1);
+    }
+    printf("  stopped: P %06o A %06o\n", (unsigned)gPC, (unsigned)gA);
+    CHECK(cpu_get_run_mode() == CPU_SHUTDOWN && gPC == 0102 && gA == 7,
+          "JMP I *-1 at 177777B went through 177776B to 0100: stopped at 0102 with A 7");
+}
+
 /* SET-TERMINAL-TYPE in the shell, then MON 16B from an ND-100 program gives that type:
  *   0100 SAT 1     T = 1, the own terminal
  *   0101 MON 16    GetTerminalType: skip return, the type in A
@@ -758,6 +838,7 @@ int main(void)
     test_162b();
     test_no_form_stops();
     test_two_bank_prog();
+    test_prog_last_page();
     test_16b_terminal_type();
     test_312b_262b();
     test_1b_terminal_input();

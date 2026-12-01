@@ -145,7 +145,11 @@ static int load_bank(FILE *f, uint32_t phys_base, uint16_t first, uint16_t last,
         {
             disasm_addword(addr, (uint16_t)w); /* the disassembler knows one address space */
         }
-        mms_write_physical_memory((int)(phys_base + addr), (uint16_t)w, false);
+        /* Written as SINTRAN brings a program in, by disc DMA into memory: a CPU write to
+         * 177400B..177777B with paging off (the shell loads right after cpu_reset) would go to
+         * the page-table shadow memory instead, and a program whose last page holds code
+         * (MAC-1415C and FMAC-1408D start at 177777B) would lose that page. */
+        mms_dma_write_physical_memory((int)(phys_base + addr), (uint16_t)w);
     }
     return count;
 }

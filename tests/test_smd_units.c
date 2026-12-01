@@ -788,3 +788,10 @@ int main(void)
     printf("TB_RESULT: %s\n", s_failed == 0 ? "PASS" : "FAIL");
     return s_failed == 0 ? 0 : 1;
 }
+
+/* device.c dev_dma_write goes through this (cpu_mms.c): a bus write, here the stub above. */
+void mms_dma_write_physical_memory(int addr, uint16_t v);
+void mms_dma_write_physical_memory(int addr, uint16_t v)
+{
+    mms_write_physical_memory(addr, v, false);
+}
