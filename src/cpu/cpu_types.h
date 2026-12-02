@@ -2535,10 +2535,6 @@ typedef struct Nd100Cpu
     NdAtomicInt    stop_reason; /* CpuStopReason */
     NdAtomicInt    debugger_request_pause;   /* set by the DAP thread to request a pause */
     NdAtomicInt    debugger_control_granted; /* set by the CPU thread: paused, the debugger can access */
-    NdAtomicInt    debugger_attached;        /* ND100X_CPU_LOCAL: the debugger is attached to this CPU */
-    NdAtomicInt    debugger_in_wait;         /* the CPU thread waits in a monitor call (cpu_debugger_wait_begin) */
-    uint32_t       debugger_poll;            /* instructions since the last look for a pause request */
-    const uint8_t *pages_here; /* a dump: a bit for every physical page of 1024 words it holds; NULL: all */
     PagingTables   paging_tables;
 #ifdef ND100X_CPU_LOCAL
     Ndram         *memory; /* g_nd_memsize words of it */
@@ -2598,6 +2594,11 @@ typedef struct Nd100Cpu
     uint64_t fetch_faults;
 
     jmp_buf trap; /* where a fault leaves an instruction to; only inside cpu_run() */
+
+    NdAtomicInt    debugger_attached;        /* ND100X_CPU_LOCAL: the debugger is attached to this CPU */
+    NdAtomicInt    debugger_in_wait;         /* the CPU thread waits in a monitor call (cpu_debugger_wait_begin) */
+    uint32_t       debugger_poll;            /* instructions since the last look for a pause request */
+    const uint8_t *pages_here; /* a dump: a bit for every physical page of 1024 words it holds; NULL: all */
 } Nd100Cpu;
 
 /*

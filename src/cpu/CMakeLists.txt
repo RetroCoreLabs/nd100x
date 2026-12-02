@@ -38,6 +38,11 @@ add_custom_command(
 
 # Create library
 add_library(cpu STATIC ${SOURCES} ${CMAKE_CURRENT_SOURCE_DIR}/cpu_protos.h)
+# Every function of the CPU begins on a cache line: without it the speed of a boot changes by 5 percent
+# with the place the linker happens to give cpu_run (measured 2026-12-02, the same host instructions).
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang" AND NOT BUILD_WASM)
+    target_compile_options(cpu PRIVATE -falign-functions=64)
+endif()
 nd100x_apply_house_standard(cpu)
 if(ND100X_HOT_TRACE)
     target_compile_definitions(cpu PRIVATE ND100X_HOT_TRACE=1)
