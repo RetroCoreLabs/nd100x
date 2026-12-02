@@ -565,14 +565,33 @@ uint16_t cpu_phys_mem_read(uint32_t addr)
  * With a debugger attached, enter CPU_BREAKPOINT so DAP can report and resume.
  * Without a debugger (CLI --watch), halt the machine like the -B breakpoint does.
  */
+/* The last watchpoint hit, for a front end that reports why the CPU stopped (the shell's run,
+ * nd100_run_execute): address, write or read, and P at the access. */
+static uint32_t s_watch_hit_addr = 0;
+static bool s_watch_hit_write = false;
+static uint16_t s_watch_hit_pc = 0;
+
+/// @brief The last watchpoint hit: address, whether it was a write, and P at the access.
+void cpu_get_last_watch_hit(uint32_t *addr, bool *is_write, uint16_t *pc)
+{
+    *addr = s_watch_hit_addr;
+    *is_write = s_watch_hit_write;
+    *pc = s_watch_hit_pc;
+}
+
 void cpu_watchpoint_triggered(uint32_t addr, bool is_write)
 {
+    s_watch_hit_addr = addr;
+    s_watch_hit_write = is_write;
+    s_watch_hit_pc = gPC;
     cpu_set_stop_reason(STOP_REASON_DATA_BREAKPOINT);
     cpu_set_run_mode(CPU_BREAKPOINT);
     bkpt_step_end(); // a step that was running is over (BUGS.md D3)
     if (!gDebuggerEnabled)
     {
-        LOG(LOG_CAT_CPU, LOG_INFO, "--- CPU stopped: watchpoint %s at %06o (PC=%06o) ---",
+        /* WARN, not INFO: the default level is *:warn, and at INFO a stop asked for with --watch
+         * printed nothing at all (the run just ended). */
+        LOG(LOG_CAT_CPU, LOG_WARN, "--- CPU stopped: watchpoint %s at %06o (PC=%06o) ---",
             is_write ? "write" : "read", addr, gPC);
         /* Caller frame context: B, B[-1]=NNN (frame size), and a window
          * so the offending .word NNN and arg-store offset can be read
@@ -588,7 +607,7 @@ void cpu_watchpoint_triggered(uint32_t addr, bool is_write)
                                  (unsigned short)mms_read_virtual_memory((gB + i) & 0xFFFF, true));
             }
             (void)line_append(line, sizeof(line), at, "  (B[-1]=NNN)");
-            LOG(LOG_CAT_CPU, LOG_INFO, "%s", line);
+            LOG(LOG_CAT_CPU, LOG_WARN, "%s", line);
         }
         cpu_ring_dump();
         cpu_set_run_mode(CPU_SHUTDOWN);
@@ -837,7 +856,7 @@ static void private_cpu_tick(void)
     // Check breakpoint
     if (g_cpu_breakpoint_enabled && gPC == g_cpu_breakpoint_addr)
     {
-        LOG(LOG_CAT_CPU, LOG_INFO, "--- CPU stopped: breakpoint at %06o ---",
+        LOG(LOG_CAT_CPU, LOG_WARN, "--- CPU stopped: breakpoint at %06o ---",
             g_cpu_breakpoint_addr);
         cpu_ring_dump();
         cpu_set_run_mode(CPU_SHUTDOWN);

@@ -203,6 +203,23 @@ Nd100RunEnd nd100_run_execute(const Nd100RunRequest *req, Nd100RunResult *res)
      * MON 0B LEAVE writes a stop notice too ("Program exit"), so the notice alone does not
      * tell a stop from the program's own end; program_ended does. */
     const Nd100MonGlue *end_glue = req->mon_handler ? req->mon_glue : &glue;
+#ifdef WITH_DEBUGGER
+    /* A watchpoint (--watch) stopped the CPU: say so, as for a monitor call stop. Without this
+     * the shell printed nothing and the run looked like the program's own end. */
+    if (end != ND100_RUN_ABORTED && cpu_get_stop_reason() == STOP_REASON_DATA_BREAKPOINT &&
+        !(end_glue && end_glue->program_ended))
+    {
+        uint32_t waddr = 0;
+        bool wwrite = false;
+        uint16_t wpc = 0;
+        cpu_get_last_watch_hit(&waddr, &wwrite, &wpc);
+        snprintf(res->text, sizeof res->text, "watchpoint: %s of %06oB at P=%06oB\n",
+                 wwrite ? "write" : "read", (unsigned)waddr, (unsigned)wpc);
+        res->end = ND100_RUN_MON_STOP;
+        cpu_set_mon_handler_ctx(handler_before, context_before);
+        return res->end;
+    }
+#endif
     if (end_glue)
     {
         if (end != ND100_RUN_ABORTED && end_glue->stop_text[0] && !end_glue->program_ended)

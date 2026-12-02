@@ -196,6 +196,19 @@ CPURunMode cpu_get_run_mode(void)
     return g_run_mode;
 }
 
+/* nd100_run_execute asks why the CPU stopped (a watchpoint gives its own stop text); no
+ * watchpoint is set in these tests. */
+CpuStopReason cpu_get_stop_reason(void)
+{
+    return STOP_REASON_NONE;
+}
+void cpu_get_last_watch_hit(uint32_t *addr, bool *is_write, uint16_t *pc)
+{
+    *addr = 0;
+    *is_write = false;
+    *pc = 0;
+}
+
 /* cpu_reset(): counted, and whether it came before the load (RUN-PROGRAM resets the CPU
  * first, then loads). Like the real one it arms the CPU; the shell must put the mode back. */
 static int g_cpu_reset_calls = 0;

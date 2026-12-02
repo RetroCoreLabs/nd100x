@@ -4315,6 +4315,7 @@ static int cmd_data_breakpoint_info(DAPServer *server)
     uint32_t address = 0;
     bool valid = false;
     const char *resolved_name = NULL;
+    int pil = -1; // from an "@N" suffix on the name; -1 = any level
 
     if (ctx->name)
     {
@@ -4344,6 +4345,24 @@ static int cmd_data_breakpoint_info(DAPServer *server)
         {
             lookup_name += 2;
         }
+
+        // Strip an "@N" PIL suffix (N = 0..15): the dataId carries it to setDataBreakpoints,
+        // which parses "@PIL" (below). Before, the suffix was left on the name, so the number
+        // parse failed and every PIL-qualified watch ("dspace:0x16@1") was refused.
+        char name_buf[128];
+        snprintf(name_buf, sizeof name_buf, "%s", lookup_name);
+        char *at_sign = strrchr(name_buf, '@');
+        if (at_sign)
+        {
+            char *pil_end = NULL;
+            long p = strtol(at_sign + 1, &pil_end, 10);
+            if (pil_end != at_sign + 1 && *pil_end == '\0' && p >= 0 && p <= 15)
+            {
+                pil = (int)p;
+                *at_sign = '\0';
+            }
+        }
+        lookup_name = name_buf;
 
         // Try symbol lookup across all loaded symbol tables
         const symbol_entry_t *sym = NULL;
@@ -4406,7 +4425,14 @@ static int cmd_data_breakpoint_info(DAPServer *server)
         // Return a dataId that encodes address space + address (octal)
         // Format: "V:000040" virtual, "P:000040" physical, "I:000040" ispace, "D:000040" dspace
         char data_id[32];
-        snprintf(data_id, sizeof(data_id), "%c:%06o", space_char, address);
+        if (pil >= 0)
+        {
+            snprintf(data_id, sizeof(data_id), "%c:%06o@%d", space_char, address, pil);
+        }
+        else
+        {
+            snprintf(data_id, sizeof(data_id), "%c:%06o", space_char, address);
+        }
         ctx->data_id = strdup(data_id);
 
         char desc[128];

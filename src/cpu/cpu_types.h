@@ -1019,6 +1019,12 @@ uint16_t cpu_phys_mem_read(uint32_t);
 void cpu_watchpoint_triggered(uint32_t, bool);
 
 /**
+ * @brief The last watchpoint hit (cpu_watchpoint_triggered): address, write or read, P at the
+ * access. Only meaningful after a stop with STOP_REASON_DATA_BREAKPOINT.
+ */
+void cpu_get_last_watch_hit(uint32_t *addr, bool *is_write, uint16_t *pc);
+
+/**
  * @brief Write a word through the Memory Management System, first checking the watchpoint
  * bitmap/counter (WITH_DEBUGGER builds) and calling cpu_watchpoint_triggered() on a match,
  * then calling WriteVirtualMemory() in cpu_mms.c.
