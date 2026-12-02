@@ -51,6 +51,23 @@ The ND-500 side is nd500x `docs/RUN-PROGRAM-LIBRARY.md`.
    its hook. No new process-wide state: the settings are copied into the globals the machine
    already has (one machine per process).
 
+8. **The input wait is on the program's thread** (2026-12-02, sintranx S6; the same as nd500x).
+   The calls that wait for input from an ND-100 program (1B, 21B, 50B, 310B) are not committed
+   (`wait_requested`). `nd100_mon_glue_call` then sets P back to the MON, notes the wait of the
+   session's console in the glue (`Nd100MonGlue.wait`, from ndmonlib's `mon_console_wait_begin`)
+   and returns. `nd100_run_execute` has a handler of its own around the host's: after the host's
+   handler has returned, it makes the wait on the thread that runs the program, with the CPU in
+   the MON instruction. Then: `stop_flag` set, the run is ABORTED; the wait gave 0, it stops by
+   name ("the input has ended"); else the MON is made again and takes the byte. Other sessions'
+   calls go through meanwhile. nd100x needs no `mon_enter` for it: the run library makes no
+   ndmonlib call of its own at a wait, the noting is inside the handler.
+
+   What the host must do: give `mon_glue` with `mon_handler` (without it a wait is tried again
+   between slices); the console's wait functions may be called on the program's thread while its
+   other functions are called on the host's MON thread; to end a run, set `stop_flag` and make the
+   console's wait return. No field was added to the request. The shell's own console has no wait
+   function and is tried again between slices as before.
+
 ## Not done yet
 
 - Several programs at once in one process (sintranx phase 1 step 8).

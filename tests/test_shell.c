@@ -155,6 +155,10 @@ void nd100_mon_glue_call(void *context, uint16_t mon_number)
     (void)context;
     (void)mon_number;
 }
+void nd100_mon_glue_input_ended(Nd100MonGlue *glue)
+{
+    (void)glue;
+}
 
 /* STARTADDR is a real global in cpu.c; define it here so the test links. */
 uint16_t g_start_addr = 0;

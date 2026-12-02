@@ -79,14 +79,17 @@ typedef struct Nd100RunRequest {
      * none. */
     void (*tick)(void *host);
     void *host;
-    volatile int *stop_flag;    /* set non-zero from any thread: the run ends (ABORTED) */
+    volatile int *stop_flag;    /* set non-zero from any thread: the run ends (ABORTED). A
+                                 * program that waits for input is woken by its console: set the
+                                 * flag, then make the console's wait return. */
     /* The CPU's MON handler for the run. NULL: the nd100_mon glue for `session`, collecting
      * its stop notice into the result. The handler the CPU had is put back at the end. */
     CpuMonHandlerCtx mon_handler;
     void *mon_context;
     /* The glue mon_handler hands the calls to: how the run ended (program_ended, stop_text) is
      * read from it. Must be given with mon_handler: without it the end is not known, and the
-     * run says so (ND100_RUN_MON_STOP with that text). Not used when mon_handler is NULL. */
+     * run says so (ND100_RUN_MON_STOP with that text), and an input wait is tried again between
+     * slices and never blocked. Not used when mon_handler is NULL. */
     Nd100MonGlue *mon_glue;
 } Nd100RunRequest;
 

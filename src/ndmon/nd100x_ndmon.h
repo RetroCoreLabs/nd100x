@@ -33,7 +33,19 @@ typedef struct Nd100MonGlue {
     char stop_text[4096];       /* the stop notice of the call that stopped the program */
     int program_ended;          /* the last halt was the program's own end (MON 0B, or 70B
                                  * starting another program), as Nd500MonGlue has it */
+    /* The call waits for input and has not been committed (P is back at its MON): the wait of
+     * the session's console, for the thread that runs the program. nd100_run_execute makes it,
+     * after the handler has returned. NULL: no wait to make. The handler sets it; it is not
+     * made on the handler's thread, which a host may share between its programs. */
+    int (*wait)(void *wait_context); /* 1 input is there, 0 none can come any more */
+    void *wait_context;
+    uint16_t wait_mon;               /* the MON that waits, and the device */
+    uint32_t wait_device;
 } Nd100MonGlue;
+
+/* The wait above gave 0: stop the program by name ("... the input has ended"). Makes no ndmonlib
+ * call. */
+void nd100_mon_glue_input_ended(Nd100MonGlue *glue);
 
 /* The MON handler with a context (CpuMonHandlerCtx): the CPU's registers into ndmonlib's call
  * and back. context is an Nd100MonGlue*, or NULL (the console session, notices on stderr).

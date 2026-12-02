@@ -99,6 +99,15 @@ static void ndmon_stop(Nd100MonGlue *glue, uint16_t mon_number, const char *why,
     cpu_set_run_mode(CPU_SHUTDOWN);
 }
 
+void nd100_mon_glue_input_ended(Nd100MonGlue *glue)
+{
+    char why[96];
+    snprintf(why, sizeof why, "the program waits for input on device %oB and the input has ended",
+             (unsigned)glue->wait_device);
+    gPC = (uint16_t)(gPC + 1u); /* ndmon_stop takes P after the MON; the wait set it back */
+    ndmon_stop(glue, glue->wait_mon, why, false);
+}
+
 #ifdef ND100X_WITH_NDMON
 
 static uint16_t ndmon_read_word(void *cpu, uint16_t word_addr)
@@ -124,6 +133,10 @@ static Nd100xNdmonInputEnded s_input_ended;
 void nd100_mon_glue_call(void *context, uint16_t mon_number)
 {
     Nd100MonGlue *glue = (Nd100MonGlue *)context;
+    if (glue)
+    {
+        glue->wait = NULL;
+    }
     /* MON 33B and 34B change the CPU's page-table registers, which only the machine holds;
      * they are done there (mms_alt_page_table, src/cpu/cpu_mms.c, with the manual text). */
     if (mon_number == 033u || mon_number == 034u)
@@ -255,24 +268,29 @@ void nd100_mon_glue_call(void *context, uint16_t mon_number)
         else
         {
             /* A session with a console of its own: that console tells. line_gone: the line
-             * is gone for good. wait_for_input: block until a byte comes, 0 when none can
-             * come any more (as nd500x's run loop does); served while it waits, so the wait
-             * is on this session's console. With neither, the MON is tried again after the
-             * host's work between slices, as for the shell. */
+             * is gone for good. wait_for_input: the program's thread blocks until a byte comes
+             * (nd100_run_execute, from what is noted in the glue), 0 when none can come any
+             * more; not here, on the thread the host gives its monitor calls, where every other
+             * program's calls would wait too (sintranx BUGS S6). nd500x does the same
+             * (nd500_run.c, run_wait_input). Without it the MON is tried again after the host's
+             * work between slices, as for the shell. */
             if (con->line_gone && con->line_gone(con->context))
             {
                 ndmon_stop(glue, mon_number, ended_why, false);
                 return;
             }
-            if (con->wait_for_input)
+            if (glue)
             {
+                MonInputWait w;
                 MonSession *const before = mon_session_serve(served);
-                const int resume = mon_console_wait_for_input();
+                mon_console_wait_begin(&w);
                 (void)mon_session_serve(before);
-                if (!resume)
+                if (!w.ready && w.wait)
                 {
-                    ndmon_stop(glue, mon_number, ended_why, false);
-                    return;
+                    glue->wait = w.wait;
+                    glue->wait_context = w.context;
+                    glue->wait_mon = mon_number;
+                    glue->wait_device = ctx.wait_device;
                 }
             }
         }

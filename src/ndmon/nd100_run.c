@@ -159,6 +159,52 @@ Nd100LoadResult nd100_run_load(const char *path, bool verbose, Nd100Loaded *out,
     return ND100_LOAD_ARMED;
 }
 
+/* The host's stop flag, which any thread may set. */
+static bool stop_asked(const Nd100RunRequest *req)
+{
+    return req->stop_flag && __atomic_load_n(req->stop_flag, __ATOMIC_ACQUIRE);
+}
+
+/* The run's MON handler: the host's (or the glue) first, then, when the call waits for input,
+ * the wait on this thread, the one that runs the program. The host's thread for the monitor
+ * calls has returned by then and serves other programs meanwhile. The call is not committed;
+ * the CPU makes the MON again afterwards. The host ends a wait by setting stop_flag and making
+ * the console's wait return. */
+typedef struct RunMon
+{
+    const Nd100RunRequest *req;
+    Nd100MonGlue *glue; /* the glue the calls go to; NULL: a host handler without mon_glue */
+    bool aborted;       /* the stop flag was set at a wait */
+} RunMon;
+
+static void run_mon_call(void *context, uint16_t mon_number)
+{
+    RunMon *r = (RunMon *)context;
+    if (r->req->mon_handler)
+    {
+        r->req->mon_handler(r->req->mon_context, mon_number);
+    }
+    else
+    {
+        nd100_mon_glue_call(r->glue, mon_number);
+    }
+    if (r->glue == NULL || r->glue->wait == NULL || cpu_get_run_mode() == CPU_SHUTDOWN)
+    {
+        return;
+    }
+    const int got = r->glue->wait(r->glue->wait_context);
+    r->glue->wait = NULL;
+    if (stop_asked(r->req))
+    {
+        r->aborted = true;
+        cpu_set_run_mode(CPU_SHUTDOWN);
+    }
+    else if (!got)
+    {
+        nd100_mon_glue_input_ended(r->glue);
+    }
+}
+
 Nd100RunEnd nd100_run_execute(const Nd100RunRequest *req, Nd100RunResult *res)
 {
     memset(res, 0, sizeof *res);
@@ -169,14 +215,8 @@ Nd100RunEnd nd100_run_execute(const Nd100RunRequest *req, Nd100RunResult *res)
     memset(&glue, 0, sizeof glue);
     glue.session = req->session;
     glue.collect_stop = 1;
-    if (req->mon_handler)
-    {
-        cpu_set_mon_handler_ctx(req->mon_handler, req->mon_context);
-    }
-    else
-    {
-        cpu_set_mon_handler_ctx(nd100_mon_glue_call, &glue);
-    }
+    RunMon run_mon = {req, req->mon_handler ? req->mon_glue : &glue, false};
+    cpu_set_mon_handler_ctx(run_mon_call, &run_mon);
 
     /* The machine loop of nd100x.c: a slice, then the host's work, until the CPU stops. The
      * mode is read after the slice, as there, so the host's work runs once more after the
@@ -191,7 +231,11 @@ Nd100RunEnd nd100_run_execute(const Nd100RunRequest *req, Nd100RunResult *res)
         {
             req->tick(req->host);
         }
-        if (req->stop_flag && *req->stop_flag && run_mode != CPU_SHUTDOWN)
+        if (run_mon.aborted)
+        {
+            end = ND100_RUN_ABORTED;
+        }
+        else if (stop_asked(req) && run_mode != CPU_SHUTDOWN)
         {
             cpu_set_run_mode(CPU_SHUTDOWN);
             run_mode = CPU_SHUTDOWN;
