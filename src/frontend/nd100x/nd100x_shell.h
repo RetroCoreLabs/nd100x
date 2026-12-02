@@ -60,6 +60,19 @@
  */
 int nd100x_shell_run(const char *nd100_root, const char *script_path);
 
+/**
+ * @brief Back to the shell when a program has ended: the rest of the script, then the prompt.
+ * @return As nd100x_shell_run.
+ */
+int nd100x_shell_continue(void);
+
+/**
+ * @brief Where the shell takes the keys typed ahead from, before it reads standard input.
+ * @param next Gives the oldest key (7 bits), or -1 when none waits.
+ * @param context Given to next.
+ */
+void nd100x_shell_set_typed_ahead(int (*next)(void *context), void *context);
+
 /* A program the running one started (70B with a program name) waits to be loaded. */
 int nd100x_shell_next_pending(void);
 

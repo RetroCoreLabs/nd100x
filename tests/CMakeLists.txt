@@ -812,6 +812,19 @@ if(ND100X_WITH_NDMON)
         nd100_mon ${ND_LINK_GROUP_BEGIN} cpu machine devices debugger ndlib ${ND_LINK_GROUP_END} mon m)
     add_dependencies(test_ndmon_shell cpu devices)
     add_test(NAME ndmon_shell_tests COMMAND test_ndmon_shell)
+    # Shell mode comes back to its prompt when a program has ended, with the keys typed ahead.
+    # Short runs of the built nd100x; a :PROG needs monitor calls, so only with ndmonlib.
+    if(PYTHON_EXECUTABLE AND TARGET nd100x)
+        add_test(
+            NAME shell_two_programs
+            COMMAND ${PYTHON_EXECUTABLE} ${ND100X_SOURCE_DIR}/tests/test_shell_two_programs.py
+        )
+        set_tests_properties(shell_two_programs PROPERTIES
+            TIMEOUT 180
+            LABELS "unit"
+            ENVIRONMENT "ND100X_EXE=$<TARGET_FILE:nd100x>"
+        )
+    endif()
 endif()
 
 # ND-100 octobus interface card unit tests

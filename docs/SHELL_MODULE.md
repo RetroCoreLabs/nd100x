@@ -144,7 +144,7 @@ nd100x.c:main()
         └─ REPL loop
            ├─ read_line()
            ├─ execute_command()
-           └─ Repeat until EXIT
+           └─ Repeat until EXIT (RUN-PROGRAM: the program runs, then the prompt again)
 ```
 
 ---
@@ -386,7 +386,10 @@ Failed to load program      # File not found or corrupt BPUN format
 - Filename is case-sensitive
 - Must include extension (.bpun)
 - Path is: `{nd100_root}/{filename}`
-- CPU execution not yet integrated (loads only)
+- When the program has ended (MON 0B) or was stopped by name, the shell is back at its prompt,
+  and a `--script` file goes on with its next line. Keys typed while the program ran and not
+  read by it are the next command line, as under SINTRAN III. The F12 menu, the debugger and a
+  CPU stopped by WAIT or HALT end nd100x.
 
 ---
 

@@ -657,18 +657,83 @@ static int execute_command(const char *nd100_root, char *line)
     return -1;
 }
 
+/* The keys typed while the program before ran and that it did not read (nd100x.c); NULL: none. */
+static int (*s_typed_ahead)(void *context);
+static void *s_typed_ahead_context;
+
+void nd100x_shell_set_typed_ahead(int (*next)(void *context), void *context)
+{
+    s_typed_ahead = next;
+    s_typed_ahead_context = context;
+}
+
+/* The start of the next command line, from the keys typed ahead. They stay in the terminal's
+ * input buffer when a program ends, and the command processor reads them (SINTRAN III VSX/500 L
+ * on nd100x, lane 2, 2026-12-02: PTWOA CR DATCL CR TIME-USED CR typed at once ran all three;
+ * a program that read one byte of them left the rest as the command). Stops after the CR, so
+ * what follows stays where the program the line starts finds it. True: a whole line. */
+static bool take_typed_ahead(char *buf, size_t cap)
+{
+    size_t n = 0;
+    bool whole = false;
+    while (s_typed_ahead && n + 1 < cap)
+    {
+        const int ch = s_typed_ahead(s_typed_ahead_context);
+        if (ch < 0)
+        {
+            break;
+        }
+        if (ch == '\r' || ch == '\n')
+        {
+            whole = true;
+            break;
+        }
+        buf[n++] = (char)ch;
+    }
+    buf[n] = '\0';
+    return whole;
+}
+
+#ifdef HAVE_READLINE
+/* The unfinished line typed ahead, put on readline's line so it is shown and can be edited. */
+static const char *s_line_start;
+static int insert_line_start(void)
+{
+    rl_insert_text(s_line_start);
+    rl_startup_hook = NULL;
+    return 0;
+}
+#endif
+
 /**
  * Read a line from input (with or without readline)
  */
 static char *read_line(void)
 {
 #ifdef HAVE_READLINE
+    static char ahead[MAX_CMD_LEN];
+    if (take_typed_ahead(ahead, sizeof ahead))
+    {
+        printf("%s %s\n", SHELL_PROMPT, ahead);
+        return strdup(ahead);
+    }
+    if (ahead[0])
+    {
+        s_line_start = ahead;
+        rl_startup_hook = insert_line_start;
+    }
     return readline(SHELL_PROMPT " ");
 #else
     static char buffer[MAX_CMD_LEN];
-    printf("%s ", SHELL_PROMPT);
+    const bool whole = take_typed_ahead(buffer, sizeof buffer);
+    const size_t start = strlen(buffer);
+    printf("%s %s%s", SHELL_PROMPT, buffer, whole ? "\n" : "");
     fflush(stdout);
-    if (fgets(buffer, sizeof(buffer), stdin))
+    if (whole)
+    {
+        return buffer;
+    }
+    if (fgets(buffer + start, (int)(sizeof(buffer) - start), stdin))
     {
         size_t len = strlen(buffer);
         if (len > 0 && buffer[len - 1] == '\n')
@@ -677,27 +742,36 @@ static char *read_line(void)
         }
         return buffer;
     }
-    return NULL;
+    return start > 0 ? buffer : NULL;
 #endif
 }
 
+/* The script file, open while a program it started runs: the next lines are read when the
+ * program has ended. */
+static FILE *s_script;
+static int s_script_line;
+
 /**
- * Execute commands from a script file
+ * Execute commands from a script file (script_path), or the rest of the open one (NULL)
  */
 static int execute_script(const char *nd100_root, const char *script_path)
 {
-    FILE *f = fopen(script_path, "r");
-    if (!f)
+    if (script_path)
     {
-        fprintf(stderr, "Cannot open script file: %s\n", script_path);
-        return -1;
+        s_script = fopen(script_path, "r");
+        s_script_line = 0;
+        if (!s_script)
+        {
+            fprintf(stderr, "Cannot open script file: %s\n", script_path);
+            return -1;
+        }
     }
+    FILE *f = s_script;
 
     char line[MAX_CMD_LEN];
-    int line_num = 0;
     while (fgets(line, sizeof(line), f))
     {
-        line_num++;
+        s_script_line++;
 
         /* Remove trailing newline */
         size_t len = strlen(line);
@@ -719,21 +793,24 @@ static int execute_script(const char *nd100_root, const char *script_path)
             break; /* EXIT command */
         }
         if (result == SHELL_RESULT_RUN)
-        { /* RUN-PROGRAM armed the CPU */
-            fclose(f);
+        { /* RUN-PROGRAM armed the CPU; the script goes on when the program has ended */
             return SHELL_RESULT_RUN;
         }
         if (result < 0)
         {
-            fprintf(stderr, "Script error at line %d\n", line_num);
+            fprintf(stderr, "Script error at line %d\n", s_script_line);
             fclose(f);
+            s_script = NULL;
             return -1;
         }
     }
 
     fclose(f);
+    s_script = NULL;
     return 0;
 }
+
+static int shell_loop(const char *nd100_root, const char *script_path);
 
 /**
  * Main shell loop
@@ -752,10 +829,23 @@ int nd100x_shell_run(const char *nd100_root, const char *script_path)
     snprintf(s_root, sizeof s_root, "%s", nd100_root ? nd100_root : ".");
     nd100x_ndmon_set_starter(shell_start_program);
 
-    /* Execute script if provided */
     if (script_path)
     {
         printf("Loading script: %s\n\n", script_path);
+    }
+    return shell_loop(nd100_root, script_path);
+}
+
+int nd100x_shell_continue(void)
+{
+    return shell_loop(s_root, NULL);
+}
+
+static int shell_loop(const char *nd100_root, const char *script_path)
+{
+    /* Execute script if provided, or go on with the one that started the last program */
+    if (script_path || s_script)
+    {
         int result = execute_script(nd100_root, script_path);
         if (result == SHELL_RESULT_RUN)
         {

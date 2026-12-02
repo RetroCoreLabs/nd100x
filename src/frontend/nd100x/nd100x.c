@@ -804,11 +804,13 @@ static void boot_status_describe(char *buf, size_t len)
 // Shell mode: ndmonlib writes a program's terminal bytes here (nd100x_ndmon.h). The console
 // terminal's output callback is read on every byte, so the telnet server's wrapper, set up
 // after the screens, is used as well.
+static bool s_ndmon_at_line_start = true; // the last byte written ended a line
 static void ndmon_console_write(void *ctx, int ch)
 {
     Device *dev = (Device *)ctx;
     if (dev && dev->charCallbacks.outputFunc)
     {
+        s_ndmon_at_line_start = ((ch & 0177) == '\n' || ((ch & 0177) == '\r' && s_ndmon_at_line_start));
         dev->charCallbacks.outputFunc(dev, (char)ch);
     }
 }
@@ -875,6 +877,18 @@ static size_t ndmon_console_peek(void *ctx, uint8_t *out, size_t max)
         out[i] = s_ndmon_in[(s_ndmon_in_head + i) % NDMON_INPUT_BUFFER];
     }
     return s_ndmon_in_count;
+}
+
+// The oldest key typed ahead that no program read, for the shell's command line: the bytes taken
+// off the card, the card's own byte, then the keys still on the line. 7 bits; -1: none.
+static int ndmon_shell_typed_ahead(void *ctx)
+{
+    int ch = ndmon_console_read(ctx);
+    if (ch < 0)
+    {
+        ch = terminal_take_queued_key((Device *)ctx);
+    }
+    return ch < 0 ? -1 : (ch & 0177);
 }
 
 // No byte can come again: stdin has ended, every key read from it has gone through the card's
@@ -2110,6 +2124,7 @@ int main(int argc, char *argv[])
         // would take a whole block of a piped or redirected stdin, and the lines meant for the
         // program would be gone; unbuffered, it takes its own line and nothing more.
         setvbuf(stdin, NULL, _IONBF, 0);
+        nd100x_shell_set_typed_ahead(ndmon_shell_typed_ahead, terminal);
         int shell_result = nd100x_shell_run(config.nd100Root, config.scriptPath);
         if (shell_result == SHELL_RESULT_RUN)
         {
@@ -2117,8 +2132,8 @@ int main(int argc, char *argv[])
             // CPU_RUNNING). Restore cbreak/raw + unbuffered stdout for the
             // emulated terminal, then fall through to the normal machine run
             // loop below so the program executes with the full terminal I/O,
-            // menu and telnet plumbing. When it halts the emulator exits, the
-            // same as a normal --image boot.
+            // menu and telnet plumbing. When the program has ended the shell
+            // goes on (nd100x_shell_continue).
             ndlib_setcbreak();
             setvbuf(stdout, NULL, _IONBF, 0);
             // (fall through - do NOT return)
@@ -2164,11 +2179,37 @@ int main(int argc, char *argv[])
             }
             // The program started another one through 70B and ended; that one is loaded with
             // RUN-PROGRAM's loader and the machine runs on.
-            if (nd100x_shell_next_pending() && nd100x_shell_start_next() == SHELL_RESULT_RUN)
+            const bool next_pending = nd100x_shell_next_pending() != 0;
+            if (next_pending && nd100x_shell_start_next() == SHELL_RESULT_RUN)
             {
                 continue;
             }
-            break;
+            // A program's end (MON 0B) and every stop of it come with a text: back to the prompt,
+            // as under SINTRAN III. The end of the machine (the F12 menu, the debugger, a CPU
+            // stopped by WAIT or HALT) has none and ends nd100x with the exit code, as without
+            // a shell.
+            if (!res.text[0] && !next_pending)
+            {
+                break;
+            }
+            ndlib_unsetcbreak();
+            setvbuf(stdout, NULL, _IOLBF, 0);
+            if (!s_ndmon_at_line_start)
+            {
+                printf("\n");
+                s_ndmon_at_line_start = true;
+            }
+            const int shell_result = nd100x_shell_continue();
+            if (shell_result != SHELL_RESULT_RUN)
+            {
+                if (shell_result < 0)
+                {
+                    fprintf(stderr, "Shell exited with error\n");
+                }
+                break;
+            }
+            ndlib_setcbreak();
+            setvbuf(stdout, NULL, _IONBF, 0);
         }
     }
     else

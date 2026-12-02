@@ -540,6 +540,24 @@ size_t terminal_input_room(Device *self)
     return (count >= TERMINAL_QUEUE_SIZE) ? 0 : (TERMINAL_QUEUE_SIZE - count);
 }
 
+int terminal_take_queued_key(Device *self)
+{
+    if (!self || !self->deviceData)
+    {
+        return -1;
+    }
+    TerminalData *data = (TerminalData *)self->deviceData;
+    if (data->inputQueue.count == 0)
+    {
+        return -1;
+    }
+    const int key = data->inputQueue.buffer[data->inputQueue.head];
+    data->inputQueue.head = (data->inputQueue.head + 1) % TERMINAL_QUEUE_SIZE;
+    data->inputQueue.count--;
+    data->lineTimed = false; /* the next key's line time starts when it is at the head */
+    return key;
+}
+
 void terminal_set_baud(double baud)
 {
     if (baud > 0.0)

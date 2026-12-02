@@ -198,6 +198,15 @@ void terminal_queue_key_code(Device *self, uint8_t keycode);
 size_t terminal_input_room(Device *self);
 
 /**
+ * @brief Take the oldest key waiting in the terminal's input queue, without its line time.
+ *        For nd100x's shell, which reads its command line from the keys typed ahead while a
+ *        program ran. The byte the card already holds (IOX 300) is older than these.
+ * @param self The terminal device.
+ * @return The key, or -1 when none waits.
+ */
+int terminal_take_queued_key(Device *self);
+
+/**
  * @brief Console input trace. With the environment variable ND100X_INPUT_TRACE set to a file
  *        name, every console byte is written there at each step it passes, one line each:
  *        "<step> <device address, octal> <byte, octal>". Steps: K read from the keyboard or

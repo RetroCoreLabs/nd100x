@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""nd100x --shell comes back to its prompt when a program has ended, with the keys typed ahead.
+
+Under SINTRAN III VSX/500 L on nd100x (lane 2, 2026-12-02) the lines typed while a program runs
+stay in the terminal's input buffer: a program that read none of them left both commands
+(DATCL, TIME-USED) to the @ prompt; one that read one byte (1B, "D") left "ATCL" as the command.
+Until then nd100x ended after the first program, so the second command of a scripted run was
+never read.
+
+The programs are one-bank :PROG files written here (docs/PROG-FILE-FORMAT.md: start, restart,
+first and last address, then 177777B and 0; the words from byte 512). The emulator is ND100X_EXE
+(set by CTest) or the build/bin/nd100x next to this repository."""
+
+import os
+import struct
+import subprocess
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+EXE = os.environ.get("ND100X_EXE") or os.path.join(HERE, "..", "build", "bin", "nd100x")
+
+# Reads one byte from the terminal (1B), writes it (2B), 0B.
+READS_ONE = [0o171001, 0o153001, 0o124001, 0o171001, 0o153002, 0o124001, 0o153000]
+# Counts a word round some times, so the keys typed ahead come off standard input while it
+# runs; writes "A" (2B), 0B. From lane-2 probe TWOA (counts in the two last words).
+COUNTS = [0o170760, 0o004014, 0o170400, 0o004013, 0o040012, 0o124377, 0o040007, 0o124373,
+          0o171001, 0o170501, 0o153002, 0o124001, 0o153000, 0, 0]
+# MON 377B: not carried out, the shell stops the program by name.
+STOPS = [0o153377, 0o153000]
+
+
+def prog(words):
+    head = struct.pack(">6H", 0, 0, 0, len(words) - 1, 0o177777, 0)
+    body = head.ljust(512, b"\0") + struct.pack(">%dH" % len(words), *words)
+    return body.ljust(2048, b"\0")
+
+
+class ShellTwoPrograms(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        os.mkdir(os.path.join(self.dir.name, "SYSTEM"))
+        for name, words in (("READS", READS_ONE), ("COUNTS", COUNTS), ("STOPS", STOPS)):
+            with open(os.path.join(self.dir.name, name + ".PROG"), "wb") as f:
+                f.write(prog(words))
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def run_shell(self, typed, *args):
+        r = subprocess.run([EXE, "--shell", "--nd100-root=" + self.dir.name] + list(args),
+                           input=typed.encode("ascii"), stdout=subprocess.PIPE,
+                           stderr=subprocess.DEVNULL, timeout=60, cwd=self.dir.name)
+        out = r.stdout.decode("latin-1").replace("\r", "")
+        self.assertEqual(r.returncode, 0, out)
+        return out
+
+    def test_the_second_program_starts_when_the_first_has_read_its_input(self):
+        out = self.run_shell("RUN-PROGRAM READS\nXRUN-PROGRAM READS\nYRADIX\nEXIT\n")
+        self.assertEqual(out.count("handing control to the ND-100"), 2, out)
+        self.assertIn("XX\n@ ", out)
+        self.assertIn("YY\n@ ", out)
+        self.assertIn("Radix: octal", out)
+        self.assertIn("Shell exited.", out)
+
+    def test_lines_typed_while_a_program_runs_are_the_next_commands(self):
+        out = self.run_shell("RUN-PROGRAM COUNTS\nRUN-PROGRAM READS\nZRADIX\nEXIT\n")
+        self.assertEqual(out.count("handing control to the ND-100"), 2, out)
+        self.assertIn("A\n@ RUN-PROGRAM READS\n", out)
+        self.assertIn("ZZ\n@ ", out)
+        self.assertIn("Radix: octal", out)
+
+    def test_a_line_typed_ahead_and_not_ended_is_the_last_command(self):
+        out = self.run_shell("RUN-PROGRAM COUNTS\nRADIX")
+        self.assertIn("Radix: octal", out)
+
+    def test_after_a_program_stopped_by_name(self):
+        out = self.run_shell("RUN-PROGRAM STOPS\nRUN-PROGRAM READS\nXEXIT\n")
+        self.assertEqual(out.count("handing control to the ND-100"), 2, out)
+        self.assertIn("XX\n@ ", out)
+
+    def test_a_script_goes_on_after_its_program(self):
+        script = os.path.join(self.dir.name, "two.txt")
+        with open(script, "w") as f:
+            f.write("RUN-PROGRAM READS\n# the next one\nRUN-PROGRAM READS\nRADIX\nEXIT\n")
+        out = self.run_shell("XY", "--script=" + script)
+        self.assertEqual(out.count("handing control to the ND-100"), 2, out)
+        self.assertIn("XX\n", out)
+        self.assertIn("YY\n", out)
+        self.assertIn("Radix: octal", out)
+
+
+if __name__ == "__main__":
+    unittest.main()
