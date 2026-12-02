@@ -35,6 +35,7 @@
 
 #include <unistd.h>
 
+#include "../../cpu/cpu_types.h" /* g_instr_counter */
 #include "../devices_types.h"
 #include "../devices_protos.h"
 static void smd_destroy(Device *);
@@ -76,7 +77,7 @@ static void smd_destroy(Device *);
 // - FUNCTION test 5 requires on-cylinder (b14) to be 0 after an Initiate Seek
 //   and after a Return To Zero Seek ends; a 10-tick seek was over before the
 //   program looked.
-extern uint64_t g_instr_counter; // cpu.c: instructions executed, the device tick clock
+/* g_instr_counter (cpu_types.h): instructions executed, the device tick clock */
 
 #define SMD_TICKS_PER_MS_X10 5275u                         // 527.5 ticks per ms
 #define SMD_MS_TO_TICKS(ms_x10) (((ms_x10) * SMD_TICKS_PER_MS_X10) / 100u)

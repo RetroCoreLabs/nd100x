@@ -34,7 +34,6 @@
 
 // Global MMS type variable definition
 MMSType g_mms_type = MMS2;    // Change this to force MMS type to 1 or 2
-PagingTables g_paging_tables; // Global paging tables structure
 
 /* --ring-at-pf=N: dump the CPU instruction ring at the N'th page fault (0 = off). */
 static long s_ring_at_pf = 0;
@@ -853,7 +852,6 @@ void mms_alt_page_table(bool on)
 
 // Check if address is in shadow memory
 // Flag set by Device_DMARead/Write to bypass shadow memory for DMA bus transfers
-bool g_dma_access = false;
 
 bool mms_is_address_shadow_memory(uint32_t addr, bool privileged)
 {
@@ -968,13 +966,11 @@ void mms_write_virtual_memory(uint32_t virtual_address, uint16_t value, bool use
 // The single source of truth for "what kind of memory is at this physical word".
 // See the NdMemoryBank comment in cpu_types.h. Every address here is a WORD
 // address; a byte address would classify the wrong half of memory.
-static NdMemoryBank s_memory_banks[ND_MEMORY_BANK_MAX];
-static int          s_memory_bank_count = 0;
 
 void mms_memory_banks_init(void)
 {
-    s_memory_bank_count = 0;
-    memset(s_memory_banks, 0, sizeof(s_memory_banks));
+    ND100_CPU->memory_bank_count = 0;
+    memset(ND100_CPU->memory_banks, 0, sizeof(ND100_CPU->memory_banks));
 
     // Installed local ND-100 RAM: g_nd_memsize words from word address 0. This is
     // the ECC/parity-checked memory (KMECCR) that SINTRAN's OPPSTART probe finds by
@@ -997,7 +993,7 @@ bool mms_memory_bank_register_backed(uint32_t start_word, uint32_t length_word, 
     {
         return false;
     }
-    if (s_memory_bank_count >= ND_MEMORY_BANK_MAX)
+    if (ND100_CPU->memory_bank_count >= ND_MEMORY_BANK_MAX)
     {
         return false;
     }
@@ -1009,24 +1005,24 @@ bool mms_memory_bank_register_backed(uint32_t start_word, uint32_t length_word, 
     // Refuse any overlap with an already registered bank. Two banks claiming the
     // same word have no single correct type to report, so this is an error at
     // registration time rather than a silent priority rule at lookup time.
-    for (int i = 0; i < s_memory_bank_count; i++)
+    for (int i = 0; i < ND100_CPU->memory_bank_count; i++)
     {
-        uint32_t existing_start = s_memory_banks[i].start_word;
-        uint32_t existing_end   = existing_start + s_memory_banks[i].length_word;
+        uint32_t existing_start = ND100_CPU->memory_banks[i].start_word;
+        uint32_t existing_end   = existing_start + ND100_CPU->memory_banks[i].length_word;
         if ((start_word < existing_end) && ((start_word + length_word) > existing_start))
         {
             return false;
         }
     }
 
-    s_memory_banks[s_memory_bank_count].start_word  = start_word;
-    s_memory_banks[s_memory_bank_count].length_word = length_word;
-    s_memory_banks[s_memory_bank_count].type        = type;
-    s_memory_banks[s_memory_bank_count].read        = read;
-    s_memory_banks[s_memory_bank_count].write       = write;
-    s_memory_banks[s_memory_bank_count].ctx         = ctx;
-    s_memory_banks[s_memory_bank_count].exchange    = NULL;
-    s_memory_bank_count++;
+    ND100_CPU->memory_banks[ND100_CPU->memory_bank_count].start_word  = start_word;
+    ND100_CPU->memory_banks[ND100_CPU->memory_bank_count].length_word = length_word;
+    ND100_CPU->memory_banks[ND100_CPU->memory_bank_count].type        = type;
+    ND100_CPU->memory_banks[ND100_CPU->memory_bank_count].read        = read;
+    ND100_CPU->memory_banks[ND100_CPU->memory_bank_count].write       = write;
+    ND100_CPU->memory_banks[ND100_CPU->memory_bank_count].ctx         = ctx;
+    ND100_CPU->memory_banks[ND100_CPU->memory_bank_count].exchange    = NULL;
+    ND100_CPU->memory_bank_count++;
     return true;
 }
 
@@ -1034,19 +1030,16 @@ bool mms_memory_bank_register_backed(uint32_t start_word, uint32_t length_word, 
  * the held flag is that thread's own bookkeeping, not shared state. */
 static void (*s_tset_lock_fn)(void) = NULL;
 static void (*s_tset_unlock_fn)(void) = NULL;
-static bool s_tset_lock_held = false;
 /* The word the write half of the current test-and-set exchanged out of a shared
  * bank - see mms_tset_take_old(). ND-100 CPU thread only, like the flag above. */
-static uint16_t s_tset_old = 0;
-static bool     s_tset_old_valid = false;
 
 bool mms_memory_bank_set_exchange(uint32_t start_word, NdBankExchangeFn exchange)
 {
-    for (int i = 0; i < s_memory_bank_count; i++)
+    for (int i = 0; i < ND100_CPU->memory_bank_count; i++)
     {
-        if (s_memory_banks[i].start_word == start_word)
+        if (ND100_CPU->memory_banks[i].start_word == start_word)
         {
-            s_memory_banks[i].exchange = exchange;
+            ND100_CPU->memory_banks[i].exchange = exchange;
             return true;
         }
     }
@@ -1055,14 +1048,14 @@ bool mms_memory_bank_set_exchange(uint32_t start_word, NdBankExchangeFn exchange
 
 bool mms_tset_take_old(uint16_t *old)
 {
-    if (!s_tset_old_valid)
+    if (!ND100_CPU->tset_old_valid)
     {
         return false;
     }
-    s_tset_old_valid = false;
+    ND100_CPU->tset_old_valid = false;
     if (old != NULL)
     {
-        *old = s_tset_old;
+        *old = ND100_CPU->tset_old;
     }
     return true;
 }
@@ -1082,19 +1075,19 @@ void mms_set_tset_lock(void (*lock)(void), void (*unlock)(void))
 
 void mms_tset_lock_begin(void)
 {
-    s_tset_old_valid = false;
-    if (s_tset_lock_fn != NULL && !s_tset_lock_held)
+    ND100_CPU->tset_old_valid = false;
+    if (s_tset_lock_fn != NULL && !ND100_CPU->tset_lock_held)
     {
         s_tset_lock_fn();
-        s_tset_lock_held = true;
+        ND100_CPU->tset_lock_held = true;
     }
 }
 
 void mms_tset_lock_end(void)
 {
-    if (s_tset_lock_held)
+    if (ND100_CPU->tset_lock_held)
     {
-        s_tset_lock_held = false;
+        ND100_CPU->tset_lock_held = false;
         if (s_tset_unlock_fn != NULL)
         {
             s_tset_unlock_fn();
@@ -1104,18 +1097,18 @@ void mms_tset_lock_end(void)
 
 bool mms_memory_bank_unregister(uint32_t start_word)
 {
-    for (int i = 0; i < s_memory_bank_count; i++)
+    for (int i = 0; i < ND100_CPU->memory_bank_count; i++)
     {
-        if (s_memory_banks[i].start_word != start_word)
+        if (ND100_CPU->memory_banks[i].start_word != start_word)
         {
             continue;
         }
-        for (int j = i; j < s_memory_bank_count - 1; j++)
+        for (int j = i; j < ND100_CPU->memory_bank_count - 1; j++)
         {
-            s_memory_banks[j] = s_memory_banks[j + 1];
+            ND100_CPU->memory_banks[j] = ND100_CPU->memory_banks[j + 1];
         }
-        s_memory_bank_count--;
-        memset(&s_memory_banks[s_memory_bank_count], 0, sizeof(s_memory_banks[0]));
+        ND100_CPU->memory_bank_count--;
+        memset(&ND100_CPU->memory_banks[ND100_CPU->memory_bank_count], 0, sizeof(ND100_CPU->memory_banks[0]));
         return true;
     }
     return false;
@@ -1131,14 +1124,14 @@ bool mms_memory_bank_register_over_local(uint32_t start_word, uint32_t length_wo
     {
         return false;
     }
-    for (int i = 0; i < s_memory_bank_count; i++)
+    for (int i = 0; i < ND100_CPU->memory_bank_count; i++)
     {
-        uint32_t bs = s_memory_banks[i].start_word;
-        uint32_t be = bs + s_memory_banks[i].length_word;
+        uint32_t bs = ND100_CPU->memory_banks[i].start_word;
+        uint32_t be = bs + ND100_CPU->memory_banks[i].length_word;
         if ((start_word < be) && (end_word > bs))
         {
-            if ((hit >= 0) || (s_memory_banks[i].type != ND_MEM_LOCAL) || (s_memory_banks[i].read != NULL) ||
-                (s_memory_banks[i].write != NULL) || (start_word < bs) || (end_word > be))
+            if ((hit >= 0) || (ND100_CPU->memory_banks[i].type != ND_MEM_LOCAL) || (ND100_CPU->memory_banks[i].read != NULL) ||
+                (ND100_CPU->memory_banks[i].write != NULL) || (start_word < bs) || (end_word > be))
             {
                 return false; /* overlaps more than one bank, or something other than plain local RAM */
             }
@@ -1150,43 +1143,43 @@ bool mms_memory_bank_register_over_local(uint32_t start_word, uint32_t length_wo
         return mms_memory_bank_register_backed(start_word, length_word, type, read, write, ctx);
     }
     {
-        uint32_t ls = s_memory_banks[hit].start_word;
-        uint32_t le = ls + s_memory_banks[hit].length_word;
+        uint32_t ls = ND100_CPU->memory_banks[hit].start_word;
+        uint32_t le = ls + ND100_CPU->memory_banks[hit].length_word;
         int extra = 1 + ((end_word < le) ? 1 : 0) - ((start_word == ls) ? 1 : 0);
 
-        if (s_memory_bank_count + extra > ND_MEMORY_BANK_MAX)
+        if (ND100_CPU->memory_bank_count + extra > ND_MEMORY_BANK_MAX)
         {
             return false;
         }
         if (start_word > ls)
         {
             /* low part of local RAM keeps its slot (and its place in the lookup order) */
-            s_memory_banks[hit].length_word = start_word - ls;
+            ND100_CPU->memory_banks[hit].length_word = start_word - ls;
         }
         else
         {
             /* the range starts at the bank start: drop the local entry */
-            for (int j = hit; j < s_memory_bank_count - 1; j++)
+            for (int j = hit; j < ND100_CPU->memory_bank_count - 1; j++)
             {
-                s_memory_banks[j] = s_memory_banks[j + 1];
+                ND100_CPU->memory_banks[j] = ND100_CPU->memory_banks[j + 1];
             }
-            s_memory_bank_count--;
-            memset(&s_memory_banks[s_memory_bank_count], 0, sizeof(s_memory_banks[0]));
+            ND100_CPU->memory_bank_count--;
+            memset(&ND100_CPU->memory_banks[ND100_CPU->memory_bank_count], 0, sizeof(ND100_CPU->memory_banks[0]));
         }
-        s_memory_banks[s_memory_bank_count].start_word = start_word;
-        s_memory_banks[s_memory_bank_count].length_word = length_word;
-        s_memory_banks[s_memory_bank_count].type = type;
-        s_memory_banks[s_memory_bank_count].read = read;
-        s_memory_banks[s_memory_bank_count].write = write;
-        s_memory_banks[s_memory_bank_count].ctx = ctx;
-        s_memory_bank_count++;
+        ND100_CPU->memory_banks[ND100_CPU->memory_bank_count].start_word = start_word;
+        ND100_CPU->memory_banks[ND100_CPU->memory_bank_count].length_word = length_word;
+        ND100_CPU->memory_banks[ND100_CPU->memory_bank_count].type = type;
+        ND100_CPU->memory_banks[ND100_CPU->memory_bank_count].read = read;
+        ND100_CPU->memory_banks[ND100_CPU->memory_bank_count].write = write;
+        ND100_CPU->memory_banks[ND100_CPU->memory_bank_count].ctx = ctx;
+        ND100_CPU->memory_bank_count++;
         if (end_word < le)
         {
-            memset(&s_memory_banks[s_memory_bank_count], 0, sizeof(s_memory_banks[0]));
-            s_memory_banks[s_memory_bank_count].start_word = end_word;
-            s_memory_banks[s_memory_bank_count].length_word = le - end_word;
-            s_memory_banks[s_memory_bank_count].type = ND_MEM_LOCAL;
-            s_memory_bank_count++;
+            memset(&ND100_CPU->memory_banks[ND100_CPU->memory_bank_count], 0, sizeof(ND100_CPU->memory_banks[0]));
+            ND100_CPU->memory_banks[ND100_CPU->memory_bank_count].start_word = end_word;
+            ND100_CPU->memory_banks[ND100_CPU->memory_bank_count].length_word = le - end_word;
+            ND100_CPU->memory_banks[ND100_CPU->memory_bank_count].type = ND_MEM_LOCAL;
+            ND100_CPU->memory_bank_count++;
         }
     }
     return true;
@@ -1196,11 +1189,11 @@ bool mms_memory_bank_unregister_over_local(uint32_t start_word)
 {
     uint32_t length_word = 0;
 
-    for (int i = 0; i < s_memory_bank_count; i++)
+    for (int i = 0; i < ND100_CPU->memory_bank_count; i++)
     {
-        if (s_memory_banks[i].start_word == start_word)
+        if (ND100_CPU->memory_banks[i].start_word == start_word)
         {
-            length_word = s_memory_banks[i].length_word;
+            length_word = ND100_CPU->memory_banks[i].length_word;
             break;
         }
     }
@@ -1222,13 +1215,13 @@ bool mms_memory_bank_unregister_over_local(uint32_t start_word)
 
 const NdMemoryBank *mms_memory_bank_lookup(uint32_t physical_word_address)
 {
-    for (int i = 0; i < s_memory_bank_count; i++)
+    for (int i = 0; i < ND100_CPU->memory_bank_count; i++)
     {
-        uint32_t start = s_memory_banks[i].start_word;
-        uint32_t end   = start + s_memory_banks[i].length_word;
+        uint32_t start = ND100_CPU->memory_banks[i].start_word;
+        uint32_t end   = start + ND100_CPU->memory_banks[i].length_word;
         if ((physical_word_address >= start) && (physical_word_address < end))
         {
-            return &s_memory_banks[i];
+            return &ND100_CPU->memory_banks[i];
         }
     }
     return NULL;
@@ -1265,7 +1258,6 @@ NDMemoryType mms_get_physical_memory_type(uint32_t physical_word_address)
 // Gating is per-word (a cheap array read), NOT a global count: a diagnostic that leaves
 // some words latched (TPE MEM parity test) must not slow every later access - the WALK
 // test does hundreds of millions of them.
-static uint8_t *g_ecc_latch = NULL;
 
 static void nd_ecc_write_latch(int physical_address)
 {
@@ -1288,7 +1280,7 @@ static void nd_ecc_write_latch(int physical_address)
     {
         return;
     }
-    uint8_t latched = (g_ecc_latch != NULL) ? g_ecc_latch[physical_address] : 0;
+    uint8_t latched = (ND100_CPU->ecc_latch != NULL) ? ND100_CPU->ecc_latch[physical_address] : 0;
     // Clean write to a clean word: nothing to store or clear (the common case, incl. WALK).
     if (bits == 0 && latched == 0)
     {
@@ -1299,10 +1291,10 @@ static void nd_ecc_write_latch(int physical_address)
         return;
     }
 
-    if (g_ecc_latch == NULL)
+    if (ND100_CPU->ecc_latch == NULL)
     {
-        g_ecc_latch = (uint8_t *)calloc((size_t)g_nd_memsize, 1);
-        if (g_ecc_latch == NULL)
+        ND100_CPU->ecc_latch = (uint8_t *)calloc((size_t)g_nd_memsize, 1);
+        if (ND100_CPU->ecc_latch == NULL)
         {
             return;
         }
@@ -1312,7 +1304,7 @@ static void nd_ecc_write_latch(int physical_address)
     // armed, good (cleared) otherwise - regardless of DisableECC(bit 3), which only gates
     // DETECTION on read. Per-address (not one global) so an unrelated read - e.g. an
     // instruction FETCH between MEM's write and its read-back - can't consume it.
-    g_ecc_latch[physical_address] = bits;
+    ND100_CPU->ecc_latch[physical_address] = bits;
 }
 
 static void nd_ecc_read_detect(int physical_address)
@@ -1322,7 +1314,7 @@ static void nd_ecc_read_detect(int physical_address)
     {
         return;
     }
-    uint8_t latched = (g_ecc_latch != NULL) ? g_ecc_latch[physical_address] : 0;
+    uint8_t latched = (ND100_CPU->ecc_latch != NULL) ? ND100_CPU->ecc_latch[physical_address] : 0;
     // Fast path: this word is clean AND no live simulate bit armed. (Per-word, so latched
     // errors elsewhere don't penalise reads of clean words - the WALK-test hang fix.)
     if (live == 0 && latched == 0)
@@ -1376,7 +1368,7 @@ static void nd_ecc_read_detect(int physical_address)
         {
             if (latched != 0)
             {
-                g_ecc_latch[physical_address] = 0; // consume/correct this word's latch
+                ND100_CPU->ecc_latch[physical_address] = 0; // consume/correct this word's latch
             }
             return; // corrected -> no interrupt
         }
@@ -1404,7 +1396,7 @@ static void nd_ecc_read_detect(int physical_address)
     // Consume the per-address latch (the read corrects/clears that word's bad ECC).
     if (latched != 0)
     {
-        g_ecc_latch[physical_address] = 0;
+        ND100_CPU->ecc_latch[physical_address] = 0;
     }
     cpu_interrupt(14, 1 << 8); // PTY - MEMORY_PARITY_ERROR bit 8
 }
@@ -1521,11 +1513,11 @@ void mms_write_physical_memory_wm(int physical_address, uint16_t value, bool pri
             /* The write half of a test-and-set into a shared bank: one exchange,
              * so a release from the other CPU cannot land between the read and
              * this write. See mms_tset_take_old() in cpu_types.h. */
-            if (s_tset_lock_held && bank->exchange != NULL && wm == WRITEMODE_WORD)
+            if (ND100_CPU->tset_lock_held && bank->exchange != NULL && wm == WRITEMODE_WORD)
             {
-                s_tset_old = bank->exchange(bank->ctx,
+                ND100_CPU->tset_old = bank->exchange(bank->ctx,
                                             (uint32_t)physical_address - bank->start_word, value);
-                s_tset_old_valid = true;
+                ND100_CPU->tset_old_valid = true;
                 return;
             }
             bank->write(bank->ctx, (uint32_t)physical_address - bank->start_word, value, wm);

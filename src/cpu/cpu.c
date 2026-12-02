@@ -124,21 +124,8 @@ static int line_append(char *buf, size_t size, int at, const char *fmt, ...)
 }
 
 /* Forward declarations for ring buffer diagnostics */
-static uint16_t last_device_irq_bits = 0;
 void cpu_ring_dump(void);
 
-
-#ifdef WITH_DEBUGGER
-/* Shared with the DAP server thread; see ../ndlib/atomic_compat.h. */
-static NdAtomicInt s_cpu_run_mode;             // CPURunMode
-static NdAtomicInt s_cpu_stop_reason;          // CpuStopReason
-static NdAtomicInt s_debugger_request_pause;   // set by DAP thread to request pause
-static NdAtomicInt s_debugger_control_granted; // set by CPU thread when paused and debugger can
-                                               // access
-
-#else
-int CurrentCPURunMode;
-#endif
 
 #include "../machine/machine_types.h"
 #include "../machine/machine_protos.h"
@@ -202,12 +189,9 @@ FppType g_current_fpp_type = FPP48;
 uint32_t g_nd_memsize = 4u * ND_WORDS_PER_MB; // 2097152 words
 
 
-struct CpuRegs *g_reg = NULL;
+Nd100Cpu g_nd100_cpu;
 
-uint64_t g_instr_counter = 0;
-uint16_t g_start_addr = 0;
 int g_disasm = 0;
-int g_cpu_exit_code = 0;
 int g_cpu_trace = 0;
 
 /*
@@ -231,10 +215,6 @@ int g_cpu_ring_dump_size = 0;
 
 
 /* Instruction handling array */
-
-
-// Used for TRAP handling to exit an instruction that fails
-static jmp_buf s_cpu_jmp_buf;
 
 
 /* ND-110 opcode trace: 0 = off, 1 = on. Set by cpu_trace_nd110_set(); see do_op(). */
@@ -516,13 +496,13 @@ void cpu_interrupt(uint16_t lvl, uint16_t sub)
         /* A TSET whose access faulted is leaving through here with the memory
          * lock taken. Give it back first - nothing after the jump would. */
         mms_tset_lock_end();
-        longjmp(s_cpu_jmp_buf, 1); // Jump back to cpurun() in cpu_thread
+        longjmp(ND100_CPU->trap, 1); // Jump back to cpurun() in cpu_thread
     }
 }
 
 void cpu_device_interrupt(uint16_t interrupt_bits)
 {
-    last_device_irq_bits = interrupt_bits;
+    ND100_CPU->last_device_irq_bits = interrupt_bits;
 
     // Only process bits 10-13 and 15 for device interrupts
     uint16_t valid_bits = interrupt_bits & 0xBC00; // Mask for bits 10-13,15 (0b1111010000000000)
@@ -567,23 +547,19 @@ uint16_t cpu_phys_mem_read(uint32_t addr)
  */
 /* The last watchpoint hit, for a front end that reports why the CPU stopped (the shell's run,
  * nd100_run_execute): address, write or read, and P at the access. */
-static uint32_t s_watch_hit_addr = 0;
-static bool s_watch_hit_write = false;
-static uint16_t s_watch_hit_pc = 0;
-
 /// @brief The last watchpoint hit: address, whether it was a write, and P at the access.
 void cpu_get_last_watch_hit(uint32_t *addr, bool *is_write, uint16_t *pc)
 {
-    *addr = s_watch_hit_addr;
-    *is_write = s_watch_hit_write;
-    *pc = s_watch_hit_pc;
+    *addr = ND100_CPU->watch_hit_addr;
+    *is_write = ND100_CPU->watch_hit_write;
+    *pc = ND100_CPU->watch_hit_pc;
 }
 
 void cpu_watchpoint_triggered(uint32_t addr, bool is_write)
 {
-    s_watch_hit_addr = addr;
-    s_watch_hit_write = is_write;
-    s_watch_hit_pc = gPC;
+    ND100_CPU->watch_hit_addr = addr;
+    ND100_CPU->watch_hit_write = is_write;
+    ND100_CPU->watch_hit_pc = gPC;
     cpu_set_stop_reason(STOP_REASON_DATA_BREAKPOINT);
     cpu_set_run_mode(CPU_BREAKPOINT);
     bkpt_step_end(); // a step that was running is over (BUGS.md D3)
@@ -699,8 +675,6 @@ static bool check_and_switch(void)
 // The ND CPU is idle when running in level 0 in SINTRAN.
 // We detect that the CPU is idle by checking the gPIL register is == 0
 // But we only activate sleep when the CPU is idle for a while, and after it has been in another PIL level to achieve a quick boot.
-static uint16_t s_lvlcnt = 0;
-static bool s_activate_sleep = false;
 
 // THE SAME RULE, SOONER, WHEN THE MACHINE IS KNOWN TO BE IDLE.
 //
@@ -732,7 +706,7 @@ void cpu_idle_set_count(uint32_t count, bool from_cli)
     }
     if (count > CPU_IDLE_COUNT_MAX)
     {
-        count = CPU_IDLE_COUNT_MAX;   // s_lvlcnt is 16 bits wide
+        count = CPU_IDLE_COUNT_MAX;   // lvlcnt is 16 bits wide
     }
     s_idle_count = count;
     s_idle_count_from_cli = s_idle_count_from_cli || from_cli;
@@ -787,9 +761,6 @@ uint32_t cpu_idle_get_count(void)
     return s_idle_count;
 }
 
-// allocate once
-static uint16_t g_operand;
-
 /// @brief CPU tick function - DO NOT CALL THIS DIRECT AS IT NEES setjmp() setup correctly
 /// @details This function is called every CPU tick. It fetches the next instruction, executes it, and handles interrupts.
 // The --trace line and the BSD kernel-stack high-water mark, both off
@@ -800,12 +771,12 @@ static void trace_before_exec(void)
     if (g_cpu_trace)
     {
         char disasm_str[128];
-        disasm_op_to_str(disasm_str, sizeof(disasm_str), g_operand);
+        disasm_op_to_str(disasm_str, sizeof(disasm_str), ND100_CPU->operand);
         fprintf(
             stderr,
             "%06o %06o %-24s PIL=%d prevPIL=%d A=%06o D=%06o T=%06o X=%06o B=%06o L=%06o P=%06o "
             "STS=%04x PIE=%04x PID=%04x IIE=%04x IID=%04x PGS=%04x MMU=%d INT=%d SEX=%d\n",
-            gPC, g_operand, disasm_str, gPIL, (g_reg->reg_STS >> 8) & 0x0F, gA, gD, gT, gX, gB, gL,
+            gPC, ND100_CPU->operand, disasm_str, gPIL, (g_reg->reg_STS >> 8) & 0x0F, gA, gD, gT, gX, gB, gL,
             gPC, gSTSr, gPIE, gPID, gIIE, gIID, gPGS, STS_PAGING_ON_IS_SET, STS_INTERRUPT_ON_IS_SET,
             STS_EXTENDED_ADDRESSING_IS_SET);
     }
@@ -837,17 +808,16 @@ static void stop_at_max_instr(void)
  * counted (a data fault, an illegal instruction) moved g_instr_counter and is not one of them. */
 static void limit_fetch_faults(void)
 {
-    static uint64_t counter_at_fault = UINT64_MAX;
-    static uint64_t fetch_faults = 0;
+    Nd100Cpu *const cpu = ND100_CPU;
 
-    if (g_instr_counter != counter_at_fault)
+    if (cpu->instr_counter + 1u != cpu->fault_counter)
     {
-        counter_at_fault = g_instr_counter;
-        fetch_faults = 0;
+        cpu->fault_counter = cpu->instr_counter + 1u;
+        cpu->fetch_faults = 0;
         return;
     }
-    fetch_faults++;
-    if (g_cpu_max_instr > 0 && g_instr_counter + fetch_faults >= g_cpu_max_instr)
+    cpu->fetch_faults++;
+    if (g_cpu_max_instr > 0 && cpu->instr_counter + cpu->fetch_faults >= g_cpu_max_instr)
     {
         stop_at_max_instr();
     }
@@ -862,13 +832,13 @@ static void private_cpu_tick(void)
     g_reg->myreg_PFB = memory_fetch(gPC, false); //TODO: Remove this  step?
     g_reg->myreg_IR = g_reg->myreg_PFB;
 
-    g_operand = g_reg->myreg_IR;
+    ND100_CPU->operand = g_reg->myreg_IR;
 
 
     // Dissasemble ?
     if (g_disasm)
     {
-        disasm_instr(gPC, g_operand);
+        disasm_instr(gPC, ND100_CPU->operand);
     }
 
     trace_before_exec();
@@ -892,14 +862,14 @@ static void private_cpu_tick(void)
 
     if (gPIL > 0)
     {
-        s_activate_sleep = true;
+        ND100_CPU->activate_sleep = true;
     }
 
 
-    if (s_activate_sleep && !s_host_cpu_full)
+    if (ND100_CPU->activate_sleep && !s_host_cpu_full)
     {
         // Check if we need to sleep
-        s_lvlcnt = (gPIL == 0) ? (s_lvlcnt + 1) : 0;
+        ND100_CPU->lvlcnt = (gPIL == 0) ? (ND100_CPU->lvlcnt + 1) : 0;
 
         uint32_t idle_after = CPU_IDLE_COUNT_PLAIN;
         if (s_idle_count != 0u && STS_PAGING_ON_IS_SET
@@ -907,12 +877,12 @@ static void private_cpu_tick(void)
         {
             idle_after = s_idle_count;
         }
-        if (s_lvlcnt > idle_after)
+        if (ND100_CPU->lvlcnt > idle_after)
         {
 #ifndef __EMSCRIPTEN__
             sleep_ms(1); // Sleep 1 ms - skip on WASM to avoid blocking browser
 #endif
-            s_lvlcnt = 0;
+            ND100_CPU->lvlcnt = 0;
         }
     }
 
@@ -920,20 +890,20 @@ static void private_cpu_tick(void)
     if (gDebuggerEnabled)
     {
         // Debugger need to build the stack-trace to be used for single stepping (step-out)
-        s_debugger_hooks->build_stack_trace(gPC, g_operand);
+        s_debugger_hooks->build_stack_trace(gPC, ND100_CPU->operand);
     }
 #endif
 
     // Execute instruction
     g_instr_counter++;
-    cpu_do_op(g_operand, false);
+    cpu_do_op(ND100_CPU->operand, false);
 
 #ifdef WITH_DEBUGGER
     // After JPL instruction, we need to update the entry point of the JPL instruction to be able to find the symbol for the stack frame
     if (gDebuggerEnabled)
     {
         // JPL instruction?
-        if ((g_operand & 0xF800) == 0134000)
+        if ((ND100_CPU->operand & 0xF800) == 0134000)
         {
             // We need to update the entry point of the JPL instruction to be able to find the symbol for the stack frame
             s_debugger_hooks->update_jpl_entrypoint(gPC);
@@ -1053,7 +1023,7 @@ static void ring_record(unsigned short pc, unsigned char pil, unsigned short opc
     ring_buf[ring_idx].pie = gPIE;
     ring_buf[ring_idx].iid = gIID;
     ring_buf[ring_idx].iie = gIIE;
-    ring_buf[ring_idx].devbits = last_device_irq_bits;
+    ring_buf[ring_idx].devbits = ND100_CPU->last_device_irq_bits;
     ring_idx = (ring_idx + 1) % RING_SIZE;
     if (ring_count < RING_SIZE)
     {
@@ -1180,7 +1150,7 @@ int cpu_run(int ticks_arg)
 #endif
 
     // Set up longjmp target once at startup
-    if (setjmp(s_cpu_jmp_buf) != 0)
+    if (setjmp(ND100_CPU->trap) != 0)
     {
         // We had an interrupt (MPV, PF, or illegal instruction)
         // PGS bit 15 indicates if fault was during fetch (1) or data cycle (0)
@@ -1266,7 +1236,7 @@ int cpu_run(int ticks_arg)
                     g_guest_mon_number = -1;
                 }
                 private_cpu_tick();
-                ring_record(pre_pc, pre_pil, g_operand);
+                ring_record(pre_pc, pre_pil, ND100_CPU->operand);
             }
 
             // Tick IO devices pr cpu tick
@@ -1416,10 +1386,8 @@ void cpu_set_type_from_env(void)
 
 void cpu_init(bool debugger_enabled, int debugger_port)
 {
-    /* initialize an empty register set (static storage: never freed, cannot fail) */
-    static struct CpuRegs s_cpu_regs;
-    memset(&s_cpu_regs, 0, sizeof(s_cpu_regs));
-    g_reg = &s_cpu_regs;
+    memset(g_reg, 0, sizeof(struct CpuRegs)); /* an empty register set */
+    ND100_CPU->is_set_up = true;
 
     /* Initialize volatile memory to zero */
     memset(&g_volatile_memory, 0, sizeof(g_volatile_memory));
@@ -1541,7 +1509,7 @@ void cpu_cleanup(void)
 void cpu_set_debugger_request_pause(bool requested)
 {
 #ifdef WITH_DEBUGGER
-    nd_atomic_store_bool(&s_debugger_request_pause, requested);
+    nd_atomic_store_bool(&ND100_CPU->debugger_request_pause, requested);
 #else
     (void)requested;
 #endif
@@ -1553,7 +1521,7 @@ void cpu_set_debugger_request_pause(bool requested)
 bool cpu_get_debugger_request_pause(void)
 {
 #ifdef WITH_DEBUGGER
-    return nd_atomic_load_bool(&s_debugger_request_pause);
+    return nd_atomic_load_bool(&ND100_CPU->debugger_request_pause);
 #else
     return false;
 #endif
@@ -1565,7 +1533,7 @@ bool cpu_get_debugger_request_pause(void)
 void cpu_set_debugger_control_granted(bool requested)
 {
 #ifdef WITH_DEBUGGER
-    nd_atomic_store_bool(&s_debugger_control_granted, requested);
+    nd_atomic_store_bool(&ND100_CPU->debugger_control_granted, requested);
 #else
     (void)requested;
 #endif
@@ -1577,7 +1545,7 @@ void cpu_set_debugger_control_granted(bool requested)
 bool cpu_get_debugger_control_granted(void)
 {
 #ifdef WITH_DEBUGGER
-    return nd_atomic_load_bool(&s_debugger_control_granted);
+    return nd_atomic_load_bool(&ND100_CPU->debugger_control_granted);
 #else
     return false;
 #endif
@@ -1588,7 +1556,7 @@ bool cpu_get_debugger_control_granted(void)
 void cpu_set_stop_reason(CpuStopReason reason)
 {
 #ifdef WITH_DEBUGGER
-    nd_atomic_store(&s_cpu_stop_reason, (int)reason);
+    nd_atomic_store(&ND100_CPU->stop_reason, (int)reason);
 #else
     (void)reason;
 #endif
@@ -1598,7 +1566,7 @@ void cpu_set_stop_reason(CpuStopReason reason)
 CpuStopReason cpu_get_stop_reason(void)
 {
 #ifdef WITH_DEBUGGER
-    return (CpuStopReason)nd_atomic_load(&s_cpu_stop_reason);
+    return (CpuStopReason)nd_atomic_load(&ND100_CPU->stop_reason);
 #else
     return STOP_REASON_NONE;
 #endif
@@ -1608,9 +1576,9 @@ CpuStopReason cpu_get_stop_reason(void)
 void cpu_set_run_mode(CPURunMode new_mode)
 {
 #ifdef WITH_DEBUGGER
-    nd_atomic_store(&s_cpu_run_mode, (int)new_mode);
+    nd_atomic_store(&ND100_CPU->run_mode, (int)new_mode);
 #else
-    CurrentCPURunMode = new_mode;
+    ND100_CPU->run_mode_plain = new_mode;
 #endif
 }
 
@@ -1618,9 +1586,9 @@ void cpu_set_run_mode(CPURunMode new_mode)
 CPURunMode cpu_get_run_mode(void)
 {
 #ifdef WITH_DEBUGGER
-    return (CPURunMode)nd_atomic_load(&s_cpu_run_mode);
+    return (CPURunMode)nd_atomic_load(&ND100_CPU->run_mode);
 #else
-    return CurrentCPURunMode;
+    return (CPURunMode)ND100_CPU->run_mode_plain;
 #endif
 }
 

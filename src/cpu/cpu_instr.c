@@ -67,39 +67,33 @@ InstrFunc g_instr_funcs[65536];
 /* A program run on its own (nd100_run_execute) has no operating system that answers the level 14
  * interrupt of a privileged instruction: the CPU would go on after it as if nothing happened. The
  * run library asks for a stop there instead. Off in every other use (SINTRAN handles level 14). */
-static bool s_priv_stop_on = false;
-static bool s_priv_stopped = false;
-static uint16_t s_priv_stop_instr = 0;
-static uint16_t s_priv_stop_p = 0;
 /* The same for an illegal instruction (not implemented: ND-06.014.2A 2.5 "Illegal Instruction
  * Interrupt", and 3.3.9 names ten groups of codes that give it). Same switch, same use. */
-static bool s_illegal_stopped = false;
-static uint16_t s_illegal_next_p = 0;
 
 void cpu_set_privileged_stop(bool on)
 {
-    s_priv_stop_on = on;
-    s_priv_stopped = false;
-    s_illegal_stopped = false;
+    ND100_CPU->priv_stop_on = on;
+    ND100_CPU->priv_stopped = false;
+    ND100_CPU->illegal_stopped = false;
 }
 
 bool cpu_get_illegal_stop(uint16_t *next_p)
 {
-    if (s_illegal_stopped)
+    if (ND100_CPU->illegal_stopped)
     {
-        *next_p = s_illegal_next_p;
+        *next_p = ND100_CPU->illegal_next_p;
     }
-    return s_illegal_stopped;
+    return ND100_CPU->illegal_stopped;
 }
 
 bool cpu_get_privileged_stop(uint16_t *p, uint16_t *instr)
 {
-    if (s_priv_stopped)
+    if (ND100_CPU->priv_stopped)
     {
-        *p = s_priv_stop_p;
-        *instr = s_priv_stop_instr;
+        *p = ND100_CPU->priv_stop_p;
+        *instr = ND100_CPU->priv_stop_instr;
     }
-    return s_priv_stopped;
+    return ND100_CPU->priv_stopped;
 }
 
 /// <summary>
@@ -125,11 +119,11 @@ static bool check_priv(void)
     }
 
     // Failed, not allowed to execute
-    if (s_priv_stop_on && !s_priv_stopped)
+    if (ND100_CPU->priv_stop_on && !ND100_CPU->priv_stopped)
     {
-        s_priv_stopped = true;
-        s_priv_stop_p = (uint16_t)(gPC - 1u); /* gPC is already at the next instruction */
-        s_priv_stop_instr = g_reg->myreg_IR;
+        ND100_CPU->priv_stopped = true;
+        ND100_CPU->priv_stop_p = (uint16_t)(gPC - 1u); /* gPC is already at the next instruction */
+        ND100_CPU->priv_stop_instr = g_reg->myreg_IR;
         cpu_set_run_mode(CPU_SHUTDOWN);
     }
     // Generate a privileged instruction interrupt
@@ -218,10 +212,10 @@ void cpu_illegal_instr(uint16_t operand)
      */
     LOG(LOG_CAT_CPU, LOG_DEBUG, "ILLEGAL %06o at %06o", operand, gPC);
 
-    if (s_priv_stop_on && !s_priv_stopped && !s_illegal_stopped)
+    if (ND100_CPU->priv_stop_on && !ND100_CPU->priv_stopped && !ND100_CPU->illegal_stopped)
     {
-        s_illegal_stopped = true;
-        s_illegal_next_p = gPC; /* already at the next instruction */
+        ND100_CPU->illegal_stopped = true;
+        ND100_CPU->illegal_next_p = gPC; /* already at the next instruction */
         cpu_set_run_mode(CPU_SHUTDOWN);
     }
     cpu_interrupt(14, 1 << 4); /* Illegal Instruction <= WILL TRAP! */
@@ -7538,19 +7532,17 @@ static void mpy(uint16_t operand)
 /************************ BCD instructions *************************/
 
 /* BCD registers and helper functions */
-static uint16_t s_bcd_d1 = 0;
-static uint16_t s_bcd_d2 = 0;
 
 void cpu_get_bcd(uint16_t address)
 {
-    s_bcd_d1 = cpu_memory_read(address, true);
-    s_bcd_d2 = cpu_memory_read((address + 1) & 0xFFFF, true);
+    ND100_CPU->bcd_d1 = cpu_memory_read(address, true);
+    ND100_CPU->bcd_d2 = cpu_memory_read((address + 1) & 0xFFFF, true);
 }
 
 void cpu_store_bcd(uint16_t address)
 {
-    cpu_memory_write(address, s_bcd_d1, true, WRITEMODE_WORD);
-    cpu_memory_write((address + 1) & 0xFFFF, s_bcd_d2, true, WRITEMODE_WORD);
+    cpu_memory_write(address, ND100_CPU->bcd_d1, true, WRITEMODE_WORD);
+    cpu_memory_write((address + 1) & 0xFFFF, ND100_CPU->bcd_d2, true, WRITEMODE_WORD);
 }
 
 /* ADDD, SUBD, COMD, PACK, UPACK, SHDE are in bcd.c */

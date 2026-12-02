@@ -40,7 +40,6 @@
 
 /* The device tick clock: the CPU counts executed instructions here, and the
  * drive model reads it to know where the turning pack is. */
-uint64_t g_instr_counter = 0;
 
 /* The longest single operation the drive model can take: a full-stroke seek,
  * a whole revolution of waiting, and a few tracks of transfer. Every wait in
@@ -51,7 +50,7 @@ uint64_t g_instr_counter = 0;
  * these two. A real array, so a read transfer can be checked word by word. */
 #define TEST_MEM_WORDS 65536
 static uint16_t s_mem[TEST_MEM_WORDS];
-int g_dma_access = 0;
+Nd100Cpu g_nd100_cpu;
 int mms_read_physical_memory(int addr, bool priv)
 {
     (void)priv;

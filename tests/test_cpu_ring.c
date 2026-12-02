@@ -53,15 +53,13 @@ static int s_checks = 0;
         }                                                                                \
     } while (0)
 
-static struct CpuRegs s_test_regs;
 static CpuRingEntry s_snap[CPU_RING_CAPACITY];
 
 /* The same setup the ND-110 vector test uses: zeroed registers, local memory,
  * MMS-1 paging tables and the dispatch table. */
 static void fixture(void)
 {
-    memset(&s_test_regs, 0, sizeof(s_test_regs));
-    g_reg = &s_test_regs;
+    memset(g_reg, 0, sizeof(*g_reg));
     g_nd_memsize = TEST_LOCAL_WORDS;
     mms_memory_banks_init();
     g_mms_type = MMS1;

@@ -40,9 +40,8 @@
 /* ---------------------------------------------------------------- */
 
 static uint16_t bcdtest_mem[65536];
-static struct CpuRegs bcdtest_regs;
 
-struct CpuRegs *g_reg = &bcdtest_regs;
+Nd100Cpu g_nd100_cpu;
 
 /* Stubs for the real functions in src/cpu/cpu_mms.c (cpu_protos.h). */
 uint16_t cpu_memory_read(uint16_t addr, bool use_apt);
@@ -135,7 +134,7 @@ static void bcdtest_run(const BcdTestCase *tc)
 
     /* Fresh, poisoned memory so any stray write shows up as a mismatch. */
     memset(bcdtest_mem, 0xEE, sizeof(bcdtest_mem));
-    memset(&bcdtest_regs, 0, sizeof(bcdtest_regs));
+    memset(&g_nd100_cpu.regs, 0, sizeof(g_nd100_cpu.regs));
 
     for (i = 0; i < tc->n1; i++)
     {

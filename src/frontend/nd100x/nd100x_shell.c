@@ -526,7 +526,7 @@ static int cmd_show_regs(const char *nd100_root, int argc, char **argv)
 
     printf("CPU Registers:\n");
 
-    if (g_reg)
+    if (ND100_CPU->is_set_up)
     {
         static const struct
         {

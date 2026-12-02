@@ -27,8 +27,7 @@
 #include "../src/cpu/cpu_types.h"
 #include "../src/devices/panel/panel.h"
 
-static struct CpuRegs s_regs;
-struct CpuRegs *g_reg = &s_regs;
+Nd100Cpu g_nd100_cpu;
 
 static int s_failures;
 

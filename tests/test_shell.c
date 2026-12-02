@@ -38,8 +38,7 @@ static int g_prog_load_return = 0100; /* fake entry point (octal 100) */
 #include "../src/frontend/nd100x/nd100x_shell.c"
 
 /* Real register file the shell's SHOW-REGISTERS path dereferences. */
-static struct CpuRegs g_fake_regs;
-struct CpuRegs *g_reg = &g_fake_regs;
+Nd100Cpu g_nd100_cpu;
 
 /* Stub loader: never touches disk; just records the request. */
 int machine_program_load(BOOT_TYPE boot_type, int boot_unit, const char *image_file, bool verbose,
@@ -166,7 +165,6 @@ void nd100_mon_glue_input_ended(Nd100MonGlue *glue)
 }
 
 /* STARTADDR is a real global in cpu.c; define it here so the test links. */
-uint16_t g_start_addr = 0;
 
 /* Controllable BPUN header the shell reads via GetLastBPUNHeader(). */
 static BPUN_Header g_fake_bpun;
@@ -474,13 +472,13 @@ static void check_run_prog_image(const char *dir, char *sink, size_t sink_size)
     g_fake_prog.startAddress = 0177777;
     g_fake_prog.twoBank = false;
     g_run_mode = CPU_STOPPED;
-    g_fake_regs.reg[0][_P] = 0;
+    g_nd100_cpu.regs.reg[0][_P] = 0;
     snprintf(g_runprog_line, sizeof(g_runprog_line), "RUN-PROGRAM tool.prog");
     capture_stdout(run_runprog, NULL, sink, sink_size);
     CHECK(g_runprog_rc == SHELL_RESULT_RUN, ":PROG image must return SHELL_RESULT_RUN");
     CHECK(g_prog_load_calls == 1, ":PROG must call program_load once, got %d", g_prog_load_calls);
     CHECK(g_run_mode == CPU_RUNNING, ":PROG must arm CPU_RUNNING");
-    CHECK(g_fake_regs.reg[0][_P] == 0177777, ":PROG must set gPC = hdr.startAddress");
+    CHECK(g_nd100_cpu.regs.reg[0][_P] == 0177777, ":PROG must set gPC = hdr.startAddress");
 }
 
 /* RUN-PROGRAM on a 2-bank :PROG: Bank 2 is put behind the alternative page table at
@@ -502,7 +500,7 @@ static void check_run_prog_two_bank(const char *dir, char *sink, size_t sink_siz
     CHECK(g_runprog_rc == SHELL_RESULT_RUN, "2-bank :PROG must run, got %d", g_runprog_rc);
     CHECK(g_map2_calls == 1, "2-bank :PROG must map Bank 2 once, got %d", g_map2_calls);
     CHECK(g_map2_base == 0x10000u, "Bank 2 base must be 0x10000, got 0x%x", (unsigned)g_map2_base);
-    CHECK(g_fake_regs.reg[0][_P] == 030031, "2-bank :PROG must set gPC = hdr.startAddress");
+    CHECK(g_nd100_cpu.regs.reg[0][_P] == 030031, "2-bank :PROG must set gPC = hdr.startAddress");
     CHECK(strstr(sink, "alternative page table") != NULL, "2-bank :PROG must say so: %s", sink);
 
     g_map2_calls = 0;
@@ -620,8 +618,8 @@ static void test_run_program_path(void)
     g_fake_bpun.boot = 070;      /* where the program starts (DITAP-1880D) */
     g_fake_bpun.action = 0;      /* autostart */
     g_run_mode = CPU_STOPPED;
-    g_fake_regs.reg_STS = 0; /* gPIL = 0 */
-    g_fake_regs.reg[0][_P] = 0;
+    g_nd100_cpu.regs.reg_STS = 0; /* gPIL = 0 */
+    g_nd100_cpu.regs.reg[0][_P] = 0;
     snprintf(g_runprog_root, sizeof(g_runprog_root), "%s", dir);
     snprintf(g_runprog_line, sizeof(g_runprog_line), "RUN-PROGRAM hello.bpun");
     capture_stdout(run_runprog, NULL, sink, sizeof(sink));
@@ -632,9 +630,9 @@ static void test_run_program_path(void)
           "RUN-PROGRAM autostart must return SHELL_RESULT_RUN(%d), got %d", SHELL_RESULT_RUN,
           g_runprog_rc);
     CHECK(g_run_mode == CPU_RUNNING, "RUN-PROGRAM must arm CPU_RUNNING");
-    CHECK(g_fake_regs.reg[0][_P] == 070,
+    CHECK(g_nd100_cpu.regs.reg[0][_P] == 070,
           "RUN-PROGRAM must set gPC = hdr.boot (0o70), not the bootstrap; got 0o%o",
-          g_fake_regs.reg[0][_P]);
+          g_nd100_cpu.regs.reg[0][_P]);
 
     /* Case-insensitive resolution + omitted extension: "run mac" -> MAC.BPUN. */
     g_prog_load_calls = 0;
@@ -654,12 +652,12 @@ static void test_run_program_path(void)
     g_fake_bpun.boot = 0100;
     g_fake_bpun.action = 1;   /* non-zero -> OPCOM hold */
     g_run_mode = CPU_RUNNING; /* prove it gets set to STOPPED */
-    g_fake_regs.reg[0][_P] = 0;
+    g_nd100_cpu.regs.reg[0][_P] = 0;
     snprintf(g_runprog_line, sizeof(g_runprog_line), "RUN-PROGRAM MAC.BPUN");
     capture_stdout(run_runprog, NULL, sink, sizeof(sink));
     CHECK(g_runprog_rc == 0, "action!=0 must return 0 (stay at prompt), got %d", g_runprog_rc);
     CHECK(g_run_mode == CPU_STOPPED, "action!=0 must hold the CPU (CPU_STOPPED)");
-    CHECK(g_fake_regs.reg[0][_P] == 0100, "action!=0 must still set P = hdr.boot");
+    CHECK(g_nd100_cpu.regs.reg[0][_P] == 0100, "action!=0 must still set P = hdr.boot");
     g_fake_bpun.action = 0; /* restore for later cases */
 
     /* No start address in the file (empty preamble, as DMAC-1915G:BPUN): must NOT run, and
@@ -669,12 +667,12 @@ static void test_run_program_path(void)
     g_fake_bpun.address = 064000;
     g_fake_bpun.count = 070000;
     g_run_mode = CPU_STOPPED;
-    g_fake_regs.reg[0][_P] = 0123;
+    g_nd100_cpu.regs.reg[0][_P] = 0123;
     snprintf(g_runprog_line, sizeof(g_runprog_line), "RUN-PROGRAM MAC.BPUN");
     capture_stdout(run_runprog, NULL, sink, sizeof(sink));
     CHECK(g_runprog_rc == -1, "no start in the BPUN must refuse (-1), got %d", g_runprog_rc);
     CHECK(g_run_mode == CPU_STOPPED, "no start in the BPUN must not arm the CPU");
-    CHECK(g_fake_regs.reg[0][_P] == 0123, "no start in the BPUN must leave P alone");
+    CHECK(g_nd100_cpu.regs.reg[0][_P] == 0123, "no start in the BPUN must leave P alone");
     g_fake_bpun.hasStart = true; /* restore for later cases */
 
     check_run_prog_image(dir, sink, sizeof(sink));
@@ -814,9 +812,10 @@ static void test_radix(void)
 {
     printf("TEST: RADIX and SHOW-REGISTERS in octal, decimal and hex\n");
     char out[4096];
-    g_fake_regs.reg[gPIL][_A] = 0177773; /* -5 as a word */
-    g_fake_regs.reg[gPIL][_P] = 0164316;
-    g_fake_regs.reg_STS = 0;
+    g_nd100_cpu.is_set_up = true;
+    g_nd100_cpu.regs.reg[gPIL][_A] = 0177773; /* -5 as a word */
+    g_nd100_cpu.regs.reg[gPIL][_P] = 0164316;
+    g_nd100_cpu.regs.reg_STS = 0;
 
     CHECK(exec_out("RADIX", out, sizeof out) == 0 && strstr(out, "Radix: octal") != NULL,
           "RADIX alone reports the default, octal; got: %s", out);

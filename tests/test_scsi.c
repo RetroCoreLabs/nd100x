@@ -33,6 +33,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "../src/cpu/cpu_types.h"
 #include "scsi/device_scsi.c"
 
 /* Stubs for what device.c's DMA helpers reference. The control word's test-mode
@@ -44,7 +45,7 @@
 static uint16_t s_mem[TEST_MEM_WORDS];
 static int s_mem_out_of_range = 0;
 
-int g_dma_access = 0;
+Nd100Cpu g_nd100_cpu;
 int mms_read_physical_memory(int addr, bool priv)
 {
     (void)priv;

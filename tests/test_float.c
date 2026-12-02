@@ -34,8 +34,7 @@
 /* Fakes: float.c only touches gReg (via gT/gA/gD) and setbit().     */
 /* ---------------------------------------------------------------- */
 
-static struct CpuRegs fptest_regs;
-struct CpuRegs *g_reg = &fptest_regs;
+Nd100Cpu g_nd100_cpu;
 
 static int fptest_z_set;
 
@@ -96,9 +95,9 @@ static void check_int(const char *name, const char *what, long exp, long got)
 }
 
 /* At PIL 0 (reg_STS == 0) the gT/gA/gD macros hit reg[0][...]. */
-#define REG_T fptest_regs.reg[0][_T]
-#define REG_A fptest_regs.reg[0][_A]
-#define REG_D fptest_regs.reg[0][_D]
+#define REG_T g_nd100_cpu.regs.reg[0][_T]
+#define REG_A g_nd100_cpu.regs.reg[0][_A]
+#define REG_D g_nd100_cpu.regs.reg[0][_D]
 
 /* ---------------------------------------------------------------- */
 /* Part 1: 48-bit regression lock                                   */
@@ -643,7 +642,7 @@ static void run_text48(void)
 
 int main(void)
 {
-    memset(&fptest_regs, 0, sizeof(fptest_regs));
+    memset(&g_nd100_cpu.regs, 0, sizeof(g_nd100_cpu.regs));
 
     run_fp48_lock();
     run_fp32();

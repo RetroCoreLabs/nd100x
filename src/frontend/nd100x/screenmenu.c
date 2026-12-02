@@ -286,7 +286,7 @@ static void draw_charset(void)
 // block, TSS1.SYMB:4031). Full reference: docs/TSS-CONTROL-PANEL-SWITCHES.md.
 static void draw_panel_switches(void)
 {
-    uint16_t opr = (g_reg != NULL) ? gOPR : 0;
+    uint16_t opr = (ND100_CPU->is_set_up) ? gOPR : 0;
 
     printf("\033[2J\033[H");
     printf("=== Control Panel Switches (OPR register / TRA OPR) ===\n\n");
@@ -351,7 +351,7 @@ static void draw_f12(void)
     printf("  [3] HDLC Status\n");
     printf("  [4] CPU Speed\n");
     printf("  [5] Character Set  (local console: %s)\n", charset_name(charset_get()));
-    printf("  [6] Control Panel Switches  (OPR = %06o)\n", (unsigned)((g_reg != NULL) ? gOPR : 0));
+    printf("  [6] Control Panel Switches  (OPR = %06o)\n", (unsigned)((ND100_CPU->is_set_up) ? gOPR : 0));
     printf("  [7] Ethernet Status\n");
     printf("  [A] About\n");
     printf("  [Q] Shut down and exit\n");
@@ -1518,7 +1518,7 @@ void menu_process_key(MenuState *state, const KeyEvent *key, void *telnetServer)
         {
             menu_set_mode(state, MENU_F12, telnet_server);
         }
-        else if (g_reg != NULL)
+        else if (ND100_CPU->is_set_up)
         {
             if (ch >= '0' && ch <= '7')
             {

@@ -48,12 +48,10 @@ static int s_failed = 0;
  * through, and the installed memory size. cpu_init() is deliberately NOT called -
  * it builds the paging tables and the dispatch table, none of which the physical
  * memory path under test touches. */
-static struct CpuRegs s_test_regs;
 
 static void banks_fixture(void)
 {
-    memset(&s_test_regs, 0, sizeof(s_test_regs));
-    g_reg = &s_test_regs;
+    memset(g_reg, 0, sizeof(*g_reg));
     g_nd_memsize = TEST_LOCAL_WORDS;
     mms_memory_banks_init();
 }

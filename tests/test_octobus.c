@@ -24,6 +24,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "../src/cpu/cpu_types.h"
 #include "devices_types.h"
 #include "devices_protos.h"
 #include "octobus/device_octobus.h"
@@ -78,7 +79,7 @@ static int s_checks = 0;
 /* Stubs for what device.c references and this card never touches. Linking the
  * CPU in would mean a failure here could come from anywhere; the octobus card
  * does no DMA and reads no physical memory. */
-int  g_dma_access = 0;
+Nd100Cpu g_nd100_cpu;
 int  mms_read_physical_memory(int addr, bool priv) { (void)addr; (void)priv; return 0; }
 void mms_write_physical_memory(int addr, uint16_t v, bool priv)
 {

@@ -68,7 +68,6 @@ static int s_passed = 0;
 
 #define PROG 0100u /* where each program starts */
 
-static struct CpuRegs s_test_regs;
 
 /* ---- what the program prints on its terminal ------------------------------------------ */
 static char s_out[256];
@@ -85,8 +84,7 @@ static void capture_char(void *ctx, int ch)
 
 static void fixture(void)
 {
-    memset(&s_test_regs, 0, sizeof(s_test_regs));
-    g_reg = &s_test_regs;
+    memset(g_reg, 0, sizeof(*g_reg));
     g_nd_memsize = TEST_LOCAL_WORDS;
     mms_memory_banks_init();
     g_mms_type = MMS1;
@@ -594,7 +592,7 @@ static void test_normal_mode_traps_to_level_14(void)
 {
     printf("Normal execution: MON goes to level 14 (SINTRAN), never to ndmonlib\n");
     nd100x_ndmon_disable();
-    memset(&s_test_regs, 0, sizeof(s_test_regs));
+    memset(g_reg, 0, sizeof(*g_reg));
     s_out_len = 0;
     s_out[0] = '\0';
     gT = 1;

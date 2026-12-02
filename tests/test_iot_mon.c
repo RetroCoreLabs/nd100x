@@ -38,7 +38,6 @@ static int s_passed = 0;
         }                                                                                \
     } while (0)
 
-static struct CpuRegs s_test_regs;
 static int s_calls = 0;
 static uint16_t s_last = 0xFFFFu;
 
@@ -51,8 +50,7 @@ static void record_mon(uint16_t mon_number)
 /* A program: paging on (STS bit 14), PCR ring 0. */
 static void run_iot(uint16_t op)
 {
-    memset(&s_test_regs, 0, sizeof(s_test_regs));
-    g_reg = &s_test_regs;
+    memset(g_reg, 0, sizeof(*g_reg));
     g_reg->reg_STS = (uint16_t)(1u << STS_PAGING_ON);
     for (int lv = 0; lv < 16; lv++)
     {

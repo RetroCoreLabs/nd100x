@@ -64,14 +64,12 @@ struct vec
     int         nafter;
 };
 
-static struct CpuRegs s_test_regs;
 static int            s_cases;
 static int            s_failed_cases;
 
 static void fixture(void)
 {
-    memset(&s_test_regs, 0, sizeof(s_test_regs));
-    g_reg = &s_test_regs;
+    memset(g_reg, 0, sizeof(*g_reg));
     g_nd_memsize = TEST_LOCAL_WORDS;
     mms_memory_banks_init();
     g_mms_type = MMS1;

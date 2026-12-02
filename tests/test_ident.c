@@ -49,14 +49,12 @@ static int s_checks = 0;
         }                                                                                \
     } while (0)
 
-static struct CpuRegs s_test_regs;
 
 /* The ND-110 vector test's setup: zeroed registers, local memory, MMS-1 tables
  * and the dispatch table. No device is registered, so nothing answers IDENT. */
 static void fixture(void)
 {
-    memset(&s_test_regs, 0, sizeof(s_test_regs));
-    g_reg = &s_test_regs;
+    memset(g_reg, 0, sizeof(*g_reg));
     g_nd_memsize = TEST_LOCAL_WORDS;
     mms_memory_banks_init();
     g_mms_type = MMS1;

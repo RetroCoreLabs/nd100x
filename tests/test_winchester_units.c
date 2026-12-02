@@ -43,12 +43,11 @@
 /* The device tick clock (the CPU counts executed instructions here). The
  * Winchester model reads it for the position of the turning disk, so every
  * tick the test runs moves it on, as the CPU would. */
-uint64_t g_instr_counter = 0;
 
 /* ---- DMA memory -------------------------------------------------------- */
 #define TEST_MEM_WORDS 65536
 static uint16_t s_mem[TEST_MEM_WORDS];
-int g_dma_access = 0;
+Nd100Cpu g_nd100_cpu;
 int mms_read_physical_memory(int addr, bool priv)
 {
     (void)priv;

@@ -31,6 +31,7 @@
 #include <stdio.h>
 #include <math.h>
 #include <limits.h>
+#include <setjmp.h>
 
 // Sleep function for Windows and Linux.
 //
@@ -65,6 +66,9 @@ static inline void sleep_ms(unsigned int ms)
     nanosleep(&req, NULL);
 }
 #endif
+
+
+#include "../ndlib/atomic_compat.h"
 
 
 // Integer types: <stdint.h> only (house rule 5.2). The old ushort/uint/ulong
@@ -152,7 +156,6 @@ typedef struct {
 
 
 extern MMSType g_mms_type;           // What MMS type is currently in use
-extern PagingTables g_paging_tables; // Global paging tables structure
 
 /********************* CPU *********************/
 
@@ -731,13 +734,10 @@ extern DisasmArray *g_dis;
 
 
 // Global CPU variable definitions
-extern struct CpuRegs *g_reg;
 extern Ndram g_volatile_memory;
 extern CpuType g_current_cpu_type;
 extern FppType g_current_fpp_type;
 
-extern uint64_t g_instr_counter;
-extern uint16_t g_start_addr;
 extern int g_disasm;
 
 /* Called by the CPU but defined in other modules, whose prototypes are only
@@ -747,10 +747,6 @@ uint16_t io_op(uint16_t ioadd, uint16_t reg_a); /* machine/io.c */
 int io_ident(uint16_t level);                   /* machine/io.c */
 void debugger_start(void);                      /* debugger/debugger.c */
 
-/* Set by device DMA (devices/device.c) around a transfer so the shadow-RAM
- * check in cpu_mms.c is skipped: DMA is a physical bus access. */
-extern bool g_dma_access;
-extern int g_cpu_exit_code;
 extern int g_cpu_trace;
 extern int g_bsd_debug;
 extern uint64_t g_cpu_max_instr;
@@ -1215,7 +1211,7 @@ CpuStopReason cpu_get_stop_reason(void);
 /**
  * @brief Set the current CPU run mode (CPU_RUNNING, CPU_BREAKPOINT, CPU_PAUSED,
  * CPU_STOPPED, CPU_SHUTDOWN, ...), stored as an atomic/interlocked value when
- * WITH_DEBUGGER is compiled in, or in the plain CurrentCPURunMode global otherwise.
+ * WITH_DEBUGGER is compiled in, or as a plain int otherwise.
  * @param new_mode The CPURunMode to set.
  */
 void cpu_set_run_mode(CPURunMode);
@@ -2471,5 +2467,78 @@ void opcode_pack_convert_to_decimal(uint16_t);
  * @param instr Unused; the instruction word (opcode only, no operand fields).
  */
 void opcode_unpack_convert_from_decimal(uint16_t);
+
+/********************* The state of one ND-100 *********************/
+
+/*
+ * What one ND-100 CPU has: registers, page tables, memory banks, what is going on in it. Nothing in
+ * here is shared by two CPUs; what is not in here is set once for the process (CPU type, memory size,
+ * the dispatch table), belongs to a booted machine's devices, or is a debugging aid.
+ *
+ * The CPU code names its CPU with ND100_CPU and with the g_ and register macros (g_reg, gA, gPC ...),
+ * never with an argument. The struct is the same with and without the debugger.
+ */
+typedef struct Nd100Cpu
+{
+    struct CpuRegs regs;
+    uint16_t       operand; /* the instruction being made */
+    uint16_t       lvlcnt;  /* instructions on level 0 since the last sleep, and whether to sleep */
+    bool           activate_sleep;
+    bool           is_set_up; /* cpu_init() has been made */
+    bool           dma_access; /* set by device DMA (devices/device.c) around a transfer so that the
+                                * shadow-RAM check in cpu_mms.c is skipped: DMA is a physical bus access */
+    uint16_t       last_device_irq_bits;
+    uint64_t       instr_counter;
+    NdAtomicInt    run_mode;    /* CPURunMode; the DAP server thread reads and writes it */
+    int            run_mode_plain; /* the same in a build without the debugger (no other thread) */
+    NdAtomicInt    stop_reason; /* CpuStopReason */
+    NdAtomicInt    debugger_request_pause;   /* set by the DAP thread to request a pause */
+    NdAtomicInt    debugger_control_granted; /* set by the CPU thread: paused, the debugger can access */
+    PagingTables   paging_tables;
+    NdMemoryBank   memory_banks[ND_MEMORY_BANK_MAX];
+    int            memory_bank_count;
+
+    /* The memory lock of a test-and-set (mms_set_tset_lock) and the word its write exchanged out of
+     * a shared bank (mms_tset_take_old). The CPU's own thread only. */
+    bool     tset_lock_held;
+    bool     tset_old_valid;
+    uint16_t tset_old;
+
+    uint8_t *ecc_latch; /* per word, g_nd_memsize bytes, made on the first simulated error */
+
+    /* A program run on its own: cpu_set_privileged_stop(). */
+    bool     priv_stop_on;
+    bool     priv_stopped;
+    uint16_t priv_stop_instr;
+    uint16_t priv_stop_p;
+    bool     illegal_stopped;
+    uint16_t illegal_next_p;
+
+    uint16_t bcd_d1; /* the two operands of a decimal instruction */
+    uint16_t bcd_d2;
+
+    uint16_t start_addr; /* the loader's start address */
+    int      exit_code;  /* HALT */
+
+    /* The last watchpoint hit (cpu_get_last_watch_hit). */
+    uint32_t watch_hit_addr;
+    uint16_t watch_hit_pc;
+    bool     watch_hit_write;
+
+    uint64_t fault_counter; /* limit_fetch_faults(): instr_counter + 1 at the last fault, 0 none */
+    uint64_t fetch_faults;
+
+    jmp_buf trap; /* where a fault leaves an instruction to; only inside cpu_run() */
+} Nd100Cpu;
+
+extern Nd100Cpu g_nd100_cpu;
+#define ND100_CPU (&g_nd100_cpu)
+
+#define g_reg           (&ND100_CPU->regs)
+#define g_instr_counter (ND100_CPU->instr_counter)
+#define g_start_addr    (ND100_CPU->start_addr)
+#define g_cpu_exit_code (ND100_CPU->exit_code)
+#define g_paging_tables (ND100_CPU->paging_tables)
+#define g_dma_access    (ND100_CPU->dma_access)
 
 #endif // CPU_TYPES_H

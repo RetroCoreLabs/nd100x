@@ -700,7 +700,7 @@ void initialize(void)
     // cold start: 131313 (octal) triggers SINIT -> create the SYSTEM user. Also live-
     // editable at run time via the F12 menu (Control Panel Switches). See
     // docs/TSS-CONTROL-PANEL-SWITCHES.md.
-    if (config.oprSet && g_reg)
+    if (config.oprSet && ND100_CPU->is_set_up)
     {
         gOPR = config.opr;
     }

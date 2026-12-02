@@ -39,6 +39,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "../../cpu/cpu_types.h" /* g_instr_counter */
 #include "../devices_types.h"
 #include "../devices_protos.h"
 
@@ -531,7 +532,7 @@ static void wd_end_later(Device *self)
  * the 20 ms clock interrupt came in between, the 10 ticks were already over.
  * The SMD showed the same thing (device_smd.c).
  */
-extern uint64_t g_instr_counter; /* cpu.c: instructions executed, the device tick clock */
+/* g_instr_counter (cpu_types.h): instructions executed, the device tick clock */
 
 #define WD_TICKS_PER_MS_X10 5275u                        /* 527.5 ticks per ms */
 #define WD_MS_TO_TICKS(ms_x10) (((ms_x10) * WD_TICKS_PER_MS_X10) / 100u)

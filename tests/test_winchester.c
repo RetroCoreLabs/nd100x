@@ -36,13 +36,14 @@
 
 /* devices_types.h defines Device / DeviceClass / IODelayedCallback and pulls
  * in the per-device headers; it must come before the controller header. */
+#include "../src/cpu/cpu_types.h"
 #include "devices_types.h"
 #include "device_winchester.h"
 #include "devices_protos.h"
 
 /* The device tick clock (cpu.c counts executed instructions here); the
  * Winchester model reads it for the position of the turning disk. */
-uint64_t g_instr_counter = 0;
+Nd100Cpu g_nd100_cpu;
 
 /* ---------------- fake device infrastructure ---------------------------- */
 

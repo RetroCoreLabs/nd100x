@@ -27,12 +27,10 @@
 
 /* Minimal CPU fixture, as tests/test_memory_banks.c: the register set the
  * gECCR macros resolve through; cpu_init() is not called. */
-static struct CpuRegs s_test_regs;
 
 static Device *make_card(uint32_t memsize_words)
 {
-    memset(&s_test_regs, 0, sizeof(s_test_regs));
-    g_reg = &s_test_regs;
+    memset(g_reg, 0, sizeof(*g_reg));
     g_nd_memsize = memsize_words;
     mms_memory_banks_init();
     return eth_create_device(0);
@@ -159,8 +157,7 @@ ETH_TEST(Port, Window_StrapMovesTheWindow)
     Device *dev;
     EthCard *c;
 
-    memset(&s_test_regs, 0, sizeof(s_test_regs));
-    g_reg = &s_test_regs;
+    memset(g_reg, 0, sizeof(*g_reg));
     g_nd_memsize = ND_WORDS_PER_MB * 2u;
     mms_memory_banks_init();
     dev = eth_create_device_strap(0, 24u); /* bank 30B, the real ND-110 sample */
@@ -185,8 +182,7 @@ ETH_TEST(Port, Status_SnapshotMatchesTheCard)
     EthernetStatus st;
     Device *dev = NULL;
 
-    memset(&s_test_regs, 0, sizeof(s_test_regs));
-    g_reg = &s_test_regs;
+    memset(g_reg, 0, sizeof(*g_reg));
     g_nd_memsize = ND_WORDS_PER_MB * 2u;
     mms_memory_banks_init();
     CHECK_EQ(devmgr_init(), 0);

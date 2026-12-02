@@ -55,12 +55,10 @@ static int s_passed = 0;
 #define HALF_RIGHT       0x8000u /* D/T bit 15: the field starts on the right (low) byte */
 #define MARKER           0xEEu
 
-static struct CpuRegs s_test_regs;
 
 static void movb_fixture(void)
 {
-    memset(&s_test_regs, 0, sizeof(s_test_regs));
-    g_reg = &s_test_regs;
+    memset(g_reg, 0, sizeof(*g_reg));
     g_nd_memsize = TEST_LOCAL_WORDS;
     mms_memory_banks_init();
     g_mms_type = MMS1;

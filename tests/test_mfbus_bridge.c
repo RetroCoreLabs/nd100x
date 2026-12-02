@@ -63,7 +63,6 @@ static int s_checks = 0;
 #define TEST_BASE_PAGE   2112u       /* 004100B - the live-captured value */
 #define TEST_POOL_BYTES  (1u * 1024u * 1024u)
 
-static struct CpuRegs s_test_regs;
 
 int main(void)
 {
@@ -79,8 +78,7 @@ int main(void)
     printf("MFbus bridge tests - the ND-100 / ND-5000 join\n");
     printf("==============================================\n\n");
 
-    memset(&s_test_regs, 0, sizeof(s_test_regs));
-    g_reg = &s_test_regs;
+    memset(g_reg, 0, sizeof(*g_reg));
     g_nd_memsize = TEST_LOCAL_WORDS;
     mms_memory_banks_init();
 

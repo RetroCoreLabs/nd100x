@@ -43,12 +43,10 @@ static int s_passed = 0;
 
 #define OP_RDIV_B 0141630 /* RDIV with source field 3 = B */
 
-static struct CpuRegs s_test_regs;
 
 static void run_rdiv(uint32_t ad, uint16_t divisor)
 {
-    memset(&s_test_regs, 0, sizeof(s_test_regs));
-    g_reg = &s_test_regs;
+    memset(g_reg, 0, sizeof(*g_reg));
     gA = (uint16_t)(ad >> 16);
     gD = (uint16_t)(ad & 0xFFFFu);
     gB = divisor;
