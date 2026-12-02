@@ -1208,4 +1208,9 @@ if(NOT PLATFORM_WINDOWS AND NOT BUILD_WASM AND EXISTS ${ND100X_SOURCE_DIR}/exter
     set_tests_properties(link_subproject_debugger PROPERTIES
         PASS_REGULAR_EXPRESSION "link_subproject: linked and started"
         TIMEOUT 900)
+    # Several ND-100 programs at a time (ND100X_CPU_LOCAL), with the compiler and linker flags of this build.
+    set(_rmany_bin ${CMAKE_CURRENT_BINARY_DIR}/run_many)
+    add_test(NAME run_many
+        COMMAND sh -c "${CMAKE_COMMAND} -S ${CMAKE_CURRENT_SOURCE_DIR}/run_many -B ${_rmany_bin} -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE} -DCMAKE_C_FLAGS='${CMAKE_C_FLAGS}' -DCMAKE_EXE_LINKER_FLAGS='${CMAKE_EXE_LINKER_FLAGS}' -DND100X_DIR=${ND100X_SOURCE_DIR} -DND100X_ND500X_DIR=${ND100X_ND500X_DIR} > ${_rmany_bin}.log 2>&1 && ${CMAKE_COMMAND} --build ${_rmany_bin} --target test_run_many -j4 >> ${_rmany_bin}.log 2>&1 || { tail -40 ${_rmany_bin}.log; exit 1; }; ${_rmany_bin}/test_run_many")
+    set_tests_properties(run_many PROPERTIES TIMEOUT 900)
 endif()

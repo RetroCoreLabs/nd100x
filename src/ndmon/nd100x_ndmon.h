@@ -35,6 +35,10 @@ typedef struct Nd100MonGlue {
     struct MonSession *session; /* the session the calls are made for; NULL: the console session */
     int collect_stop;           /* 1: the stop notice goes into stop_text, not to stderr */
     char stop_text[4096];       /* the stop notice of the call that stopped the program */
+    struct Nd100Cpu *cpu;       /* the CPU the calls are for; nd100_run_execute sets it. NULL: the one
+                                 * the calling thread works with. The glue binds it for the call. */
+    int fault;                  /* the call was stopped since it read or wrote memory the program
+                                 * does not have */
     int program_ended;          /* the last halt was the program's own end (MON 0B, or 70B
                                  * starting another program), as Nd500MonGlue has it */
     int input_ended;            /* the program was stopped since it waits for input that cannot

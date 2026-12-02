@@ -48,6 +48,9 @@ add_custom_command(
 # Create library
 add_library(ndlib STATIC ${SOURCES} ${CMAKE_CURRENT_SOURCE_DIR}/ndlib_protos.h)
 nd100x_apply_house_standard(ndlib)
+if(ND100X_CPU_LOCAL)
+    target_compile_definitions(ndlib PUBLIC ND100X_CPU_LOCAL) # everything that includes cpu_types.h
+endif()
 
 # Include directories
 target_include_directories(ndlib

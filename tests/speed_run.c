@@ -167,6 +167,13 @@ int main(int argc, char **argv)
         fprintf(stderr, "%s\n", why);
         return 1;
     }
+    Nd100Cpu *const cpu = cpu_new(why, sizeof why);
+    if (!cpu)
+    {
+        fprintf(stderr, "%s\n", why);
+        return 1;
+    }
+    (void)cpu_bind(cpu);
     if (!loop)
     {
         unescape(argv[4]);
@@ -197,8 +204,14 @@ int main(int argc, char **argv)
             fprintf(stderr, "end %d: %s\n", (int)end, res.text);
         }
     }
+    (void)cpu_bind(NULL);
+    cpu_free(cpu);
     nd100_run_machine_stop();
-    (void)remove(path);
-    (void)rmdir(root);
+    char cmd[300];
+    (void)snprintf(cmd, sizeof cmd, "rm -rf '%s'", root); /* ndmonlib's files too */
+    if (system(cmd) != 0)
+    {
+        fprintf(stderr, "could not remove %s\n", root);
+    }
     return failed;
 }

@@ -112,16 +112,35 @@ void nd100_mon_glue_input_ended(Nd100MonGlue *glue)
 
 #ifdef ND100X_WITH_NDMON
 
+/* The first access of a call that faulted (Nd100Cpu.mon_call_fault); the CPU argument of ndmonlib. */
+typedef struct NdmonFault
+{
+    uint16_t address;
+    bool write;
+} NdmonFault;
+
+static void ndmon_note_fault(NdmonFault *f, uint16_t fault_before, uint16_t address, bool write)
+{
+    if (f != NULL && fault_before == 0 && ND100_CPU->mon_call_fault != 0)
+    {
+        f->address = address;
+        f->write = write;
+    }
+}
+
 static uint16_t ndmon_read_word(void *cpu, uint16_t word_addr)
 {
-    (void)cpu;
-    return cpu_memory_read(word_addr, true);
+    const uint16_t before = ND100_CPU->mon_call_fault;
+    const uint16_t word = cpu_memory_read(word_addr, true);
+    ndmon_note_fault((NdmonFault *)cpu, before, word_addr, false);
+    return word;
 }
 
 static void ndmon_write_word(void *cpu, uint16_t word_addr, uint16_t val)
 {
-    (void)cpu;
+    const uint16_t before = ND100_CPU->mon_call_fault;
     cpu_memory_write(val, word_addr, true, WRITEMODE_WORD);
+    ndmon_note_fault((NdmonFault *)cpu, before, word_addr, true);
 }
 
 /* The console ndmonlib writes the program's terminal bytes to, and reads them from once
@@ -130,9 +149,9 @@ static ConsoleIO s_console;
 static Nd100xNdmonStartProgram s_starter; /* the shell's */
 static Nd100xNdmonInputEnded s_input_ended;
 
-void nd100_mon_glue_call(void *context, uint16_t mon_number)
+/* The call, for the CPU this thread works with. */
+static void glue_call(Nd100MonGlue *glue, uint16_t mon_number)
 {
-    Nd100MonGlue *glue = (Nd100MonGlue *)context;
     if (glue)
     {
         glue->wait = NULL;
@@ -160,20 +179,34 @@ void nd100_mon_glue_call(void *context, uint16_t mon_number)
     c.x = gX;
     c.l = gL;
     c.b = gB;
+    NdmonFault fault = {0, false};
+    c.cpu = &fault;
     c.read_word = ndmon_read_word;
     c.write_word = ndmon_write_word;
 
     mon_wait_enter(glue ? &glue->call_wait : NULL, &ctx);
+    ND100_CPU->mon_call_fault = 0;
+    ND100_CPU->in_mon_call = true;
     (void)mon_nd100_dispatch(&ctx, &c);
+    ND100_CPU->in_mon_call = false;
+    if (ND100_CPU->mon_call_fault != 0)
+    {
+        /* What the call did with the zero it read, or before the fault, is done; its answer and its
+         * registers are not given to the program. */
+        char why[96];
+        snprintf(why, sizeof why, "the call %s address %06oB, which is not in the program's memory",
+                 fault.write ? "wrote to" : "read", (unsigned)fault.address);
+        if (glue)
+        {
+            glue->fault = 1;
+        }
+        ndmon_stop(glue, mon_number, why, false);
+        return;
+    }
 
     /* ND100X_MON_TRACE set: one line a call on stderr, the registers before and after and the
      * skip, so the calls a program makes before it stops can be read in order. */
-    static int s_trace = -1;
-    if (s_trace < 0)
-    {
-        s_trace = getenv("ND100X_MON_TRACE") != NULL;
-    }
-    if (s_trace)
+    if (getenv("ND100X_MON_TRACE") != NULL)
     {
         fprintf(stderr, "[MON %oB] P=%06o in A=%06o D=%06o T=%06o X=%06o out A=%06o D=%06o T=%06o X=%06o%s%s\n",
                 (unsigned)mon_number, (unsigned)ctx.instruction_address, (unsigned)gA, (unsigned)gD,
@@ -339,6 +372,18 @@ void nd100_mon_glue_call(void *context, uint16_t mon_number)
     }
 }
 
+void nd100_mon_glue_call(void *context, uint16_t mon_number)
+{
+    Nd100MonGlue *const glue = (Nd100MonGlue *)context;
+    Nd100Cpu *const before = cpu_bound();
+    if (glue && glue->cpu)
+    {
+        (void)cpu_bind(glue->cpu);
+    }
+    glue_call(glue, mon_number);
+    (void)cpu_bind(before);
+}
+
 bool nd100x_ndmon_enable(Nd100xNdmonWriteChar write_char, void *ctx, const char *files_root,
                          const char *user)
 {
@@ -362,7 +407,10 @@ bool nd100x_ndmon_enable(Nd100xNdmonWriteChar write_char, void *ctx, const char 
         mon_file_table_set_console(NULL);
     }
     s_input_ended = NULL;
-    cpu_set_mon_handler_ctx(nd100_mon_glue_call, NULL);
+    if (cpu_bound())
+    {
+        cpu_set_mon_handler_ctx(nd100_mon_glue_call, NULL);
+    }
     /* At the end of the run: each SINTRAN command the program asked for through MON 70B, with
      * a count and what was done (ndmonlib mon_command_summary; nothing when there was none). */
     static bool s_summary_registered = false;
@@ -556,7 +604,10 @@ bool nd100x_ndmon_enable(Nd100xNdmonWriteChar write_char, void *ctx, const char 
     (void)ctx;
     (void)files_root;
     (void)user;
-    cpu_set_mon_handler_ctx(nd100_mon_glue_call, NULL); /* MON stops by name; never level 14 here */
+    if (cpu_bound())
+    {
+        cpu_set_mon_handler_ctx(nd100_mon_glue_call, NULL); /* MON stops by name; never level 14 here */
+    }
     return false;
 }
 
@@ -564,6 +615,10 @@ bool nd100x_ndmon_enable(Nd100xNdmonWriteChar write_char, void *ctx, const char 
 
 void nd100x_ndmon_disable(void)
 {
+    if (!cpu_bound())
+    {
+        return;
+    }
     cpu_set_mon_handler_ctx(NULL, NULL);
     cpu_set_mon_handler(NULL);
 }

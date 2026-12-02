@@ -7086,6 +7086,27 @@ CpuMonHandlerCtx cpu_get_mon_handler_ctx(void **context)
 uint16_t g_guest_mon_return = 0;
 int g_guest_mon_number = -1;
 
+/* ND100X_GUEST_MON_DUMP, read by cpu_guest_dump_from_env(): the call (-1: none, or dumped already),
+ * P (-1: any) and the file. */
+static int s_guest_dump_mon = -1;
+static long s_guest_dump_p = -1;
+static const char *s_guest_dump_file = NULL;
+
+void cpu_guest_dump_from_env(void)
+{
+    const char *e = getenv("ND100X_GUEST_MON_DUMP");
+    if (e && strchr(e, ':'))
+    {
+        s_guest_dump_mon = (int)strtol(e, NULL, 8);
+        s_guest_dump_file = strchr(e, ':') + 1;
+        const char *at = strchr(e, '@');
+        if (at && at < s_guest_dump_file)
+        {
+            s_guest_dump_p = strtol(at + 1, NULL, 8);
+        }
+    }
+}
+
 static void opcode_mon_monitor_call(uint16_t operand)
 {
     uint16_t monitor_number = (operand & 0x1ff);
@@ -7098,27 +7119,12 @@ static void opcode_mon_monitor_call(uint16_t operand)
      * bit 0 is set), each word big-endian. For comparing a program under SINTRAN III with the
      * same program in the shell at the same call. */
     {
-        static int dump_mon = -2;
-        static long dump_p = -1;
-        static const char *dump_file = NULL;
-        if (dump_mon == -2)
+        if ((int)(operand & 0xFFu) == __atomic_load_n(&s_guest_dump_mon, __ATOMIC_RELAXED) &&
+            (ND100_CPU->mon_handler || ND100_CPU->mon_handler_ctx || CURR_LEVEL == 1) &&
+            (s_guest_dump_p < 0 || s_guest_dump_p == (long)gPC) &&
+            __atomic_exchange_n(&s_guest_dump_mon, -1, __ATOMIC_ACQ_REL) >= 0)
         {
-            const char *e = getenv("ND100X_GUEST_MON_DUMP");
-            dump_mon = -1;
-            if (e && strchr(e, ':'))
-            {
-                dump_mon = (int)strtol(e, NULL, 8);
-                dump_file = strchr(e, ':') + 1;
-                const char *at = strchr(e, '@');
-                if (at && at < dump_file)
-                    dump_p = strtol(at + 1, NULL, 8);
-            }
-        }
-        if (dump_mon >= 0 && (int)(operand & 0xFFu) == dump_mon && (ND100_CPU->mon_handler || ND100_CPU->mon_handler_ctx || CURR_LEVEL == 1) &&
-            (dump_p < 0 || dump_p == (long)gPC))
-        {
-            FILE *df = fopen(dump_file, "wb");
-            dump_mon = -1;
+            FILE *df = fopen(s_guest_dump_file, "wb");
             if (df)
             {
                 for (uint32_t pass = 0; pass < 2; pass++)
@@ -7596,6 +7602,9 @@ static void instruction_add_mask(int opcode, int mask, void *funcpointer)
 /* size exemption: opcode table (house rule 7.1) - one instruction_add per opcode group */
 void cpu_instructions(void) // NOLINT(readability-function-size)
 {
+    /* The table of a CPU model set before has nothing in it that this one does not put there. */
+    memset(g_instr_funcs, 0, sizeof g_instr_funcs);
+
     //instruction_add_range(0000000, 0177777, &illegal_instr); /* First make all instructions by default point to illegal_instr  */
 
     // instruction_add_range(0000000, 0003777, &opcode_stz_store_zero); /* STZ  */

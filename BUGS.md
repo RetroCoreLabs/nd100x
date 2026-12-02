@@ -807,6 +807,12 @@ against the clock, and that count changed on every one of 16 local runs (023446B
 it depends on host speed. Which count makes the dividend at 076626B negative was not caught; the
 two failing local runs printed no registers.
 
+### I3. `run_end_tests` failed once, cause unknown
+
+Seen once, in a full ctest at `-j4` on 4bdcf3f (2026-12-02); which check failed was not kept. Not seen again: 200 runs
+one at a time, 4 full ctests, 1,200 runs 24 at a time, and ThreadSanitizer reports nothing in it. If it fails again,
+keep its output (`Testing/Temporary/LastTest.log`) before another ctest.
+
 ### I2. TPE-MON B01 stops with "TPE42 The clock does not work" on a fast host (nd-lang BUGS.md P27)
 
 `nd120_tpe_pipe` and every boot of the TPE floppy on the default clock. **Cause, measured 2026-12-02:**
@@ -1162,6 +1168,16 @@ loaded the machine: nd-lang's ND-100 debugger tests (`ctest -R "dap.*100" -j4`, 
 128 runs, all passed; and three `planc100-oracle.sh --batch` sessions side by side, one boot each over
 120 probes of `tests/oracle100` (360 compiles, loads and runs): no step waited in vain for a prompt.
 Written up in nd-lang `docs/measurements/moncalls-lane2-2026-11-30.md` section 6. Still open.
+
+### H1. ThreadSanitizer: the HDLC modem's queue is looked at without its lock
+
+`hdlc_tests` under ThreadSanitizer (2026-12-02): two reports, `queue_has_data` (`src/devices/hdlc/modem.c`) reads `head` and `tail`, which
+another thread writes with the queue's lock held. What a stale read does there was not worked out. Not fixed.
+
+### D7. The trace prints leftover bytes for an instruction word without a name
+
+`--trace` of 140133B (a skip code that is not one) prints what was on the stack: `disasm_op_to_str` (`cpu_disasm.c`) has a path that
+leaves its text unset. Two runs of the same boot then differ in that column only. Not fixed.
 
 ### D6. Setting the breakpoints of one source file removed those of every other file (fixed)
 

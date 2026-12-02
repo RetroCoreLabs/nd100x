@@ -36,6 +36,9 @@ option(BUILD_DAP_TOOLS "Build libdap test tools" OFF)
 option(BUILD_WASM "Build for WebAssembly using Emscripten" OFF)
 option(BUILD_RISCV "Build for RISC-V Linux using gcc-riscv64-unknown-linux-musl" OFF)
 option(DEBUGGER_ENABLED "Enable debugger support" ON)
+# Several ND-100 CPUs in one process, one to a thread (cpu_types.h, docs/RUN-PROGRAM-LIBRARY.md): for a
+# host that runs programs, as sintranx. The libraries only, without the debugger and without devices.
+option(ND100X_CPU_LOCAL "As many ND-100 CPUs as the host makes, instead of one in the process" OFF)
 
 # Platform detection
 # WIN32 is set by CMake on all Windows builds (MSVC, MinGW, w64devkit, MSYS2)
@@ -151,6 +154,16 @@ if(PLATFORM_RISCV)
     # Add include path for cJSON for RISC-V builds
     include_directories(${ND100X_SOURCE_DIR}/external/cJSON)
     add_definitions(-DCJSON_INCLUDE_PATH="${ND100X_SOURCE_DIR}/external/cJSON")
+endif()
+
+if(ND100X_CPU_LOCAL)
+    if(DEBUGGER_ENABLED)
+        message(FATAL_ERROR "ND100X_CPU_LOCAL: the debugger knows one CPU; give -DDEBUGGER_ENABLED=OFF")
+    endif()
+    if(NOT ND100X_LIBRARIES_ONLY)
+        message(FATAL_ERROR "ND100X_CPU_LOCAL: the front ends have one machine; give -DND100X_LIBRARIES_ONLY=ON")
+    endif()
+    add_definitions(-DND100X_CPU_LOCAL) # and for the parent project: src/ndlib/CMakeLists.txt
 endif()
 
 # Handle debugger configuration

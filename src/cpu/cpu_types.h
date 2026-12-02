@@ -734,7 +734,6 @@ extern DisasmArray *g_dis;
 
 
 // Global CPU variable definitions
-extern Ndram g_volatile_memory;
 extern CpuType g_current_cpu_type;
 extern FppType g_current_fpp_type;
 
@@ -1143,6 +1142,15 @@ void cpu_set_type_from_env(void);
  * @param debuggerPort TCP port the debugger will listen on.
  */
 void cpu_init(bool, int);
+
+/**
+ * @brief The part of cpu_init() that is not one CPU's: the model, its VERSN identity and the dispatch
+ * table. Before any cpu_new(); cpu_init() calls it.
+ */
+void cpu_init_shared(void);
+
+/** @brief Read ND100X_GUEST_MON_DUMP (opcode_mon_monitor_call, cpu_instr.c). */
+void cpu_guest_dump_from_env(void);
 
 /**
  * @brief Initialize the CPU debugger thread: if gDebuggerEnabled is set, initialize the
@@ -2495,6 +2503,9 @@ typedef struct Nd100Cpu
     NdAtomicInt    debugger_request_pause;   /* set by the DAP thread to request a pause */
     NdAtomicInt    debugger_control_granted; /* set by the CPU thread: paused, the debugger can access */
     PagingTables   paging_tables;
+#ifdef ND100X_CPU_LOCAL
+    Ndram         *memory; /* g_nd_memsize words of it */
+#endif
     NdMemoryBank   memory_banks[ND_MEMORY_BANK_MAX];
     int            memory_bank_count;
 
@@ -2534,14 +2545,87 @@ typedef struct Nd100Cpu
     uint16_t watch_hit_pc;
     bool     watch_hit_write;
 
+    /* A monitor call answered by the host is being carried out (nd100_mon_glue_call): a fault in an
+     * access to the program's memory is noted here, not trapped. The call runs host code, on a
+     * thread of its own in some hosts, which a trap must not leave. */
+    bool     in_mon_call;
+    uint16_t mon_call_fault; /* the level 14 interrupt of the first one (IIC bit); 0: none */
+
+    uint64_t throttle_start_ns;    /* cpu_throttle: where the time of the interval began */
+    uint64_t throttle_instr_count; /* and the instructions since */
+
     uint64_t fault_counter; /* limit_fetch_faults(): instr_counter + 1 at the last fault, 0 none */
     uint64_t fetch_faults;
 
     jmp_buf trap; /* where a fault leaves an instruction to; only inside cpu_run() */
 } Nd100Cpu;
 
+/*
+ * Which CPU: the process has one, named directly (every register is a plain address), or, when the
+ * whole tree is built with ND100X_CPU_LOCAL, as many as the host makes, and each thread names its own:
+ *
+ *     Nd100Cpu *cpu = cpu_new(why, sizeof why);    after nd100_run_machine_start()
+ *     Nd100Cpu *before = cpu_bind(cpu);            this thread works with cpu
+ *     ...
+ *     (void)cpu_bind(before);
+ *     cpu_free(cpu);
+ *
+ * A CPU is bound to one thread at a time, except that its own thread may wait in a monitor call while
+ * the thread that carries the call out binds it (nd100_mon_glue_call does that itself). The CPU of
+ * the local form has memory and paging of its own and no devices: IOX is a privileged instruction,
+ * which ends a program run on its own.
+ */
+#ifdef ND100X_CPU_LOCAL
+#ifdef WITH_DEBUGGER
+#error "ND100X_CPU_LOCAL: the debugger knows one CPU; build with DEBUGGER_ENABLED=OFF"
+#endif
+#if defined(__ELF__)
+extern _Thread_local Nd100Cpu *t_nd100_cpu __attribute__((tls_model("initial-exec")));
+#else
+extern _Thread_local Nd100Cpu *t_nd100_cpu;
+#endif
+#define ND100_CPU t_nd100_cpu
+#define g_volatile_memory (*ND100_CPU->memory)
+#else
 extern Nd100Cpu g_nd100_cpu;
+extern Ndram g_volatile_memory;
 #define ND100_CPU (&g_nd100_cpu)
+#endif
+
+/**
+ * @brief Make a CPU with memory of its own, as cpu_init() leaves it, halted.
+ * The process has one CPU (no ND100X_CPU_LOCAL): gives that one, once until cpu_free().
+ * @return the CPU, or NULL with why[] set. cpu_free() ends it.
+ */
+Nd100Cpu *cpu_new(char *why, size_t whyn);
+
+/** @brief End a CPU of cpu_new(). It must not be bound to any thread. NULL: nothing. */
+void cpu_free(Nd100Cpu *cpu);
+
+/**
+ * @brief The calling thread works with `cpu` from now on (NULL: with none). Without
+ * ND100X_CPU_LOCAL nothing changes: every thread works with the one CPU.
+ * @return the CPU it worked with before, NULL for none.
+ */
+static inline Nd100Cpu *cpu_bind(Nd100Cpu *cpu)
+{
+    Nd100Cpu *const before = ND100_CPU;
+#ifdef ND100X_CPU_LOCAL
+    t_nd100_cpu = cpu;
+#else
+    (void)cpu;
+#endif
+    return before;
+}
+
+/** @brief The CPU the calling thread works with, NULL for none. */
+static inline Nd100Cpu *cpu_bound(void)
+{
+    return ND100_CPU;
+}
+
+/** @brief How many CPUs of cpu_new() there are. */
+int cpu_count(void);
 
 #define g_reg           (&ND100_CPU->regs)
 #define g_instr_counter (ND100_CPU->instr_counter)

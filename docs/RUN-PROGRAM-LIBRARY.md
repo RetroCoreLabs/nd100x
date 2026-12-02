@@ -10,8 +10,8 @@ The ND-500 side is nd500x `docs/RUN-PROGRAM-LIBRARY.md`.
    `cpu_get_mon_handler_ctx(void **context)`, where
    `typedef void (*CpuMonHandlerCtx)(void *context, uint16_t mon_number)`. When set it is used
    first. It runs inside the MON instruction on the thread that runs the CPU and may block.
-   nd100x has one CPU per process (the registers are globals), so there is no CPU argument;
-   state that belongs to one program goes behind the context pointer, not into new globals.
+   The CPU is the one the calling thread works with (item 13); state that belongs to one program
+   goes behind the context pointer, not into new globals.
 
 2. **The glue is a library: `nd100_mon`** (`src/ndmon/nd100x_ndmon.c`, moved from the front
    end). Its handler `nd100_mon_glue_call(void *context, uint16_t mon)` takes an
@@ -110,7 +110,36 @@ The ND-500 side is nd500x `docs/RUN-PROGRAM-LIBRARY.md`.
    `T` a page table entry that is not 0 (table, page, the 32-bit entry). `LAST` is there only
    when the instruction ring is on. The call chain is the stop itself only: an ND-100 program has no
    one form of a chain.
+13. **Several programs at a time (`ND100X_CPU_LOCAL`).** What one ND-100 CPU has is in one struct,
+   `Nd100Cpu` (`cpu_types.h`). Without the CMake option there is one, `g_nd100_cpu`, named directly: nd100x
+   and the WebAssembly build. With `-DND100X_CPU_LOCAL=ON` (the libraries only, `DEBUGGER_ENABLED=OFF`; anything
+   else is refused by CMake) a host makes as many as it wants, and each thread names its own.
 
-## Not done yet
+   | Call | What it does |
+   |---|---|
+   | `nd100_run_machine_start` | once, on one thread, before the CPUs: the settings and the dispatch table. Refused by name while there are CPUs, and with the debugger |
+   | `cpu_new(why, size)`, `cpu_free(cpu)` | a CPU with its own memory (the installed size), page tables and registers. Free it when no thread works with it. Without the option: the one CPU, once at a time |
+   | `cpu_bind(cpu)` | the calling thread works with it; gives the one before. `cpu_bind(NULL)`: with none |
+   | `nd100_run_load` | loads into the CPU the thread works with; with none it fails by name |
+   | `Nd100RunRequest.cpu` | `nd100_run_execute` and `nd100_run_program` bind it, and the one before at the end |
+   | `Nd100MonGlue.cpu` | set by `nd100_run_execute`; `nd100_mon_glue_call` binds it for the length of a call, so a call may be made on the host's MON thread |
 
-- Several programs at once in one process (sintranx phase 1 step 8).
+   Host code that reads a program's memory or registers outside a monitor call binds its CPU first. ndmonlib is
+   not for several threads: give `mon_handler` and `mon_enter`, and make every ndmonlib call on one
+   thread, the sessions' too.
+
+   Such a CPU has no devices: `IOX` is a privileged instruction, which ends the program, and the device tick
+   is not made. The run library's programs run on level 0 with the interrupt system off, so no clock pulse
+   could reach one. Process-wide, set before the CPUs: CPU model, FPP, paging system, memory size,
+   `--idle`, the throttle; and the debugging aids (instruction ring, `ND100X_GUEST_MON_DUMP`), which do not
+   tell the CPUs apart.
+14. **A fault in a monitor call** (a parameter in a page the program does not have) is noted and not
+   trapped: the call runs host code, on a thread of its own in some hosts. The call goes on with 0 for what it
+   read; then the program is ended by name (`MON 3B: the call read address 150000B, ...`),
+   `ND100_RUN_FAULT` and `Nd100MonGlue.fault`, with no register given back. Before, the trap
+   left the call by a jump, out of another thread's stack when the call was made on one. What SINTRAN III
+   prints for it was not measured.
+
+Tests: `run_end_tests` (a fault in a call, both forms of handler; memory zero at a load), `run_many`
+(`tests/run_many`: two programs at a time, faults, a stop, 100 starts and stops; with the sanitizer of the
+build). Speed: `tools/speed-compare.sh`.

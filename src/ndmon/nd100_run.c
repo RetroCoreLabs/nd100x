@@ -58,6 +58,11 @@ Nd100LoadResult nd100_run_load(const char *path, bool verbose, Nd100Loaded *out,
     {
         return ND100_LOAD_FAILED;
     }
+    if (!cpu_bound())
+    {
+        snprintf(why, whyn, "Cannot load '%s': this thread works with no ND-100 CPU (cpu_bind)", path);
+        return ND100_LOAD_FAILED;
+    }
 
     /* Each program starts on the CPU as a fresh start leaves it: registers 0, paging off, PCR 0,
      * new empty page tables. Without this a 2-bank :PROG left paging on and its page tables
@@ -325,7 +330,8 @@ static Nd100RunEnd run_finish(const Nd100RunRequest *req, Nd100RunResult *res, N
     return end;
 }
 
-Nd100RunEnd nd100_run_execute(const Nd100RunRequest *req, Nd100RunResult *res)
+/* On the CPU the calling thread works with. */
+static Nd100RunEnd run_bound(const Nd100RunRequest *req, Nd100RunResult *res)
 {
     memset(res, 0, sizeof *res);
 
@@ -340,6 +346,8 @@ Nd100RunEnd nd100_run_execute(const Nd100RunRequest *req, Nd100RunResult *res)
 #ifdef ND100X_WITH_NDMON
     if (run_mon.glue)
     {
+        run_mon.glue->cpu = cpu_bound();
+        run_mon.glue->fault = 0;
         memset(&run_mon.glue->call_wait, 0, sizeof run_mon.glue->call_wait);
         run_mon.glue->call_wait.makes_waits = 1;
         run_mon.glue->call_wait.stop = req->stop_flag;
@@ -428,7 +436,8 @@ Nd100RunEnd nd100_run_execute(const Nd100RunRequest *req, Nd100RunResult *res)
     {
         if (end != ND100_RUN_ABORTED && end_glue->stop_text[0] && !end_glue->program_ended)
         {
-            end = end_glue->input_ended ? ND100_RUN_INPUT_ENDED : ND100_RUN_MON_STOP;
+            end = end_glue->fault ? ND100_RUN_FAULT
+                                  : (end_glue->input_ended ? ND100_RUN_INPUT_ENDED : ND100_RUN_MON_STOP);
         }
         snprintf(res->text, sizeof res->text, "%s", end_glue->stop_text);
     }
@@ -440,8 +449,28 @@ Nd100RunEnd nd100_run_execute(const Nd100RunRequest *req, Nd100RunResult *res)
                  "(Nd100RunRequest.mon_glue): whether it was the program's own end is not known\n");
     }
     /* P stands after the MON that stopped the program; elsewhere it is the next instruction. */
-    const uint16_t at = (end == ND100_RUN_MON_STOP) ? (uint16_t)(gPC - 1u) : gPC;
+    const uint16_t at = (end == ND100_RUN_MON_STOP || end == ND100_RUN_FAULT) ? (uint16_t)(gPC - 1u) : gPC;
     return run_finish(req, res, end, at, handler_before, context_before);
+}
+
+Nd100RunEnd nd100_run_execute(const Nd100RunRequest *req, Nd100RunResult *res)
+{
+    Nd100Cpu *const before = cpu_bound();
+    if (req->cpu)
+    {
+        (void)cpu_bind(req->cpu);
+    }
+    if (!cpu_bound())
+    {
+        memset(res, 0, sizeof *res);
+        res->end = ND100_RUN_LOAD_FAILED;
+        snprintf(res->text, sizeof res->text,
+                 "nd100_run: no ND-100 CPU to run on (Nd100RunRequest.cpu, or cpu_bind)\n");
+        return res->end;
+    }
+    const Nd100RunEnd end = run_bound(req, res);
+    (void)cpu_bind(before);
+    return end;
 }
 
 Nd100RunEnd nd100_run_program(const Nd100RunRequest *req, const char *path, Nd100RunResult *res,
@@ -449,7 +478,13 @@ Nd100RunEnd nd100_run_program(const Nd100RunRequest *req, const char *path, Nd10
 {
     memset(res, 0, sizeof *res);
     Nd100Loaded loaded;
+    Nd100Cpu *const before = cpu_bound();
+    if (req->cpu)
+    {
+        (void)cpu_bind(req->cpu);
+    }
     const Nd100LoadResult lr = nd100_run_load(path, false, &loaded, why, whyn);
+    (void)cpu_bind(before);
     if (lr == ND100_LOAD_FAILED)
     {
         res->end = ND100_RUN_LOAD_FAILED;

@@ -51,6 +51,19 @@ int nd100_run_machine_start(const Nd100MachineSettings *s, char *why, size_t why
         return -1;
     }
 
+#ifdef ND100X_CPU_LOCAL
+    if (s->debugger_enabled)
+    {
+        snprintf(why, whyn, "the debugger knows one CPU; this nd100x was built with ND100X_CPU_LOCAL");
+        return -1;
+    }
+    if (cpu_count() != 0)
+    {
+        snprintf(why, whyn, "there are ND-100 CPUs already; the settings are for CPUs made after them");
+        return -1;
+    }
+#endif
+
     /* The paging system BEFORE machine_init -> cpu_init -> CreatePagingTables(), which sizes
      * the shadow memory from it (MMS1 4 page tables, MMS2 16). */
     g_mms_type = (s->mms_type == 1) ? MMS1 : MMS2;
@@ -68,13 +81,19 @@ int nd100_run_machine_start(const Nd100MachineSettings *s, char *why, size_t why
     g_current_cpu_type = s->cpu_type;
     g_current_fpp_type = (s->fpp_bits == 32) ? FPP32 : FPP48;
 
+#ifndef ND100X_CPU_LOCAL
     rtc_set_wall_clock_mode(s->rtc_wall);
+#endif
 
     if (s->before_init)
     {
         s->before_init(s->before_init_context);
     }
 
+#ifdef ND100X_CPU_LOCAL
+    cpu_init_shared();
+    return 0;
+#else
     if (machine_init(s->debugger_enabled, s->debugger_port) != 0)
     {
         snprintf(why, whyn, "the machine could not be set up (out of memory, or the device "
@@ -82,9 +101,12 @@ int nd100_run_machine_start(const Nd100MachineSettings *s, char *why, size_t why
         return -1;
     }
     return 0;
+#endif
 }
 
 void nd100_run_machine_stop(void)
 {
+#ifndef ND100X_CPU_LOCAL
     machine_cleanup();
+#endif
 }

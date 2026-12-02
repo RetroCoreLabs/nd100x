@@ -53,18 +53,28 @@ static void put_be16(FILE *f, uint16_t v)
     fputc(v & 0xFF, f);
 }
 
-static void make_bpun(const char *path, uint16_t word)
+static void make_bpun_words(const char *path, const uint16_t *words, uint16_t n)
 {
     static const char pre[] = "\r\n164316/125001\r\n001000\r\n164316";
     FILE *f = fopen(path, "wb");
     fwrite(pre, 1, sizeof pre - 1, f);
     fputc('!', f);
     put_be16(f, 01000);
-    put_be16(f, 1);
-    put_be16(f, word);
-    put_be16(f, word); /* checksum: the sum of the words */
+    put_be16(f, n);
+    uint16_t sum = 0; /* the checksum: the sum of the words */
+    for (uint16_t i = 0; i < n; i++)
+    {
+        put_be16(f, words[i]);
+        sum = (uint16_t)(sum + words[i]);
+    }
+    put_be16(f, sum);
     put_be16(f, 0);    /* action 0: start at once */
     fclose(f);
+}
+
+static void make_bpun(const char *path, uint16_t word)
+{
+    make_bpun_words(path, &word, 1);
 }
 
 /* ---- The host's MON thread: one call at a time, as sintranx's SINTRAN thread does ---- */
@@ -377,6 +387,39 @@ int main(void)
         check(run(priv, NO_HANDLER, &res) == ND100_RUN_FAULT && !res.dump.name[0] &&
                   strstr(res.dump.why, "NOBODY") && strstr(res.text, "privileged") && dumps(user_dir) == have,
               "a user that does not exist: no dump, the reason, the same end and text");
+    }
+
+    for (int m = 0; m < 2; m++)
+    {
+        /* LDX *+3, MON 3B (SetEcho: 8 words at the address in X), MON 0B, the address: a page that
+         * the program does not have */
+        static const uint16_t words[] = {0054003, 0153003, 0153000, 0150000};
+        char bad[600], load_why[512];
+        snprintf(bad, sizeof bad, "%s/BADMON.BPUN", root);
+        make_bpun_words(bad, words, 4);
+        Nd100Loaded loaded;
+        Nd100RunResult res;
+        Nd100MonGlue glue;
+        memset(&glue, 0, sizeof glue);
+        glue.collect_stop = 1;
+        g_thread.glue = &glue;
+        Nd100RunRequest req;
+        memset(&req, 0, sizeof req);
+        req.mon_enter = host_enter;
+        if (m == 1)
+        {
+            req.mon_handler = host_handler;
+            req.mon_context = &g_thread;
+            req.mon_glue = &glue;
+        }
+        check(nd100_run_load(bad, false, &loaded, load_why, sizeof load_why) == ND100_LOAD_ARMED, "loaded");
+        mms_update_page_table_entry(1, 0150000 >> 10, Four, 0);
+        check(nd100_run_execute(&req, &res) == ND100_RUN_FAULT && strstr(res.text, "MON 3B") != NULL &&
+                  strstr(res.text, "read address 150000B") != NULL,
+              m ? "a monitor call on a second thread that reads a page the program does not have: "
+                  "ND100_RUN_FAULT, the call and the address named"
+                : "the same on the program's thread");
+        printf("  %d %s", (int)res.end, res.text);
     }
 
     pthread_mutex_lock(&g_thread.lock);

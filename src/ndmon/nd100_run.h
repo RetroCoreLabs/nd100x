@@ -16,7 +16,8 @@
  * exception is the loader's own listing, printed only when the request asks for it (verbose,
  * as the shell always did).
  *
- * nd100x has one CPU per process (its registers are globals), so one program runs at a time.
+ * A program runs on one CPU. A process has one, or, in a build with ND100X_CPU_LOCAL, as many as the
+ * host makes with cpu_new() (cpu_types.h), one to a program, each on a thread of its own.
  */
 #ifndef ND100_RUN_H
 #define ND100_RUN_H
@@ -58,7 +59,8 @@ bool nd100_run_can_open(const char *path, char *why, size_t whyn);
 
 /* Load the program file at host path `path` as the shell's RUN-PROGRAM does: the CPU reset as a
  * fresh start leaves it (the run mode it had is kept), the image loaded, page tables 1 and 2
- * for a :PROG, P at the start, the program noted in ndmonlib. verbose: the loader's own
+ * for a :PROG, P at the start, the program noted in ndmonlib. On the CPU the calling thread works with
+ * (cpu_bind). verbose: the loader's own
  * listing on stdout (the shell); false prints nothing. */
 Nd100LoadResult nd100_run_load(const char *path, bool verbose, Nd100Loaded *out, char *why,
                                size_t whyn);
@@ -70,7 +72,8 @@ typedef enum Nd100RunEnd {
     ND100_RUN_MON_STOP,    /* a monitor call stopped it (Nd100RunResult.text says which) */
     ND100_RUN_ABORTED,     /* the caller's stop flag */
     ND100_RUN_LOAD_FAILED, /* nd100_run_program only: not loaded, or a held :BPUN (why[]) */
-    ND100_RUN_FAULT,       /* a privileged or an illegal instruction */
+    ND100_RUN_FAULT,       /* a privileged or an illegal instruction, or a monitor call that read or
+                            * wrote memory the program does not have */
     ND100_RUN_INPUT_ENDED, /* the program waits for input and none can come any more */
     ND100_RUN_WATCHPOINT   /* a debugger's watchpoint (--watch) */
 } Nd100RunEnd;
@@ -102,6 +105,10 @@ typedef struct Nd100RunRequest {
      * as Nd500RunRequest has. */
     int (*mon_enter)(void *mon_host, int (*fn)(void *arg), void *arg);
     void *mon_host;
+    /* The CPU to run on (cpu_new). nd100_run_execute and nd100_run_program bind it to the calling
+     * thread, and at the end the one that was bound before; the calls bind it for themselves
+     * (Nd100MonGlue.cpu). NULL: the one the thread works with. */
+    Nd100Cpu *cpu;
 } Nd100RunRequest;
 
 #define ND100_RUN_STOP_DUMP 2 /* a value of *stop_flag */
@@ -131,8 +138,9 @@ Nd100RunEnd nd100_run_program(const Nd100RunRequest *req, const char *path, Nd10
 /* ---- The machine a program runs on ------------------------------------------------------- */
 
 /* What the machine is set up with before machine_init(). nd100x has one machine per process
- * (the CPU registers, the memory and the device manager are globals), so these are copied into
- * those globals; nothing else is kept. */
+ * (the devices, and the settings below for every CPU), so these are copied into globals; nothing
+ * else is kept. With ND100X_CPU_LOCAL there are no devices: the settings are for the CPUs made after
+ * it with cpu_new(), rtc_wall has no meaning and debugger_enabled is refused. */
 typedef struct Nd100MachineSettings {
     CpuType cpu_type;       /* the CPU model; it decides which opcodes exist (VERSN, ND-110) */
     int memory_mb;          /* installed main memory, 1..16 MB */
@@ -154,10 +162,11 @@ void nd100_run_machine_defaults(Nd100MachineSettings *s);
 
 /* Put the settings in force and set the machine up (machine_init: drive tables, CPU, devices).
  * Returns 0, or -1 with why[] set: a setting out of range (nothing changed), or the machine
- * could not be set up. */
+ * could not be set up. With ND100X_CPU_LOCAL: on one thread, before the others make CPUs, and refused
+ * while there are any. */
 int nd100_run_machine_start(const Nd100MachineSettings *s, char *why, size_t whyn);
 
-/* Take the machine down again (machine_cleanup). */
+/* Take the machine down again (machine_cleanup). With ND100X_CPU_LOCAL nothing: free the CPUs. */
 void nd100_run_machine_stop(void);
 
 #ifdef __cplusplus

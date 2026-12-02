@@ -142,7 +142,9 @@ void cpu_set_debugger_hooks(const CpuDebuggerHooks *hooks)
 
 
 // Global CPU variable definitions
+#ifndef ND100X_CPU_LOCAL
 Ndram g_volatile_memory;
+#endif
 
 /*
  * The CPU model this emulator presents to the guest.
@@ -189,7 +191,11 @@ FppType g_current_fpp_type = FPP48;
 uint32_t g_nd_memsize = 4u * ND_WORDS_PER_MB; // 2097152 words
 
 
+#ifdef ND100X_CPU_LOCAL
+_Thread_local Nd100Cpu *t_nd100_cpu;
+#else
 Nd100Cpu g_nd100_cpu;
+#endif
 
 int g_disasm = 0;
 int g_cpu_trace = 0;
@@ -444,6 +450,16 @@ static void calc_pk(void)
  */
 void cpu_interrupt(uint16_t lvl, uint16_t sub)
 {
+    /* MPV, PF, illegal instruction and memory out of range of a monitor call's own access */
+    if (ND100_CPU->in_mon_call && lvl == 14 &&
+        (sub & ((1u << 2u) | (1u << 3u) | (1u << 4u) | (1u << 9u))) != 0)
+    {
+        if (ND100_CPU->mon_call_fault == 0)
+        {
+            ND100_CPU->mon_call_fault = sub;
+        }
+        return;
+    }
 
     if (lvl == 14)
     {
@@ -1239,8 +1255,10 @@ int cpu_run(int ticks_arg)
                 ring_record(pre_pc, pre_pil, ND100_CPU->operand);
             }
 
+#ifndef ND100X_CPU_LOCAL /* a CPU of the local form has no devices */
             // Tick IO devices pr cpu tick
             IO_Tick();
+#endif
 
             // A level change asked for by this instruction or by a device interrupt takes
             // effect between this instruction and the next. Making it here, and not only at
@@ -1257,20 +1275,18 @@ int cpu_run(int ticks_arg)
             // CPU throttle: sleep if running ahead of target speed
             if (cpu_throttle_enabled)
             {
-                static uint64_t throttle_start_ns = 0;
-                static uint64_t throttle_instr_count = 0;
 #define THROTTLE_CHECK_INTERVAL 10550 // Check every RTC period
 
-                if (throttle_start_ns == 0)
+                if (ND100_CPU->throttle_start_ns == 0)
                 {
-                    throttle_start_ns = throttle_get_ns();
+                    ND100_CPU->throttle_start_ns = throttle_get_ns();
                 }
-                throttle_instr_count++;
+                ND100_CPU->throttle_instr_count++;
 
-                if (throttle_instr_count >= THROTTLE_CHECK_INTERVAL)
+                if (ND100_CPU->throttle_instr_count >= THROTTLE_CHECK_INTERVAL)
                 {
                     uint64_t now_ns = throttle_get_ns();
-                    uint64_t elapsed_ns = now_ns - throttle_start_ns;
+                    uint64_t elapsed_ns = now_ns - ND100_CPU->throttle_start_ns;
                     // Target: THROTTLE_CHECK_INTERVAL instructions at cpu_throttle_mhz MHz
                     uint64_t target_ns =
                         (uint64_t)(THROTTLE_CHECK_INTERVAL * 1000.0 / cpu_throttle_mhz);
@@ -1283,13 +1299,13 @@ int cpu_run(int ticks_arg)
                             sleep_ms((unsigned int)(sleep_ns / 1000000));
                         }
                         // Spin-wait remainder for precision
-                        while (throttle_get_ns() - throttle_start_ns < target_ns)
+                        while (throttle_get_ns() - ND100_CPU->throttle_start_ns < target_ns)
                         {
                             // spin
                         }
                     }
-                    throttle_start_ns = throttle_get_ns();
-                    throttle_instr_count = 0;
+                    ND100_CPU->throttle_start_ns = throttle_get_ns();
+                    ND100_CPU->throttle_instr_count = 0;
                 }
             }
 
@@ -1394,7 +1410,8 @@ static void clear_memory(void)
     ND100_CPU->memory_words = g_nd_memsize;
 }
 
-void cpu_init(bool debugger_enabled, int debugger_port)
+/* The CPU the calling thread works with, as a fresh start leaves it. */
+static void init_one(void)
 {
     memset(g_reg, 0, sizeof(struct CpuRegs)); /* an empty register set */
     ND100_CPU->is_set_up = true;
@@ -1419,6 +1436,11 @@ void cpu_init(bool debugger_enabled, int debugger_port)
     // not unplug memory that is still physically present.
     mms_memory_banks_init();
 
+    gALD = 01560; // oct 1560 (ALD position 4, Binary load from 1560) // Floppy
+}
+
+void cpu_init_shared(void)
+{
     /* Pick the CPU model BEFORE the dispatch table is built - it gates whole groups. */
     cpu_set_type_from_env();
 
@@ -1429,11 +1451,16 @@ void cpu_init(bool debugger_enabled, int debugger_port)
      */
     cpu_versn_reset();
     cpu_versn_set_identity_from_env();
+    cpu_guest_dump_from_env();
 
     /* OK lets set up the parsing for our current cpu before we start it. */
     cpu_instructions();
+}
 
-    gALD = 01560; // oct 1560 (ALD position 4, Binary load from 1560) // Floppy
+void cpu_init(bool debugger_enabled, int debugger_port)
+{
+    init_one();
+    cpu_init_shared();
 
     gDebuggerEnabled = debugger_enabled;
     gDebuggerPort = debugger_port;
@@ -1442,6 +1469,70 @@ void cpu_init(bool debugger_enabled, int debugger_port)
     {
         disasm_setlbl(gPC);
     }
+}
+
+/* CPUs of cpu_new(). */
+static int s_cpu_count;
+
+int cpu_count(void)
+{
+    return __atomic_load_n(&s_cpu_count, __ATOMIC_ACQUIRE);
+}
+
+Nd100Cpu *cpu_new(char *why, size_t whyn)
+{
+#ifdef ND100X_CPU_LOCAL
+    Nd100Cpu *const cpu = calloc(1, sizeof *cpu);
+    Ndram *const memory = calloc(g_nd_memsize, sizeof(uint16_t));
+    if (cpu == NULL || memory == NULL)
+    {
+        free(cpu);
+        free(memory);
+        snprintf(why, whyn, "no memory for an ND-100 CPU with %u words", (unsigned)g_nd_memsize);
+        return NULL;
+    }
+    (void)__atomic_fetch_add(&s_cpu_count, 1, __ATOMIC_ACQ_REL);
+    cpu->memory = memory;
+    cpu->memory_words = g_nd_memsize;
+    Nd100Cpu *const before = cpu_bind(cpu);
+    init_one();
+    cpu_set_run_mode(CPU_SHUTDOWN);
+    const bool paging = g_paging_tables.isInitialized != 0;
+    (void)cpu_bind(before);
+    if (!paging)
+    {
+        cpu_free(cpu);
+        snprintf(why, whyn, "no memory for the page tables of an ND-100 CPU");
+        return NULL;
+    }
+    return cpu;
+#else
+    int none = 0;
+    if (!__atomic_compare_exchange_n(&s_cpu_count, &none, 1, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+    {
+        snprintf(why, whyn, "this nd100x has one ND-100 CPU in a process (it was built without "
+                            "ND100X_CPU_LOCAL), and it is in use");
+        return NULL;
+    }
+    return &g_nd100_cpu;
+#endif
+}
+
+void cpu_free(Nd100Cpu *cpu)
+{
+    if (cpu == NULL)
+    {
+        return;
+    }
+#ifdef ND100X_CPU_LOCAL
+    Nd100Cpu *const before = cpu_bind(cpu);
+    mms_destroy_paging_tables();
+    (void)cpu_bind(before);
+    free(cpu->ecc_latch);
+    free(cpu->memory);
+    free(cpu);
+#endif
+    (void)__atomic_fetch_sub(&s_cpu_count, 1, __ATOMIC_ACQ_REL);
 }
 
 /// @brief Initialize the CPU debugger

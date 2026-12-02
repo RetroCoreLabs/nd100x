@@ -721,8 +721,7 @@ static void page_fault_diag(uint32_t vpn, uint32_t page_table, uint32_t page_tab
     {
         static long pf_calls = 0;
 
-        pf_calls++;
-        if (s_ring_at_pf > 0 && pf_calls == s_ring_at_pf)
+        if (s_ring_at_pf > 0 && ++pf_calls == s_ring_at_pf)
         {
             cpu_ring_dump();
         }
