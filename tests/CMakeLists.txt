@@ -365,6 +365,21 @@ if(NOT PLATFORM_WINDOWS)
     add_test(NAME rtc_tests COMMAND test_rtc)
 endif()
 
+# The front panel's clock (30 years back). POSIX-only: setenv of TZ.
+if(NOT PLATFORM_WINDOWS)
+    add_executable(test_panel_time
+        test_panel_time.c
+        ${ND100X_SOURCE_DIR}/src/devices/panel/panel.c
+    )
+    target_include_directories(test_panel_time PRIVATE
+        ${ND100X_SOURCE_DIR}/src/devices
+        ${ND100X_SOURCE_DIR}/src/ndlib
+        ${ND100X_SOURCE_DIR}/src
+    )
+    add_dependencies(test_panel_time devices)
+    add_test(NAME panel_time_tests COMMAND test_panel_time)
+endif()
+
 # Shell unit tests
 #
 # test_shell.c #includes the REAL src/frontend/nd100x/nd100x_shell.c so the

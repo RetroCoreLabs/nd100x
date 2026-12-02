@@ -242,60 +242,63 @@ void panel_process_terminal_lamp(void)
     // read gLMP
     gPANS = 0x0000;
 }
-/// <summary>
-/// Calculate HW clock info
-///
-/// HW Clock contains an offset since 00:00:00 1.January 1979 (TBASE)
-/// The clock counts seconds and half-days (12 hours) from this time.
-/// </summary>
-static void update_machine_time(void)
+/* A year of the Gregorian calendar with a 29 February. */
+static bool is_leap_year(int year)
 {
-    time_t tbase = 0;
-    time_t now = time(NULL);
+    return (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+}
 
-    // Set base time to 1979-01-01 00:00:00 CET
-    struct tm *tm_base = localtime(&tbase);
-    tm_base->tm_year = 79; // Years since 1900, so 79 = 1979
-    tm_base->tm_mon = 0;   // Months are 0-based, so 0 = January
-    tm_base->tm_mday = 1;  // Day of month
-    tm_base->tm_hour = 0;
-    tm_base->tm_min = 0;
-    tm_base->tm_sec = 0;
-    tbase = mktime(tm_base);
+/// <summary>
+/// The panel clock for a host date
+///
+/// The clock is the number of 12-hour periods since 00:00:00 1.January 1979 (TBASE) and the
+/// seconds in the period (ND-06.015.02 p. 266); 16 bits of periods last to 28 August 2068.
+/// The date is the host's local date 30 years back, running on past 2000; 29 February is
+/// 28 February; a date that would fall before 1982 is 1 January 1982, 00.00.00. The same rule as
+/// ndmonlib's mon_date_host_to_sintran (nd-lang docs/analysis-sintran-dates.md section 6), which
+/// a machine without ndmonlib cannot call.
+/// </summary>
+void panel_machine_time(const struct tm *host, uint16_t *half_days, uint16_t *seconds)
+{
+    static const int before_month[12] = {0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334};
+    int year = host->tm_year + 1900 - 30;
+    int mon = host->tm_mon;
+    int day = host->tm_mday;
+    int sec = host->tm_hour * 3600 + host->tm_min * 60 + host->tm_sec;
 
-    struct tm *tm_now = localtime(&now);
-
-
-    // Sintran doesn't support Y2K (without patches) so stay in year before 2000...
-    // Subtract 30 years from current time (2025-30 = 1995)
-
-    tm_now->tm_year -= 30;
-    now = mktime(tm_now);
-
-    time_t midnight = now;
-    struct tm *tm_midnight = localtime(&midnight);
-
-    // Calculate days difference from TBASE
-    int days_diff = (int)(difftime(now, tbase) / (24.0 * 3600.0));
-    s_pap->days = (uint16_t)(days_diff * 2); // Convert to half-days
-
-    // Check if we've passed noon
-    if (tm_now->tm_hour >= 11)
+    if (year < 1982)
     {
-        s_pap->days++; // Add another half day
-
-        // Get midnight of current day
-        tm_midnight->tm_hour = 0;
-        tm_midnight->tm_min = 0;
-        tm_midnight->tm_sec = 0;
-        midnight = mktime(tm_midnight);
-
-        // Now counting since noon
-        struct tm *tm_noon = localtime(&now);
-        tm_noon->tm_hour -= 12;
-        now = mktime(tm_noon);
+        year = 1982;
+        mon = 0;
+        day = 1;
+        sec = 0;
+    }
+    else if (mon == 1 && day == 29 && !is_leap_year(year))
+    {
+        day = 28;
     }
 
-    // Calculate seconds since midnight
-    s_pap->seconds = (uint16_t)difftime(now, midnight);
+    int days = before_month[mon] + day - 1;
+    if (mon > 1 && is_leap_year(year))
+    {
+        days++;
+    }
+    for (int y = 1979; y < year; y++)
+    {
+        days += is_leap_year(y) ? 366 : 365;
+    }
+
+    *half_days = (uint16_t)(days * 2 + sec / 43200);
+    *seconds = (uint16_t)(sec % 43200);
+}
+
+static void update_machine_time(void)
+{
+    time_t now = time(NULL);
+    struct tm *tm_now = localtime(&now);
+
+    if (tm_now != NULL)
+    {
+        panel_machine_time(tm_now, &s_pap->days, &s_pap->seconds);
+    }
 }

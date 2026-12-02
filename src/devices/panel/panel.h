@@ -30,6 +30,7 @@
 #ifndef PANEL_H
 #define PANEL_H
 
+#include <time.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -192,5 +193,13 @@ void panel_process_terminal_lamp(void);
  *        state, then refresh the machine time fields.
  */
 void panel_setup_pap(void);
+
+/**
+ * @brief The panel clock for a host date: 30 years back (the rule is in panel.c).
+ * @param host       The host's local date and time.
+ * @param half_days  Receives the 12-hour periods since 1 January 1979.
+ * @param seconds    Receives the seconds in the period (0 to 43199).
+ */
+void panel_machine_time(const struct tm *host, uint16_t *half_days, uint16_t *seconds);
 
 #endif // PANEL_H
