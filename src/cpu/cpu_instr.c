@@ -75,6 +75,37 @@ void cpu_set_privileged_stop(bool on)
     ND100_CPU->priv_stop_on = on;
     ND100_CPU->priv_stopped = false;
     ND100_CPU->illegal_stopped = false;
+    ND100_CPU->fault_stopped = 0;
+}
+
+uint16_t cpu_get_memory_fault_stop(uint16_t *p, uint32_t *address)
+{
+    if (ND100_CPU->fault_stopped != 0)
+    {
+        *p = ND100_CPU->fault_p;
+        *address = ND100_CPU->fault_address;
+    }
+    return ND100_CPU->fault_stopped;
+}
+
+void cpu_note_memory_fault(uint16_t iic, uint32_t address)
+{
+    Nd100Cpu *const cpu = ND100_CPU;
+    if (!cpu->priv_stop_on || cpu->in_mon_call || cpu->fault_stopped != 0)
+    {
+        return;
+    }
+    /* A program with the interrupt system on and this interrupt enabled has its own level 14. */
+    if (STS_INTERRUPT_ON_IS_SET && (gIIE & iic) != 0 && (gPIE & (1u << 14u)) != 0)
+    {
+        return;
+    }
+    cpu->fault_stopped = iic;
+    cpu->fault_address = address;
+    /* PGS bit 15: the fetch, P not counted up yet (ND-100 FD, page status register). */
+    const bool data = iic != (1u << 9u) && (gPGS & 0x8000u) == 0;
+    cpu->fault_p = data ? (uint16_t)(gPC - 1u) : gPC;
+    cpu_set_run_mode(CPU_SHUTDOWN);
 }
 
 bool cpu_get_illegal_stop(uint16_t *next_p)

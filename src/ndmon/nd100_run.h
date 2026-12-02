@@ -72,8 +72,9 @@ typedef enum Nd100RunEnd {
     ND100_RUN_MON_STOP,    /* a monitor call stopped it (Nd100RunResult.text says which) */
     ND100_RUN_ABORTED,     /* the caller's stop flag */
     ND100_RUN_LOAD_FAILED, /* nd100_run_program only: not loaded, or a held :BPUN (why[]) */
-    ND100_RUN_FAULT,       /* a privileged or an illegal instruction, or a monitor call that read or
-                            * wrote memory the program does not have */
+    ND100_RUN_FAULT,       /* a privileged or an illegal instruction, a page fault, a protect
+                            * violation, memory out of range, or a monitor call that read or wrote
+                            * memory the program does not have */
     ND100_RUN_INPUT_ENDED, /* the program waits for input and none can come any more */
     ND100_RUN_WATCHPOINT   /* a debugger's watchpoint (--watch) */
 } Nd100RunEnd;

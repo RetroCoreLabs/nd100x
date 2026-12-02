@@ -198,6 +198,13 @@ bool cpu_get_illegal_stop(uint16_t *next_p)
     (void)next_p;
     return false;
 }
+
+uint16_t cpu_get_memory_fault_stop(uint16_t *p, uint32_t *address)
+{
+    (void)p;
+    (void)address;
+    return 0;
+}
 /* The text of a short :PROG; the fake loads never fail that way. */
 const char *prog_last_error(void)
 {

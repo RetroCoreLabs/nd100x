@@ -9,7 +9,7 @@
  * Copyright (c) 2026 Ronny Hansen
  *
  * Case 1: memory full of an illegal instruction (140177B). Case 2: paging on and a fetch from a
- * page that is absent. The interrupt system is off, so the CPU only notes the fault. Each case
+ * page that may not be fetched from. The interrupt system is off (on in the STOP case). Each case
  * is a child process with a 10 second alarm, because a cpu_run that does not return is the fault.
  */
 #include <signal.h>
@@ -39,7 +39,8 @@ enum
 {
     SLICE, /* cpu_run(5000) comes back with no ticks left */
     LIMIT, /* cpu_run(-1) ends at the instruction limit */
-    STOP   /* nd100_run_execute ends ABORTED at the stop flag */
+    STOP,  /* nd100_run_execute ends ABORTED at the stop flag */
+    NAMED  /* nd100_run_execute ends by itself, the fault named */
 };
 
 static int child(int fetch_fault, int what)
@@ -58,7 +59,7 @@ static int child(int fetch_fault, int what)
     gPC = 0;
     if (fetch_fault)
     {
-        cpu_setbit_sts_msb(STS_PAGING_ON, 1); /* the page tables are all absent */
+        cpu_setbit_sts_msb(STS_PAGING_ON, 1); /* the words above are in page table 0: write and read, no fetch */
     }
     cpu_set_run_mode(CPU_RUNNING);
     alarm(10);
@@ -82,11 +83,20 @@ static int child(int fetch_fault, int what)
     volatile int stop = 1;
     Nd100RunRequest req;
     memset(&req, 0, sizeof req);
-    req.stop_flag = &stop;
     static Nd100RunResult res;
-    /* An illegal word ends the run by itself; only the fetch fault goes on until the stop. */
-    const Nd100RunEnd want = fetch_fault ? ND100_RUN_ABORTED : ND100_RUN_FAULT;
-    return nd100_run_execute(&req, &res) == want ? 0 : 1;
+    if (what == NAMED)
+    {
+        return nd100_run_execute(&req, &res) == ND100_RUN_FAULT &&
+                       strstr(res.text, "protect violation at P=000000B, address 000000B") != NULL
+                   ? 0
+                   : 1;
+    }
+    /* A program that takes the interrupt itself goes on until the stop: level 14 faults too. */
+    cpu_setbit_sts_msb(STS_INTERRUPT_ON, 1);
+    gIIE |= (1u << 2u) | (1u << 3u);
+    gPIE |= 1u << 14u;
+    req.stop_flag = &stop;
+    return nd100_run_execute(&req, &res) == ND100_RUN_ABORTED ? 0 : 1;
 }
 
 static void run_case(int fetch_fault, int what, const char *name)
@@ -108,7 +118,8 @@ int main(void)
     run_case(1, SLICE, "fetch fault: cpu_run returns after its slice");
     run_case(0, LIMIT, "illegal words: the instruction limit ends the run");
     run_case(1, LIMIT, "fetch fault: the instruction limit ends the run");
-    run_case(1, STOP, "fetch fault: the stop flag ends the run, ABORTED");
+    run_case(1, STOP, "fetch fault, the program's own level 14: the stop flag ends the run, ABORTED");
+    run_case(1, NAMED, "fetch fault: the run ends by itself, the fault named");
     printf("fault_loop: %d failed\n", g_fails);
     return g_fails ? 1 : 0;
 }

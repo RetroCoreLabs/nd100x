@@ -1564,6 +1564,7 @@ void mms_handle_memory_out_of_range(uint32_t physical_address)
     cpu_set_pea(physical_address & 0xFFFF);
     cpu_set_pes((physical_address >> 16) & 0xFF);
 
+    cpu_note_memory_fault(1u << 9u, physical_address);
     cpu_interrupt(14, 1 << 9); // Memory out of range
 }
 
@@ -1598,6 +1599,7 @@ void mms_handle_mpv(uint32_t virtual_address)
         }
         mpv_count++;
     }
+    cpu_note_memory_fault(1u << 2u, virtual_address);
     cpu_interrupt(14, 1 << 2);
 }
 
@@ -1605,7 +1607,7 @@ void mms_handle_mpv(uint32_t virtual_address)
 /// @param virtualAddress
 void mms_handle_pf(uint32_t virtual_address)
 {
-    (void)virtual_address;
+    cpu_note_memory_fault(1u << 3u, virtual_address);
     cpu_interrupt(14, 1 << 3); // PF - PAGE_FAULT bit 3
 }
 

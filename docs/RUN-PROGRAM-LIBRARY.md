@@ -91,8 +91,11 @@ The ND-500 side is nd500x `docs/RUN-PROGRAM-LIBRARY.md`.
    Illegal is every word the CPU has no instruction for, as for the interrupt itself; the ND-100
    Reference Manual (ND-06.014.2A, 3.3.9) names 1402XX, 1405XX, 1407XX, 1411XX, 1413XX, 1415XX,
    1417XX, 1421XX, 1423XX and 1425XX when they are not implemented. In a booted SINTRAN nothing
-   changes.
-11. **The endings have names of their own.** `ND100_RUN_FAULT` (a privileged or illegal instruction),
+   changes. A page fault, a protect violation and memory out of range end the run too, as
+   `[STOP] page fault at P=001000B, address 150000B`, unless the program has the interrupt system on and takes
+   that level 14 interrupt itself. The shell gives a :PROG every page, so an ordinary program gives none of them;
+   what SINTRAN III prints is not measured. Before, such a program repeated its instruction for ever.
+11. **The endings have names of their own.** `ND100_RUN_FAULT` (item 10, item 14),
    `ND100_RUN_INPUT_ENDED` (the program waits for input and none can come) and `ND100_RUN_WATCHPOINT`
    (`--watch`) were all `ND100_RUN_MON_STOP` before; that one is now only a monitor call that
    stopped the program. The text is as before.

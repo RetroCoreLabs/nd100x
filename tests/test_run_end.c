@@ -31,6 +31,8 @@
 
 #include "nd100_run.h"
 #include "cpu_protos.h"
+#include "machine_types.h"
+#include "machine_protos.h"
 #include "ndlib_types.h"
 #include "ndlib_protos.h"
 
@@ -422,6 +424,48 @@ int main(void)
                   "ND100_RUN_FAULT, the call and the address named"
                 : "the same on the program's thread");
         printf("  %d %s", (int)res.end, res.text);
+    }
+
+    mon_config_set_current_user("SYSTEM");
+    /* Memory faults of the program itself, with the monitor call handler of the run library */
+    static const struct
+    {
+        uint16_t words[4];
+        uint16_t page;     /* the page taken away or changed */
+        uint32_t pte;      /* its entry */
+        const char *text;
+    } faults[] = {
+        /* LDX *+3, LDA ,X, MON 0B, the address */
+        {{0054003, 0046000, 0153000, 0150000}, 064, 0, "page fault at P=001001B, address 150000B"},
+        /* LDX *+3, STA ,X: a page that may be read only */
+        {{0054003, 0006000, 0153000, 0150000}, 064, (3u << 29u) | 064,
+         "protect violation at P=001001B, address 150000B"},
+        /* LDX *+3, JMP ,X: the fetch */
+        {{0054003, 0126000, 0153000, 0150000}, 064, 0, "page fault at P=150000B, address 150000B"},
+        /* a page at the end of 16M words: no memory there */
+        {{0054003, 0046000, 0153000, 0150000}, 064, (7u << 29u) | 037777,
+         "memory out of range at P=001002B, address 77776000B"},
+    };
+    for (size_t i = 0; i < sizeof faults / sizeof faults[0]; i++)
+    {
+        char path[600], load_why[512];
+        Nd100Loaded loaded;
+        Nd100RunResult res;
+        Nd100RunRequest req;
+        memset(&req, 0, sizeof req);
+        snprintf(path, sizeof path, "%s/MEMFLT.BPUN", root);
+        make_bpun_words(path, faults[i].words, 4);
+        check(nd100_run_load(path, false, &loaded, load_why, sizeof load_why) == ND100_LOAD_ARMED, "loaded");
+        cpu_setbit_sts_msb(STS_EXTENDED_ADDRESSING, i == 3); /* 14 bits of physical page number */
+        check(machine_prog_map_two_bank(NULL, 0x10000u, false) == 0, "page tables on");
+        mms_update_page_table_entry(1, faults[i].page, Four, faults[i].pte);
+        fflush(stdout);
+        alarm(10); /* a program that repeats the instruction ends the test */
+        check(nd100_run_execute(&req, &res) == ND100_RUN_FAULT && strstr(res.text, faults[i].text) != NULL,
+              faults[i].text);
+        alarm(0);
+        printf("  %d %s  dump %s%s\n", (int)res.end, res.text, res.dump.name, res.dump.why);
+        check(res.dump.name[0] != '\0', "and a dump");
     }
 
     /* A FIFO named as a program: refused, not waited for */

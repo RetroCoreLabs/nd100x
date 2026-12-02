@@ -395,7 +395,20 @@ static Nd100RunEnd run_bound(const Nd100RunRequest *req, Nd100RunResult *res)
     const bool priv = cpu_get_privileged_stop(&priv_p, &priv_instr);
     uint16_t illegal_p = 0;
     const bool illegal = cpu_get_illegal_stop(&illegal_p);
+    uint16_t fault_p = 0;
+    uint32_t fault_address = 0;
+    const uint16_t fault = cpu_get_memory_fault_stop(&fault_p, &fault_address);
     cpu_set_privileged_stop(false);
+    if (fault != 0 && end != ND100_RUN_ABORTED)
+    {
+        /* What SINTRAN III prints is not measured: no program on lane 2 gave one of these. */
+        snprintf(res->text, sizeof res->text, "\n[STOP] %s at P=%06oB, address %06oB\n",
+                 fault == (1u << 3u)   ? "page fault"
+                 : fault == (1u << 2u) ? "protect violation"
+                                       : "memory out of range",
+                 (unsigned)fault_p, (unsigned)fault_address);
+        return run_finish(req, res, ND100_RUN_FAULT, fault_p, handler_before, context_before);
+    }
     if (priv && end != ND100_RUN_ABORTED)
     {
         snprintf(res->text, sizeof res->text,

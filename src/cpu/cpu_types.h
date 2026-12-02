@@ -1288,6 +1288,13 @@ void cpu_set_privileged_stop(bool on);
 bool cpu_get_privileged_stop(uint16_t *p, uint16_t *instr);
 /* True when it stopped at an illegal instruction instead: the address after it. */
 bool cpu_get_illegal_stop(uint16_t *next_p);
+/* The IIC bit when it stopped at a page fault (1 << 3), a protect violation (1 << 2) or memory out of
+ * range (1 << 9) instead, else 0: the address of the instruction (memory out of range: the P register)
+ * and the address it used (out of range: the physical one). */
+uint16_t cpu_get_memory_fault_stop(uint16_t *p, uint32_t *address);
+/* A memory fault is about to give its level 14 interrupt: stop, when cpu_set_privileged_stop() asks for
+ * it and the program does not take that interrupt itself. */
+void cpu_note_memory_fault(uint16_t iic, uint32_t address);
 
 /**
  * @brief The handler with a context now set (NULL: none), and its context in *context.
@@ -2533,6 +2540,9 @@ typedef struct Nd100Cpu
     uint16_t priv_stop_p;
     bool     illegal_stopped;
     uint16_t illegal_next_p;
+    uint16_t fault_stopped; /* IIC bit of the memory fault it stopped at (cpu_note_memory_fault); 0: none */
+    uint16_t fault_p;
+    uint32_t fault_address;
 
     uint16_t bcd_d1; /* the two operands of a decimal instruction */
     uint16_t bcd_d2;
