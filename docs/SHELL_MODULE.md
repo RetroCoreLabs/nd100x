@@ -166,30 +166,31 @@ nd100x.c:main()
 | Readline support | ✅ | Optional, graceful fallback |
 | REPL loop | ✅ | @ SINTRAN-style prompt |
 
-### Command Set (5 commands)
+### Command Set
 
-```
-HELP              Show command list and abbreviations
-LIST-FILES [pat]  List files matching pattern (glob)
-RUN-PROGRAM <f>   Load BPUN file into memory
-SHOW-REGISTERS    Display CPU registers (A, B, D, X, L, T, P, STS)
-EXIT              Leave shell
-```
+The commands of SINTRAN III are carried out by ndmonlib (its `mon_command_line.h`), with SINTRAN III's
+questions and texts: LIST-FILES, CREATE-FILE, DELETE-FILE, RENAME-FILE, COPY-FILE, LIST-USERS, CREATE-USER,
+SET-TERMINAL-TYPE, GET-TERMINAL-TYPE, HELP, CC, DATCL, WHO-IS-ON, LOGOUT, TERMINAL-MODE and the password commands.
+A question is answered by the next input line (or the next line of the script). The user is SYSTEM; the shell has
+no log-in, so LOGOUT ends it. One that is not carried out says so by name. A name that is no command is a program
+(`NAME:PROG` of the user, then of SYSTEM), also after RECOVER. The shell's own commands are RUN-PROGRAM,
+SHOW-REGISTERS, RADIX, SHELL-DUMPS, SHELL-DUMP, SHELL-PARITY, SHELL-TERMINAL-TYPES and EXIT; a short form that fits a
+SINTRAN III command is that command, or AMBIGUOUS COMMAND (`LIST`, `EX`). In a build without ndmonlib the shell has
+only the own commands and its old LIST-FILES (`LIST-FILES [pattern]` lists the files of `nd100_root`).
 
 ### Abbreviation System
 
 ```
-Rule: Case-insensitive; the full name, the listed abbreviation, or the first whole words of the name
+Rule: case-insensitive; SINTRAN III's rule (each part of the name cut short). In a build without ndmonlib:
+the full name, the listed abbreviation, or the first whole words of the name.
 
 Examples:
   HE           → HELP
-  HELP         → HELP
-  LI-FI        → LIST-FILES (hyphen-aware)
-  LIST         → LIST-FILES (its first word)
-  LIST-FILES   → LIST-FILES (full)
-  RU-PR        → RUN-PROGRAM (hyphen-aware)
-  SH-RE        → SHOW-REGISTERS (hyphen-aware)
-  EX           → EXIT (abbreviation)
+  LI-FI        → LIST-FILES
+  LIST         → AMBIGUOUS COMMAND (several SINTRAN III commands)
+  RU-PR        → RUN-PROGRAM
+  SH-RE        → SHOW-REGISTERS
+  EX           → AMBIGUOUS COMMAND
 ```
 
 ---
@@ -246,12 +247,6 @@ Type 'HELP' for available commands
 @ HELP
 [Shows command list]
 
-@ LIST-FILES *.bpun
-Files in /path/to/bpun matching '*.bpun':
-  kernel.bpun
-  hello.bpun
-  test.bpun
-
 @ RUN-PROGRAM hello.bpun
 Loading /path/to/bpun/hello.bpun...
 Program loaded at entry point: 0o001000
@@ -272,7 +267,7 @@ Shell exited.
 
 ```bash
 # Comments with #
-LIST-FILES *.bpun
+LIST-FILES :PROG,TERMINAL
 
 # Run each program
 RUN-PROGRAM kernel.bpun
@@ -296,60 +291,23 @@ EXIT
 
 ### HELP
 
-**Usage:** `HELP` | `HE`
+**Usage:** `HELP [command],[output file]`
 
-**Description:** Show all available commands and their abbreviations.
-
-**Output:**
-```
-ND-100 Interactive Shell - Available Commands:
-
-  HELP                  Show this help message
-      (abbrev: HE)
-  LIST-FILES            List BPUN/PROG files (supports glob: *.bpun)
-      (abbrev: LI-FI)
-  ...
-```
-
-**Notes:**
-- No parameters
-- Shows all commands and abbreviations
-- Case-insensitive
+**Description:** SINTRAN III's HELP (the commands that fit, `HELP CREATE-F,TERMINAL`), then nd100x's own commands.
 
 ---
 
 ### LIST-FILES
 
-**Usage:** `LIST-FILES [pattern]` | `LI-FI [pattern]` | `LIST [pattern]`
+Lists files of the user (SYSTEM: the folder `SYSTEM` under `nd100_root`) as SINTRAN III does. It asks
+`FILE NAME: ` and `OUTPUT FILE: ` when they are not given.
 
-**Description:** List files in nd100_root matching pattern (glob).
-
-**Arguments:**
-- `pattern` — Optional glob pattern (default: `*` = all files)
-  - `*.bpun` — Only BPUN files
-  - `*.prog` — Only program files
-  - `kernel*` — Files starting with "kernel"
-
-**Output:**
 ```
-Files in /path/to/bpun matching '*.bpun':
-  kernel.bpun
-  hello.bpun
-  diag.bpun
+@ LIST-FILES ,TERMINAL
+@ LIST-FILES :PROG,TERMINAL
 ```
 
-**Examples:**
-```
-@ LIST-FILES              # Show all files
-@ LIST-FILES *.bpun       # BPUN only
-@ LI-FI *.prog            # Program files
-@ LIST kernel*            # Files starting with kernel
-```
-
-**Notes:**
-- Pattern is case-sensitive
-- No matches: "  (no files found)"
-- Supported: glob patterns with `*` prefix/suffix
+RUN-PROGRAM looks in `nd100_root` itself; LIST-FILES does not list that directory.
 
 ---
 
@@ -563,11 +521,6 @@ extern struct CpuRegs *g_reg;  /* CPU registers */
 **Commands:**
 
 ```
-@ LIST-FILES *.bpun
-Files in /path/to/bpun matching '*.bpun':
-  kernel.bpun
-  hello.bpun
-
 @ RUN-PROGRAM kernel.bpun
 Loading /path/to/bpun/kernel.bpun...
 Program loaded at entry point: 0o001000
@@ -580,8 +533,8 @@ Program loaded at entry point: 0o001000
 **Script: `/tmp/test-suite.sh`**
 
 ```bash
-# Test all BPUN files
-LIST-FILES *.bpun
+# User SYSTEM's program files
+LIST-FILES :PROG,TERMINAL
 
 # Run kernel
 RUN-PROGRAM kernel.bpun
@@ -679,37 +632,12 @@ ls -la /path/to/bpun/kernel.bpun
 
 ### No files appear in LIST-FILES
 
-**Problem:** Files not in directory or wrong pattern.
+LIST-FILES lists the files of user SYSTEM (the folder `SYSTEM` under `nd100_root`), not `nd100_root` itself.
 
-**Solutions:**
-```bash
-# Check files in directory from shell filesystem
-@ LIST-FILES
-# Should show path like: Files in /path/to/bpun matching '*':
+### `"XYZ"` / `NO SUCH FILE NAME`
 
-# Check with correct pattern
-@ LIST-FILES *.bpun
-@ LIST-FILES *
-
-# Verify from command line
-ls /path/to/bpun/
-```
-
-### "Unknown command: xyz"
-
-**Problem:** Typo or unrecognized abbreviation.
-
-**Solutions:**
-```bash
-@ HELP          # Show all valid commands
-
-# Commands must have hyphens in abbreviations:
-@ LI-FI        # LIST-FILES (correct)
-@ LISTFILES    # Wrong - needs hyphen
-
-# Or use full name:
-@ LIST-FILES
-```
+The word is no command and no program file of user SYSTEM. `HELP ,TERMINAL` lists SINTRAN III's commands and
+nd100x's own.
 
 ### Readline not working (no history/editing)
 

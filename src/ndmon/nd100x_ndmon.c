@@ -36,12 +36,14 @@
 #include <ndmon/mon.h>
 #include <ndmon/mon_calling.h>
 #include <ndmon/mon_command.h>
+#include <ndmon/mon_command_line.h>
 #include <ndmon/mon_dump.h>
 #include <ndmon/mon_config.h>
 #include <ndmon/mon_file_table.h>
 #include <ndmon/mon_xat.h>
 #include <ndmon/mon_terminal_types.h>
 #include <ndmon/mon_parity.h>
+#include <ndmon/mon_password.h>
 #include <ndmon/mon_session.h>
 #endif
 
@@ -148,6 +150,7 @@ static void ndmon_write_word(void *cpu, uint16_t word_addr, uint16_t val)
 static ConsoleIO s_console;
 static Nd100xNdmonStartProgram s_starter; /* the shell's */
 static Nd100xNdmonInputEnded s_input_ended;
+static bool s_commands_on; /* the shell's lines go through ndmonlib's command list */
 
 /* The call, for the CPU this thread works with. */
 static void glue_call(Nd100MonGlue *glue, uint16_t mon_number)
@@ -407,6 +410,7 @@ bool nd100x_ndmon_enable(Nd100xNdmonWriteChar write_char, void *ctx, const char 
         mon_file_table_set_console(NULL);
     }
     s_input_ended = NULL;
+    s_commands_on = true;
     if (cpu_bound())
     {
         cpu_set_mon_handler_ctx(nd100_mon_glue_call, NULL);
@@ -436,27 +440,141 @@ void nd100x_ndmon_set_input(Nd100xNdmonReadChar read_char, Nd100xNdmonCharAvaila
 
 void nd100x_ndmon_set_terminal_type(int argc, char **argv)
 {
-    /* This shell splits a line at spaces only; SINTRAN separates parameters with commas, and
-     * the manual's example is ",,53" (default terminal, type 53). The type is what follows the
-     * last comma of the last word. */
-    char *v[2];
-    int n = argc;
-    if (argc >= 2)
-    {
-        char *last = argv[argc - 1];
-        char *comma = strrchr(last, ',');
-        v[0] = argv[0];
-        v[1] = comma ? comma + 1 : last;
-        n = (v[1][0] != '\0') ? 2 : 1;
-        mon_shell_set_terminal_type(stdout, n, v, ND100X_OWN_TERMINAL);
-        return;
-    }
-    mon_shell_set_terminal_type(stdout, n, argv, ND100X_OWN_TERMINAL);
+    mon_shell_set_terminal_type(stdout, argc, argv, ND100X_OWN_TERMINAL);
 }
 
 void nd100x_ndmon_get_terminal_type(void)
 {
     mon_shell_get_terminal_type(stdout, ND100X_OWN_TERMINAL);
+}
+
+void nd100x_ndmon_terminal_types(void)
+{
+    mon_vtm_print_list(stdout);
+}
+
+bool nd100x_ndmon_commands_on(void)
+{
+    return s_commands_on;
+}
+
+/* The console of a command carried out from the shell: its bytes go to the shell's own output as
+ * they are (SINTRAN III's CR LF line ends). */
+static void command_put(void *context, int ch)
+{
+    (void)context;
+    (void)fputc(ch, stdout);
+}
+
+static ConsoleIO s_command_console = {.write_char = command_put};
+
+/* The line through ndmonlib, its questions asked; the last step's result. */
+static int command_steps(const char *line, const char *const *own, size_t own_count, Nd100xNdmonAsk ask,
+                         MonCommandStep *step)
+{
+    ConsoleIO *const before = mon_file_table_get_console();
+    mon_file_table_set_console(&s_command_console);
+    int r = mon_command_begin(line, own, own_count, step);
+    while (r == MON_COMMAND_ASK || r == MON_COMMAND_CHECK)
+    {
+        if (r == MON_COMMAND_CHECK)
+        {
+            mon_command_password_work(step->job);
+            r = mon_command_answer(NULL, step);
+            continue;
+        }
+        mon_file_table_set_console(before);
+        (void)fflush(stdout);
+        char *const answer = ask(step->prompt, step->secret);
+        mon_file_table_set_console(&s_command_console);
+        if (!answer)
+        {
+            mon_command_cancel(); /* the input has ended */
+            step->command = NULL;
+            r = MON_COMMAND_DONE;
+            break;
+        }
+        r = mon_command_answer(answer, step);
+        mon_password_wipe(answer, strlen(answer));
+        free(answer);
+    }
+    mon_file_table_set_console(before);
+    (void)fflush(stdout);
+    return r;
+}
+
+/* A program by its name alone, or after RECOVER: the own user, then SYSTEM. */
+static Nd100xCommandResult command_program(const char *line, Nd100xCommand *out)
+{
+    const char *args = "";
+    char why[300] = "";
+    ConsoleIO *const before = mon_file_table_get_console();
+    mon_file_table_set_console(&s_command_console);
+    const int r = mon_command_program(line, out->path, sizeof out->path, &args, why, sizeof why);
+    mon_file_table_set_console(before);
+    (void)fflush(stdout);
+    if (r == MON_COMMAND_START_PROGRAM)
+    {
+        (void)snprintf(out->args, sizeof out->args, "%s", args);
+        return ND100X_COMMAND_START;
+    }
+    if (r != MON_COMMAND_DONE)
+    {
+        printf("%s: not carried out (%s)\n", line, why);
+    }
+    return ND100X_COMMAND_REFUSED;
+}
+
+Nd100xCommandResult nd100x_ndmon_command(const char *line, const char *const *own, size_t own_count,
+                                         Nd100xNdmonAsk ask, Nd100xCommand *out)
+{
+    char text[300];
+    MonCommandStep step;
+    memset(out, 0, sizeof *out);
+    (void)snprintf(text, sizeof text, "%s", line);
+    for (char *q = text; *q; q++)
+    {
+        if (*q == '\t') /* a tab separates as a space does */
+        {
+            *q = ' ';
+        }
+    }
+    const int r = command_steps(text, own, own_count, ask, &step);
+    switch (r)
+    {
+    case MON_COMMAND_DONE:
+        if (step.command && strcmp(step.command, "LOGOUT") == 0)
+        {
+            mon_vtm_invalidate();
+            return ND100X_COMMAND_LOGOUT;
+        }
+        return step.command && strcmp(step.command, "HELP") == 0 ? ND100X_COMMAND_HELP : ND100X_COMMAND_DONE;
+    case MON_COMMAND_EMPTY:
+        return ND100X_COMMAND_DONE;
+    case MON_COMMAND_HOST:
+        out->own_index = step.own_index;
+        return ND100X_COMMAND_OWN;
+    case MON_COMMAND_NO_ROW:
+        if (strcmp(step.command, "RECOVER") == 0)
+        {
+            return command_program(*step.params == ',' ? step.params + 1 : step.params, out);
+        }
+        printf("%s: not carried out (no command of this shell)\n", step.command);
+        return ND100X_COMMAND_REFUSED;
+    case MON_COMMAND_NO_SUCH:
+        return command_program(text, out);
+    case MON_COMMAND_AMBIGUOUS: /* several of the shell's own */
+        printf("AMBIGUOUS COMMAND\n");
+        return ND100X_COMMAND_REFUSED;
+    default:
+        printf("%s: not carried out (%s)\n", step.command ? step.command : text, step.why);
+        return ND100X_COMMAND_REFUSED;
+    }
+}
+
+size_t nd100x_ndmon_own_clash(const char *const *own, size_t own_count)
+{
+    return mon_command_own_clash(own, own_count);
 }
 
 void nd100x_ndmon_parity(int argc, char **argv)
@@ -550,6 +668,34 @@ void nd100x_ndmon_set_terminal_type(int argc, char **argv)
 void nd100x_ndmon_get_terminal_type(void)
 {
     nd100x_ndmon_set_terminal_type(0, NULL);
+}
+
+void nd100x_ndmon_terminal_types(void)
+{
+    nd100x_ndmon_set_terminal_type(0, NULL);
+}
+
+bool nd100x_ndmon_commands_on(void)
+{
+    return false;
+}
+
+Nd100xCommandResult nd100x_ndmon_command(const char *line, const char *const *own, size_t own_count,
+                                         Nd100xNdmonAsk ask, Nd100xCommand *out)
+{
+    (void)line;
+    (void)own;
+    (void)own_count;
+    (void)ask;
+    memset(out, 0, sizeof *out);
+    return ND100X_COMMAND_REFUSED;
+}
+
+size_t nd100x_ndmon_own_clash(const char *const *own, size_t own_count)
+{
+    (void)own;
+    (void)own_count;
+    return 0;
 }
 
 void nd100x_ndmon_dump(int argc, char **argv)

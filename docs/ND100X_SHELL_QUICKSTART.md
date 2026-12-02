@@ -47,6 +47,16 @@ Then run:
 
 ## Available Commands
 
+The commands of SINTRAN III are carried out by ndmonlib (its `mon_command_line.h`), with SINTRAN III's
+questions and texts: LIST-FILES, CREATE-FILE, DELETE-FILE, RENAME-FILE, COPY-FILE, LIST-USERS, CREATE-USER,
+SET-TERMINAL-TYPE, GET-TERMINAL-TYPE, HELP, CC, DATCL, WHO-IS-ON, LOGOUT, TERMINAL-MODE and the password commands.
+A question is answered by the next input line (or the next line of the script). The user is SYSTEM; the shell has
+no log-in, so LOGOUT ends it. One that is not carried out says so by name. A name that is no command is a program
+(`NAME:PROG` of the user, then of SYSTEM), also after RECOVER. The shell's own commands are RUN-PROGRAM,
+SHOW-REGISTERS, RADIX, SHELL-DUMPS, SHELL-DUMP, SHELL-PARITY, SHELL-TERMINAL-TYPES and EXIT; a short form that fits a
+SINTRAN III command is that command, or AMBIGUOUS COMMAND (`LIST`, `EX`). In a build without ndmonlib the shell has
+only the own commands and its old LIST-FILES (`LIST-FILES [pattern]` lists the files of `nd100_root`).
+
 ### HELP
 Shows all available commands and their abbreviations.
 
@@ -55,20 +65,16 @@ Shows all available commands and their abbreviations.
 @ HE    (abbreviated)
 ```
 
-### LIST-FILES [pattern]
-List BPUN/PROG files in the file root directory.
+### LIST-FILES [file],[output file]
+Lists files of the user (SYSTEM: the folder `SYSTEM` under `nd100_root`) as SINTRAN III does. It asks
+`FILE NAME: ` and `OUTPUT FILE: ` when they are not given.
 
 ```
-@ LIST-FILES
-@ LIST-FILES *.bpun
-@ LI-FI :PROG    (SINTRAN-style pattern)
+@ LIST-FILES ,TERMINAL
+@ LIST-FILES :PROG,TERMINAL
 ```
 
-**Patterns supported:**
-- `*` — all files (default)
-- `*.bpun` — BPUN files only
-- `*.prog` — program files only
-- `file*` — files starting with "file"
+RUN-PROGRAM looks in `nd100_root` itself; LIST-FILES does not list that directory.
 
 ### RUN-PROGRAM <filename>
 Load and run a BPUN program file.
@@ -103,7 +109,6 @@ Exit the shell and return to normal mode (or quit emulator).
 
 ```
 @ EXIT
-@ EX    (abbreviated)
 ```
 
 ---
@@ -115,18 +120,18 @@ Commands support prefix matching with hyphen-aware abbreviation:
 | Command | Abbreviations |
 |---------|---------------|
 | HELP | HE, HELP |
-| LIST-FILES | LI-FI, LI, LIST, LIST-FILES |
-| RUN-PROGRAM | RU-PR, RUN, RU-PR |
+| LIST-FILES | LI-FI, LIST-FI |
+| RUN-PROGRAM | RU-PR, RUN |
 | SHELL-DUMPS | SH-DUMPS |
 | SHELL-DUMP <name> | SH-DU |
 | SHOW-REGISTERS | SH-RE, SHOW, SHOW-REGISTERS |
-| EXIT | EX, EXIT |
+| EXIT | EXI, EXIT (`EX` fits several SINTRAN III commands) |
 
 **Examples:**
 ```
-@ LI      → LIST-FILES (prefix match)
+@ LIST    → AMBIGUOUS COMMAND (several SINTRAN III commands)
 @ LI-FI   → LIST-FILES (hyphen-aware)
-@ LIST-FILES *.bpun → full name + argument
+@ LIST-FILES :PROG,TERMINAL → full name + parameters
 ```
 
 ---
@@ -137,8 +142,8 @@ Execute commands in batch from a file:
 
 **File: `test.sh`:**
 ```
-# List available programs
-LIST-FILES *.bpun
+# List user SYSTEM's program files
+LIST-FILES :PROG,TERMINAL
 
 # Run a program
 RUN-PROGRAM hello.bpun
@@ -172,10 +177,7 @@ The shell searches for BPUN/PROG files relative to `nd100_root`:
 **Example:**
 ```bash
 ./build/bin/nd100x --monitor --nd100-root=./examples
-@ LIST-FILES
-  hello.bpun
-  kernel.prog
-  test.bpun
+@ RUN-PROGRAM hello.bpun
 ```
 
 ---
@@ -208,7 +210,7 @@ script = /tmp/autotest.sh
 
 **Script: `/tmp/autotest.sh`:**
 ```
-LIST-FILES *.bpun
+LIST-FILES :PROG,TERMINAL
 RUN-PROGRAM kernel.bpun
 EXIT
 ```
@@ -260,7 +262,7 @@ EXIT
 
 ### "Unknown command: XYZ"
 - Type `HELP` to see available commands
-- Check abbreviations (e.g., `LI` for `LIST-FILES`)
+- Check abbreviations (e.g., `LI-FI` for `LIST-FILES`)
 - Commands are case-insensitive
 
 ### Readline not working

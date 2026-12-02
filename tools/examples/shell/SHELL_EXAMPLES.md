@@ -19,8 +19,7 @@ cd /path/to/nd100x
 
 Then in the shell:
 ```
-@ LIST-FILES
-@ LIST-FILES *.bpun
+@ LIST-FILES :PROG,TERMINAL
 @ RUN-PROGRAM <filename>.bpun
 @ SHOW-REGISTERS
 @ EXIT
@@ -71,12 +70,6 @@ nano tools/examples/shell/example-shell-commands.sh
 ./build/bin/nd100x --monitor --nd100-root=/path/to/bpun
 
 # In the shell:
-@ LIST-FILES
-  (shows all files in /path/to/bpun)
-
-@ LIST-FILES *.bpun
-  (shows only .bpun files)
-
 @ RUN-PROGRAM <filename>.bpun
   (loads from /path/to/bpun/<filename>.bpun)
 ```
@@ -114,35 +107,12 @@ cd /path/to/nd100x
 ### Step 3: Use the Shell
 
 ```
-@ HELP
-ND-100 Interactive Shell - Available Commands:
-
-  HELP                  Show this help message
-      (abbrev: HE)
-  LIST-FILES            List BPUN/PROG files (supports glob: *.bpun)
-      (abbrev: LI-FI)
-  RUN-PROGRAM           Load and run a BPUN file
-      (abbrev: RU-PR)
-  SHOW-REGISTERS        Display CPU state (PC, registers, STS)
-      (abbrev: SH-RE)
-  EXIT                  Exit the shell
-      (abbrev: EX)
-
-Note: Commands are case-insensitive and support abbreviation.
-      File names use host extensions (.bpun, .prog, etc)
-
-@ LIST-FILES
-Files in /path/to/bpun matching '*':
-  kernel.bpun
-  hello.bpun
-  test.prog
-  diag.bpun
-
-@ LI-FI *.bpun
-Files in /path/to/bpun matching '*.bpun':
-  kernel.bpun
-  hello.bpun
-  diag.bpun
+@ HELP CREATE-F,TERMINAL
+          CREATE-FRIEND
+          CREATE-FILE
+nd100x's own commands:
+  RUN-PROGRAM           Load and run a program
+  (and the others)
 
 @ RUN-PROGRAM hello.bpun
 Loading /path/to/bpun/hello.bpun...
@@ -203,8 +173,8 @@ nothing loaded, which is what the shell wants; a disc boot needs a
 **File: `/tmp/test-all-bpun.sh`**
 
 ```bash
-# List what we're testing
-LIST-FILES *.bpun
+# User SYSTEM's program files
+LIST-FILES :PROG,TERMINAL
 
 # Test kernel
 RUN-PROGRAM kernel.bpun
@@ -246,26 +216,17 @@ cp some-file.bpun /path/to/bpun/
 
 ### No files show up in LIST-FILES
 
-**Check:**
-```bash
-# Verify files exist with correct extension
-ls /path/to/bpun/*.bpun
-
-# Check if shell is looking in right place
-@ LIST-FILES
-# Should show path in output like:
-# Files in /path/to/bpun matching '*':
-```
+LIST-FILES lists the files of user SYSTEM (the folder `SYSTEM` under `nd100_root`), not `nd100_root` itself.
 
 ### Command not recognized
 
 **Help:**
 ```bash
-@ HELP
-# Shows all valid commands and abbreviations
+@ HELP ,TERMINAL
+# SINTRAN III's commands and nd100x's own
 
-@ LI    # Abbreviated LIST-FILES - works
-@ LISTFILES  # Wrong - needs hyphen
+@ LI-FI ,TERMINAL  # Abbreviated LIST-FILES - works
+@ LIST  # AMBIGUOUS COMMAND: several SINTRAN III commands
 @ LIST-FILES  # Correct - full name
 ```
 

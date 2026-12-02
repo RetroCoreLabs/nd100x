@@ -5,6 +5,8 @@
 **Baseline:** nd500x shell implementation (770 lines, 13 commands)  
 **Target:** Simplified shell for compiler file loading with auto-name-based file type detection
 
+**Since 2026-12-02** the SINTRAN III commands (LIST-FILES among them) are ndmonlib's: `SHELL_MODULE.md`, Command Set.
+
 ---
 
 ## Executive Summary

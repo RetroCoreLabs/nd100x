@@ -113,6 +113,43 @@ bool nd100x_ndmon_available(void);
 void nd100x_ndmon_set_terminal_type(int argc, char **argv);
 void nd100x_ndmon_get_terminal_type(void);
 
+/* The list SET-TERMINAL-TYPE without a type printed before it was SINTRAN III's: the types of the
+ * VTM file (the shell's SHELL-TERMINAL-TYPES). */
+void nd100x_ndmon_terminal_types(void);
+
+/* True: the shell's command lines go through ndmonlib's list (nd100x_ndmon_enable was called in a
+ * build with ndmonlib). */
+bool nd100x_ndmon_commands_on(void);
+
+/* Reads the answer to a question of a command: prints prompt, reads one line (not echoed when
+ * secret). The text is malloc'ed; NULL: the input has ended. */
+typedef char *(*Nd100xNdmonAsk)(const char *prompt, bool secret);
+
+typedef enum
+{
+    ND100X_COMMAND_DONE,    /* carried out, or refused with SINTRAN III's text */
+    ND100X_COMMAND_HELP,    /* HELP was carried out: the shell adds its own commands */
+    ND100X_COMMAND_LOGOUT,  /* LOGOUT was carried out: nobody is logged in */
+    ND100X_COMMAND_OWN,     /* the shell's own command own_index */
+    ND100X_COMMAND_START,   /* load and start the program file path, command line args */
+    ND100X_COMMAND_REFUSED  /* not carried out; said by name on stdout */
+} Nd100xCommandResult;
+
+typedef struct
+{
+    size_t own_index;
+    char path[1024];
+    char args[256];
+} Nd100xCommand;
+
+/* One line at the @ prompt: SINTRAN III's commands as ndmonlib carries them out (its
+ * mon_command_line.h), else the shell's own (full names in capitals), else a program by name. */
+Nd100xCommandResult nd100x_ndmon_command(const char *line, const char *const *own, size_t own_count,
+                                         Nd100xNdmonAsk ask, Nd100xCommand *out);
+
+/* 0, or the index + 1 of an own name that fits a SINTRAN III command and could not be reached. */
+size_t nd100x_ndmon_own_clash(const char *const *own, size_t own_count);
+
 /* SHELL-PARITY: the shell's own command, not SINTRAN's. argv[0] is the command word, argv[1]
  * ADD, STRIP, CHECK, COPY-IN, COPY-OUT, FLAG or UNFLAG. Done by ndmonlib (mon_parity_command, the same code
  * as nd500x's shell and the ndparity program); ADD, STRIP and CHECK take host file names, as

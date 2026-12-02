@@ -5,13 +5,10 @@
 # Lines starting with '#' are comments; one shell command per line.
 
 # Show available commands
-HELP
+HELP ,TERMINAL
 
-# List all BPUN files
-LIST-FILES *.bpun
-
-# List all program files
-LIST-FILES *.prog
+# List user SYSTEM's program files
+LIST-FILES :PROG,TERMINAL
 
 # Load and run a specific program
 # (replace 'kernel' with actual filename, without extension)

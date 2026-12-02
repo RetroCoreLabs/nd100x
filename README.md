@@ -38,7 +38,7 @@ Load and run BPUN files directly from the command line without the GUI:
 ./build/bin/nd100x --monitor --nd100-root=/path/to/bpun/files
 
 # In the shell:
-@ LIST-FILES *.bpun          # Browse available programs
+@ LIST-FILES :PROG,TERMINAL  # SINTRAN III's LIST-FILES: user SYSTEM's :PROG files
 @ RUN-PROGRAM kernel.bpun    # Load and run
 @ SHOW-REGISTERS             # Inspect CPU state
 @ EXIT                       # Leave shell

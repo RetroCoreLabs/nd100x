@@ -34,6 +34,12 @@
 
 #include <dirent.h>
 #include <sys/stat.h>
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <termios.h>
+#include <unistd.h>
+#endif
 
 #include "../ndlib/ndlib_types.h"
 #include "../ndlib/ndlib_protos.h"
@@ -86,6 +92,7 @@ static int cmd_set_terminal_type(const char *nd100_root, int argc, char **argv);
 static int cmd_get_terminal_type(const char *nd100_root, int argc, char **argv);
 static int cmd_shell_dump(const char *nd100_root, int argc, char **argv);
 static int cmd_shell_parity(const char *nd100_root, int argc, char **argv);
+static int cmd_terminal_types(const char *nd100_root, int argc, char **argv);
 
 // clang-format off
 static ShellCommand commands[] = {
@@ -99,10 +106,18 @@ static ShellCommand commands[] = {
     {"SHELL-DUMPS",   "SH-DUMPS", "SHELL-DUMPS - the dumps of the user's ended programs (nd100x's own command, not SINTRAN)", cmd_shell_dump},
     {"SHELL-DUMP",    "SH-DU", "SHELL-DUMP <name> - the report of a dump (nd100x's own command, not SINTRAN)", cmd_shell_dump},
     {"SHELL-PARITY",  "SH-PA", "SHELL-PARITY ADD|STRIP|CHECK <file>... | COPY-IN <pc-file> <(user)name:type> | COPY-OUT <(user)name:type> <pc-file> - even parity in bit 7 (nd100x's own command, not SINTRAN)", cmd_shell_parity},
+    {"SHELL-TERMINAL-TYPES", "SH-TE-TY", "SHELL-TERMINAL-TYPES - the terminal types of the VTM file (nd100x's own command, not SINTRAN)", cmd_terminal_types},
     {"EXIT",          "EX",   "Exit the shell", cmd_exit},
     {NULL, NULL, NULL, NULL}
 };
 // clang-format on
+
+/* The shell's own commands when SINTRAN III's are ndmonlib's (nd100x_ndmon_command). */
+static const char *const own_commands[] = {
+    "RUN-PROGRAM", "SHOW-REGISTERS", "RADIX",               "SHELL-DUMPS",
+    "SHELL-DUMP",  "SHELL-PARITY",   "SHELL-TERMINAL-TYPES", "EXIT",
+};
+#define OWN_COMMANDS (sizeof own_commands / sizeof own_commands[0])
 
 /**
  * Check if a command name matches a command (supports abbreviation)
@@ -371,6 +386,7 @@ static bool resolve_program_file(const char *dir, const char *name, char *out, s
  * Load and run a BPUN program file
  */
 static int run_program_file(const char *search_dir, const char *filename);
+static int load_program_path(const char *filepath);
 
 static int cmd_run_program(const char *nd100_root, int argc, char **argv)
 {
@@ -450,10 +466,17 @@ static int run_program_file(const char *search_dir, const char *filename)
     if (!resolve_program_file(search_dir, filename, filepath, sizeof(filepath)))
     {
         fprintf(stderr, "No such program: '%s' in %s\n", filename, search_dir);
-        fprintf(stderr, "Use LIST-FILES to see available programs.\n");
+        if (!nd100x_ndmon_commands_on()) /* SINTRAN III's LIST-FILES lists a user's files, not search_dir */
+        {
+            fprintf(stderr, "Use LIST-FILES to see available programs.\n");
+        }
         return -1; /* CPU is NOT armed - shell stays at the prompt */
     }
+    return load_program_path(filepath);
+}
 
+static int load_program_path(const char *filepath)
+{
     /* The loader is the run library's (src/ndmon/nd100_run.c, nd100_run_load); its messages
      * come back in why[] and are printed here as before. */
     char why[640];
@@ -604,6 +627,15 @@ static int cmd_shell_parity(const char *nd100_root, int argc, char **argv)
     return 0;
 }
 
+static int cmd_terminal_types(const char *nd100_root, int argc, char **argv)
+{
+    (void)nd100_root;
+    (void)argc;
+    (void)argv;
+    nd100x_ndmon_terminal_types();
+    return 0;
+}
+
 static int cmd_help(const char *nd100_root, int argc, char **argv)
 {
     (void)nd100_root;
@@ -635,6 +667,50 @@ static int cmd_exit(const char *nd100_root, int argc, char **argv)
     return 1; /* Signal to exit the shell loop */
 }
 
+static char *ask_line(const char *prompt, bool secret);
+
+/* A line through ndmonlib's command list. The returns are those of execute_command. */
+static int execute_ndmon_command(const char *nd100_root, char *line)
+{
+    Nd100xCommand c;
+    switch (nd100x_ndmon_command(line, own_commands, OWN_COMMANDS, ask_line, &c))
+    {
+    case ND100X_COMMAND_DONE:
+        return 0;
+    case ND100X_COMMAND_HELP:
+        printf("nd100x's own commands:\n");
+        for (int i = 0; commands[i].name; i++)
+        {
+            for (size_t k = 0; k < OWN_COMMANDS; k++)
+            {
+                if (strcmp(commands[i].name, own_commands[k]) == 0)
+                {
+                    printf("  %-20s  %s\n", commands[i].name, commands[i].help);
+                }
+            }
+        }
+        return 0;
+    case ND100X_COMMAND_LOGOUT:
+        return 1; /* this shell has no log-in: the session is over */
+    case ND100X_COMMAND_START:
+        nd100x_ndmon_set_command_text(c.args);
+        return load_program_path(c.path);
+    case ND100X_COMMAND_OWN:
+        for (int i = 0; commands[i].name; i++)
+        {
+            if (strcmp(commands[i].name, own_commands[c.own_index]) == 0)
+            {
+                char *tokens[MAX_TOKENS];
+                const int argc = parse_tokens(line, tokens, MAX_TOKENS);
+                return commands[i].handler(nd100_root, argc, tokens);
+            }
+        }
+        return -1;
+    default:
+        return -1;
+    }
+}
+
 /**
  * Execute a single command
  * Returns: 0 = continue, 1 = exit shell, -1 = error
@@ -644,6 +720,10 @@ static int execute_command(const char *nd100_root, char *line)
     if (!line || *line == '\0')
     {
         return 0;
+    }
+    if (nd100x_ndmon_commands_on())
+    {
+        return execute_ndmon_command(nd100_root, line);
     }
 
     char *tokens[MAX_TOKENS];
@@ -720,13 +800,13 @@ static int insert_line_start(void)
 /**
  * Read a line from input (with or without readline)
  */
-static char *read_line(void)
+static char *read_line(const char *prompt)
 {
 #ifdef HAVE_READLINE
     static char ahead[MAX_CMD_LEN];
     if (take_typed_ahead(ahead, sizeof ahead))
     {
-        printf("%s %s\n", SHELL_PROMPT, ahead);
+        printf("%s%s\n", prompt, ahead);
         return strdup(ahead);
     }
     if (ahead[0])
@@ -734,12 +814,12 @@ static char *read_line(void)
         s_line_start = ahead;
         rl_startup_hook = insert_line_start;
     }
-    return readline(SHELL_PROMPT " ");
+    return readline(prompt);
 #else
     static char buffer[MAX_CMD_LEN];
     const bool whole = take_typed_ahead(buffer, sizeof buffer);
     const size_t start = strlen(buffer);
-    printf("%s %s%s", SHELL_PROMPT, buffer, whole ? "\n" : "");
+    printf("%s%s%s", prompt, buffer, whole ? "\n" : "");
     fflush(stdout);
     if (whole)
     {
@@ -762,6 +842,80 @@ static char *read_line(void)
  * program has ended. */
 static FILE *s_script;
 static int s_script_line;
+
+/* The answer to a password question, not echoed on a terminal. */
+static char *read_secret(const char *prompt)
+{
+    char line[MAX_CMD_LEN];
+    printf("%s", prompt);
+    (void)fflush(stdout);
+#ifdef _WIN32
+    const HANDLE in = GetStdHandle(STD_INPUT_HANDLE);
+    DWORD was = 0;
+    const bool tty = GetConsoleMode(in, &was) != 0;
+    if (tty)
+    {
+        (void)SetConsoleMode(in, was & ~(DWORD)ENABLE_ECHO_INPUT);
+    }
+#else
+    struct termios was;
+    const bool tty = tcgetattr(STDIN_FILENO, &was) == 0;
+    if (tty)
+    {
+        struct termios off = was;
+        off.c_lflag &= ~(tcflag_t)ECHO;
+        (void)tcsetattr(STDIN_FILENO, TCSANOW, &off);
+    }
+#endif
+    char *const got = fgets(line, sizeof line, stdin);
+#ifdef _WIN32
+    if (tty)
+    {
+        (void)SetConsoleMode(in, was);
+    }
+#else
+    if (tty)
+    {
+        (void)tcsetattr(STDIN_FILENO, TCSANOW, &was);
+    }
+#endif
+    printf("\n");
+    if (!got)
+    {
+        return NULL;
+    }
+    line[strcspn(line, "\r\n")] = '\0';
+    char *const answer = strdup(line);
+    memset(line, 0, sizeof line);
+    return answer;
+}
+
+/* The answer to a question of a command (Nd100xNdmonAsk): the next line of the script, or typed. */
+static char *ask_line(const char *prompt, bool secret)
+{
+    if (s_script)
+    {
+        char line[MAX_CMD_LEN];
+        if (!fgets(line, sizeof line, s_script))
+        {
+            return NULL;
+        }
+        s_script_line++;
+        line[strcspn(line, "\r\n")] = '\0';
+        printf("%s%s\n", prompt, secret ? "" : line);
+        return strdup(line);
+    }
+    if (secret)
+    {
+        return read_secret(prompt);
+    }
+#ifdef HAVE_READLINE
+    return read_line(prompt);
+#else
+    const char *const line = read_line(prompt);
+    return line ? strdup(line) : NULL;
+#endif
+}
 
 /**
  * Execute commands from a script file (script_path), or the rest of the open one (NULL)
@@ -873,7 +1027,7 @@ static int shell_loop(const char *nd100_root, const char *script_path)
     /* Main REPL loop */
     while (1)
     {
-        char *line = read_line();
+        char *line = read_line(SHELL_PROMPT " ");
         if (!line)
         {
             printf("\n");

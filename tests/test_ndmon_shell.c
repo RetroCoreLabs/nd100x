@@ -534,7 +534,7 @@ static void case_16b_after_set(const char *type)
     char got = returned_where(mon_at);
     printf("  16B after SET-TERMINAL-TYPE %s: %c A=%06o\n", type, got, gA);
     CHECK(got == 'S', "16B: skip return");
-    CHECK(gA == (uint16_t)strtol(strrchr(type, ',') ? strrchr(type, ',') + 1 : type, NULL, 10),
+    CHECK(gA == (uint16_t)strtol(type, NULL, 10),
           "16B: A is the type set");
 }
 
@@ -543,7 +543,6 @@ static void test_16b_terminal_type(void)
     printf("16B GetTerminalType after the shell's SET-TERMINAL-TYPE\n");
     case_16b_after_set("6");
     case_16b_after_set("93");
-    case_16b_after_set(",,6");
 }
 
 /* 312B and 262B on the CPU loop, as SINTRAN III answered nd-lang probe MONP7:
@@ -830,6 +829,17 @@ static void remove_dir(void)
     }
 }
 
+/* None of the shell's own commands (nd100x_shell.c own_commands) hides behind SINTRAN III's. */
+static void test_own_commands(void)
+{
+    static const char *const own[] = {
+        "RUN-PROGRAM", "SHOW-REGISTERS", "RADIX",               "SHELL-DUMPS",
+        "SHELL-DUMP",  "SHELL-PARITY",   "SHELL-TERMINAL-TYPES", "EXIT",
+    };
+    const size_t clash = nd100x_ndmon_own_clash(own, sizeof own / sizeof own[0]);
+    CHECK(clash == 0, "no own command is, or fits, a SINTRAN III command");
+}
+
 int main(void)
 {
     printf("=== MON through ndmonlib in shell mode ===\n");
@@ -862,6 +872,7 @@ int main(void)
     test_two_bank_prog();
     test_prog_last_page();
     test_16b_terminal_type();
+    test_own_commands();
     test_312b_262b();
     test_1b_terminal_input();
     test_1b_device0_command_line();

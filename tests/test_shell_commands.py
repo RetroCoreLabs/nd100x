@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""The SINTRAN III commands of nd100x --shell are ndmonlib's (mon_command_line.h).
+
+Questions and texts as measured on SINTRAN III VSX/500 L (nd-lang
+docs/measurements/sintran-command-lines-2026-12-02.md). The shell has no log-in: the user is SYSTEM.
+The emulator is ND100X_EXE (set by CTest) or the build/bin/nd100x next to this repository."""
+
+import os
+import struct
+import subprocess
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+EXE = os.environ.get("ND100X_EXE") or os.path.join(HERE, "..", "build", "bin", "nd100x")
+
+USERS = """{"users": [
+ {"name": "SYSTEM", "directory_index": 0, "user_index": 0, "ndfs": {"pages_reserved": 100, "pages_used": 0}}]}"""
+# Reads one byte from device 0 (1B, the command line), writes it to the terminal (2B), 0B.
+ARG = [0o171000, 0o153001, 0o124001, 0o171001, 0o153002, 0o124001, 0o153000]
+
+
+def prog(words):
+    head = struct.pack(">6H", 0, 0, 0, len(words) - 1, 0o177777, 0)
+    return (head.ljust(512, b"\0") + struct.pack(">%dH" % len(words), *words)).ljust(2048, b"\0")
+
+
+class ShellCommands(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        os.mkdir(os.path.join(self.dir.name, "SYSTEM"))
+        with open(os.path.join(self.dir.name, "USERS.JSON"), "w") as f:
+            f.write(USERS)
+        with open(os.path.join(self.dir.name, "SYSTEM", "ARGP.PROG"), "wb") as f:
+            f.write(prog(ARG))
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def shell(self, typed, *args):
+        r = subprocess.run([EXE, "--shell", "--nd100-root=" + self.dir.name] + list(args),
+                           input=typed.encode("ascii"), stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, timeout=60, cwd=self.dir.name)
+        out = r.stdout.decode("latin-1").replace("\r", "")
+        self.assertEqual(r.returncode, 0, out)
+        return out
+
+    def test_list_files(self):
+        out = self.shell("CREATE-FILE A:DATA,0\nLIST-FILES ,TERMINAL\nLIST-FILES :PROG,TERMINAL\nEXIT\n")
+        self.assertIn("SYSTEM)A:DATA;1\n", out)
+        self.assertEqual(out.count("SYSTEM)ARGP:PROG;1\n"), 2, out)
+
+    def test_a_question_takes_the_next_line(self):
+        out = self.shell("CREATE-FILE B:DATA\n0\nLIST-FILES B,TERMINAL\nCREATE-FILE C:DATA\nX\nEXIT\n")
+        self.assertIn("NUMBER OF PAGES: ", out)
+        self.assertIn("SYSTEM)B:DATA;1\n", out)
+        self.assertIn("NOT DECIMAL NUMBER\n", out)
+
+    def test_a_question_takes_the_next_line_of_a_script(self):
+        script = os.path.join(self.dir.name, "c.txt")
+        with open(script, "w") as f:
+            f.write("CREATE-FILE B:DATA\n0\nLIST-FILES B,TERMINAL\nEXIT\n")
+        out = self.shell("", "--script=" + script)
+        self.assertIn("NUMBER OF PAGES: 0\n", out)
+        self.assertIn("SYSTEM)B:DATA;1\n", out)
+
+    def test_the_input_ends_at_a_question(self):
+        self.shell("CREATE-FILE B:DATA\n")
+        self.assertFalse(os.path.exists(os.path.join(self.dir.name, "SYSTEM", "B.DATA")))
+
+    def test_short_forms(self):
+        out = self.shell("LIST\nRADIX\nEX\nRAD DECIMAL\nEXIT\n")
+        self.assertEqual(out.count("AMBIGUOUS COMMAND\n"), 2, out)
+        self.assertIn("Radix: decimal", out)
+
+    def test_not_carried_out_by_name(self):
+        out = self.shell("TIME-USED\nEXIT\n")
+        self.assertIn("TIME-USED: not carried out", out)
+
+    def test_terminal_type(self):
+        out = self.shell("SET-TERMINAL-TYPE ,53\nGET-TERMINAL-TYPE ,\nEXIT\n")
+        self.assertIn("TERMINAL TYPE:      53\n", out)
+
+    def test_help(self):
+        out = self.shell("HELP CREATE-F,TERMINAL\nEXIT\n")
+        self.assertIn("          CREATE-FRIEND\n          CREATE-FILE\n", out)
+        self.assertIn("nd100x's own commands:\n  RUN-PROGRAM", out)
+
+    def test_a_program_by_name(self):
+        out = self.shell("ARGP\nRECOVER ARGP Q\nARGP,Z\nNOPE\nEXIT\n")
+        self.assertEqual(out.count("handing control to the ND-100"), 3, out)
+        self.assertIn('"NOPE"\nNO SUCH FILE NAME\n', out)
+
+    def test_logout_ends_the_shell(self):
+        out = self.shell("LOGOUT\nRADIX\n")
+        self.assertIn("--EXIT--\n", out)
+        self.assertNotIn("Radix:", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

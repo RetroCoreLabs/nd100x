@@ -882,6 +882,16 @@ if(ND100X_WITH_NDMON)
             LABELS "unit"
             ENVIRONMENT "ND100X_EXE=$<TARGET_FILE:nd100x>"
         )
+        # The shell's SINTRAN III commands are ndmonlib's.
+        add_test(
+            NAME shell_commands
+            COMMAND ${PYTHON_EXECUTABLE} ${ND100X_SOURCE_DIR}/tests/test_shell_commands.py
+        )
+        set_tests_properties(shell_commands PROPERTIES
+            TIMEOUT 180
+            LABELS "unit"
+            ENVIRONMENT "ND100X_EXE=$<TARGET_FILE:nd100x>"
+        )
         # The shell's terminal is closed (a real pseudo-terminal; no such thing on Windows).
         if(UNIX)
             add_test(

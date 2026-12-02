@@ -93,6 +93,24 @@ void nd100x_ndmon_get_terminal_type(void)
 static int g_parity_calls = 0;
 static int g_parity_argc = 0;
 static char g_parity_last[64];
+/* Without ndmonlib the shell's own commands stay; with it: test_shell_commands.py. */
+bool nd100x_ndmon_commands_on(void)
+{
+    return false;
+}
+Nd100xCommandResult nd100x_ndmon_command(const char *line, const char *const *own, size_t own_count,
+                                         Nd100xNdmonAsk ask, Nd100xCommand *out)
+{
+    (void)line;
+    (void)own;
+    (void)own_count;
+    (void)ask;
+    (void)out;
+    return ND100X_COMMAND_REFUSED;
+}
+void nd100x_ndmon_terminal_types(void)
+{
+}
 void nd100x_ndmon_dump(int argc, char **argv)
 {
     (void)argc;
