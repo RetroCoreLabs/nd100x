@@ -202,6 +202,24 @@ static void run_mon_call(void *context, uint16_t mon_number)
     {
         nd100_mon_glue_call(r->glue, mon_number);
     }
+#ifdef ND100X_WITH_NDMON
+    if (r->glue && r->glue->call_wait.pending && cpu_get_run_mode() != CPU_SHUTDOWN)
+    {
+        /* A call's own wait. The stop flag is looked at before it too: a host that set it moves
+         * the wait's counter as well, so one set later is not lost. */
+        MonWaitResult w = MON_WAIT_ABORTED;
+        if (!stop_asked(r->req))
+        {
+            w = mon_wait_make(&r->glue->call_wait);
+        }
+        if (stop_asked(r->req) || (w != MON_WAIT_WOKEN && w != MON_WAIT_TIMEOUT))
+        {
+            r->aborted = true;
+            cpu_set_run_mode(CPU_SHUTDOWN);
+        }
+        return;
+    }
+#endif
     if (r->glue == NULL || r->glue->wait == NULL || cpu_get_run_mode() == CPU_SHUTDOWN)
     {
         return;
@@ -231,6 +249,13 @@ Nd100RunEnd nd100_run_execute(const Nd100RunRequest *req, Nd100RunResult *res)
     glue.collect_stop = 1;
     RunMon run_mon = {req, req->mon_handler ? req->mon_glue : &glue, false};
     cpu_set_mon_handler_ctx(run_mon_call, &run_mon);
+#ifdef ND100X_WITH_NDMON
+    if (run_mon.glue)
+    {
+        memset(&run_mon.glue->call_wait, 0, sizeof run_mon.glue->call_wait);
+        run_mon.glue->call_wait.makes_waits = 1;
+    }
+#endif
 
     /* SINTRAN III ends a program that runs a privileged instruction (lane 2, 2026-12-02:
      * MACM-1718K:BPUN, "ERROR * 15B:44B ... Privileged instruction"). */
@@ -260,6 +285,13 @@ Nd100RunEnd nd100_run_execute(const Nd100RunRequest *req, Nd100RunResult *res)
             end = ND100_RUN_ABORTED;
         }
     }
+
+#ifdef ND100X_WITH_NDMON
+    if (run_mon.glue)
+    {
+        run_mon.glue->call_wait.makes_waits = 0;
+    }
+#endif
 
     uint16_t priv_p = 0, priv_instr = 0;
     const bool priv = cpu_get_privileged_stop(&priv_p, &priv_instr);

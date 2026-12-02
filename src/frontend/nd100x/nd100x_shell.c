@@ -105,8 +105,8 @@ static ShellCommand commands[] = {
  * Check if a command name matches a command (supports abbreviation)
  * Abbreviation rules:
  * - Full name match: exact
- * - Abbreviated match: each part separated by '-' must match the prefix
- *   e.g., "LI-FI" matches "LIST-FILES", "LI" matches "LIST-FILES"
+ * - Abbreviated match: the abbreviation of the command table, e.g. "LI-FI" for "LIST-FILES"
+ * - The first whole words of the name: "LIST" matches "LIST-FILES", "LI" does not
  */
 static bool cmd_matches(const char *input, const char *full_name, const char *abbrev)
 {

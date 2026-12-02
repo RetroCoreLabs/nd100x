@@ -29,19 +29,25 @@
  * Cases 5 and 6: the same with the wait made in the handler, on the MON thread, as it was in
  * 0342132: the other session's call waits too, and the abort ends the run as "the input has
  * ended" (so the checks of 3 and 4 can fail).
+ * The cases after them: MON 175B, which the host carries out (mon_nd100_set_host_call), waits for
+ * something of its own, not for typed input (ndmonlib mon_wait.h).
  */
+#include <errno.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "nd100_run.h"
 #include "cpu_protos.h"
 #include <ndmon/mon_file_table.h>
 #include <ndmon/mon_session.h>
+#include <ndmon/mon_calling.h>
 #include <ndmon/mon_config.h>
+#include <ndmon/mon_wait.h>
 
 static int g_checks = 0;
 static int g_fails = 0;
@@ -329,6 +335,9 @@ static const char *g_prog;
 static Nd100RunResult g_res;
 static Nd100RunEnd g_end;
 
+static int g_give_glue = 1;   /* 0: the host handler's glue is not given to the run */
+static char g_glue_text[300]; /* the stop text of the last run's glue */
+
 static void *run_main(void *p)
 {
     (void)p;
@@ -342,9 +351,10 @@ static void *run_main(void *p)
     req.stop_flag = &g_stop;
     req.mon_handler = host_handler;
     req.mon_context = &glue;
-    req.mon_glue = &glue;
+    req.mon_glue = g_give_glue ? &glue : NULL;
     char why[512];
     g_end = nd100_run_program(&req, g_prog, &g_res, why, sizeof why);
+    snprintf(g_glue_text, sizeof g_glue_text, "%.*s", (int)sizeof g_glue_text - 1, glue.stop_text);
     __atomic_store_n(&g_run_done, 1, __ATOMIC_RELEASE);
     return NULL;
 }
@@ -469,6 +479,360 @@ static void wait_case(const char *prog, int abort_it, int on_mon_thread)
     g_session.console = NULL;
 }
 
+/* ---- A call that waits for something of its own (ndmonlib mon_wait.h) ----------------------- */
+
+#define OWN_MAX 8
+
+static struct Own
+{
+    pthread_mutex_t lock;
+    pthread_cond_t cond;
+    uint64_t counter; /* moved by every event and every abort */
+    int events;
+    int waits;        /* waits begun */
+    int waiting;
+    int wait_on_mon;  /* waits made on the MON thread */
+    /* how the test call behaves */
+    int64_t limit_ms;
+    int post_after_look;  /* an event comes between the first look and its wait */
+    int abort_after_look; /* the host aborts there */
+    int abort_in_wait;    /* the host aborts after the run library's look at the stop flag */
+    int answer_aborted;   /* the wait itself answers MON_WAIT_ABORTED */
+    volatile int *stop;
+    /* what each entry of the call saw */
+    int entries;
+    int retry[OWN_MAX];
+    int result[OWN_MAX];
+    int64_t left[OWN_MAX];
+    pthread_t mon_thread;
+} g_own = {.lock = PTHREAD_MUTEX_INITIALIZER, .cond = PTHREAD_COND_INITIALIZER};
+
+/* An event (or an abort, or nothing at all) from any thread. */
+static void own_move(int event)
+{
+    pthread_mutex_lock(&g_own.lock);
+    g_own.events += event;
+    g_own.counter++;
+    pthread_cond_broadcast(&g_own.cond);
+    pthread_mutex_unlock(&g_own.lock);
+}
+
+static void own_abort(void)
+{
+    __atomic_store_n(g_own.stop, 1, __ATOMIC_RELEASE);
+    own_move(0);
+}
+
+static MonWaitResult own_wait(void *context, uint64_t ticket, int64_t timeout_ms)
+{
+    struct Own *o = (struct Own *)context;
+    struct timespec until;
+    MonWaitResult r = MON_WAIT_WOKEN;
+    if (o->abort_in_wait)
+    {
+        own_abort();
+    }
+    clock_gettime(CLOCK_REALTIME, &until);
+    if (timeout_ms > 0)
+    {
+        until.tv_sec += timeout_ms / 1000;
+        until.tv_nsec += (timeout_ms % 1000) * 1000000;
+        if (until.tv_nsec >= 1000000000)
+        {
+            until.tv_sec++;
+            until.tv_nsec -= 1000000000;
+        }
+    }
+    pthread_mutex_lock(&o->lock);
+    o->waits++;
+    if (pthread_equal(pthread_self(), o->mon_thread))
+    {
+        o->wait_on_mon++;
+    }
+    o->waiting = 1;
+    while (o->counter == ticket && r == MON_WAIT_WOKEN)
+    {
+        if (timeout_ms < 0)
+        {
+            pthread_cond_wait(&o->cond, &o->lock);
+        }
+        else if (pthread_cond_timedwait(&o->cond, &o->lock, &until) == ETIMEDOUT)
+        {
+            r = MON_WAIT_TIMEOUT;
+        }
+    }
+    o->waiting = 0;
+    if (o->answer_aborted)
+    {
+        r = MON_WAIT_ABORTED;
+    }
+    pthread_mutex_unlock(&o->lock);
+    return r;
+}
+
+/* The call, on the MON thread. 1: answer it now. */
+static int own_call(MonContext *ctx)
+{
+    struct Own *o = &g_own;
+    pthread_mutex_lock(&o->lock);
+    o->mon_thread = pthread_self();
+    const int n = o->entries++;
+    if (n < OWN_MAX)
+    {
+        o->retry[n] = ctx->wait_retry;
+        o->result[n] = (int)ctx->wait_result;
+        o->left[n] = ctx->wait_left_ms;
+    }
+    if (o->events > 0)
+    {
+        o->events--;
+        pthread_mutex_unlock(&o->lock);
+        return 1;
+    }
+    MonCallWait w = {own_wait, o, o->counter, "a test event", ctx->wait_retry ? ctx->wait_left_ms : o->limit_ms};
+    pthread_mutex_unlock(&o->lock);
+    if (ctx->wait_retry && ctx->wait_result == MON_WAIT_TIMEOUT)
+    {
+        return 1;
+    }
+    if (n == 0 && o->post_after_look)
+    {
+        own_move(1);
+    }
+    if (n == 0 && o->abort_after_look)
+    {
+        own_abort();
+    }
+    mon_request_wait(ctx, &w);
+    return 0;
+}
+
+/* 1 once `nth` waits have begun and one goes on, 0 after 5 s. */
+static int own_waits(int nth)
+{
+    for (int i = 0; i < 500; i++)
+    {
+        pthread_mutex_lock(&g_own.lock);
+        const int ok = g_own.waiting && g_own.waits >= nth;
+        pthread_mutex_unlock(&g_own.lock);
+        if (ok)
+        {
+            return 1;
+        }
+        usleep(10000);
+    }
+    return 0;
+}
+
+static void own_reset(void)
+{
+    pthread_mutex_lock(&g_own.lock);
+    g_own.events = g_own.waits = g_own.waiting = g_own.wait_on_mon = g_own.entries = 0;
+    g_own.limit_ms = -1;
+    g_own.post_after_look = g_own.abort_after_look = g_own.abort_in_wait = g_own.answer_aborted = 0;
+    memset(g_own.retry, 0, sizeof g_own.retry);
+    memset(g_own.result, 0, sizeof g_own.result);
+    memset(g_own.left, 0, sizeof g_own.left);
+    pthread_mutex_unlock(&g_own.lock);
+}
+
+static MonResult own_175B(MonContext *ctx, MonNd100 *c)
+{
+    if (own_call(ctx))
+    {
+        c->skip = 1;
+    }
+    return MON_SUCCESS;
+}
+
+static void own_register_job(void *arg)
+{
+    *(int *)arg = mon_nd100_set_host_call(0175, own_175B);
+}
+
+#define END g_end
+#define RUN_ENDED ND100_RUN_ENDED
+#define RUN_ABORTED ND100_RUN_ABORTED
+#define RUN_MON_STOP ND100_RUN_MON_STOP
+#define OWN1 own1
+#define OWN2 own2
+
+static pthread_t g_own_tid;
+
+static void own_start(const char *prog, int give_glue)
+{
+    g_run_done = 0;
+    g_stop = 0;
+    g_own.stop = &g_stop;
+    g_prog = prog;
+    g_give_glue = give_glue;
+    pthread_create(&g_own_tid, NULL, run_main, NULL);
+}
+
+static void own_join(void)
+{
+    const int done = wait_done(&g_run_done);
+    check(done, "the run ends within 5 s");
+    if (!done)
+    {
+        own_abort(); /* let it go, for the join */
+        pthread_mutex_lock(&g_keys.lock);
+        g_keys.woken = 1;
+        pthread_cond_broadcast(&g_keys.cond);
+        pthread_mutex_unlock(&g_keys.lock);
+    }
+    pthread_join(g_own_tid, NULL);
+    g_give_glue = 1;
+}
+
+static void own_other_session(void)
+{
+    pthread_t other;
+    g_other_done = 0;
+    pthread_create(&other, NULL, other_main, NULL);
+    check(wait_done(&g_other_done), "another session's call goes through meanwhile");
+    pthread_join(other, NULL);
+}
+
+static void own_type(void)
+{
+    pthread_mutex_lock(&g_keys.lock);
+    g_keys.key = 'A';
+    pthread_mutex_unlock(&g_keys.lock);
+}
+
+static void own_wait_cases(const char *root)
+{
+    char own1[700], own2[700];
+    snprintf(own1, sizeof own1, "%s/OWN1.BPUN", root);
+    snprintf(own2, sizeof own2, "%s/OWN2.BPUN", root);
+    /* MON 175B, MON 0B (P+1), MON 0B (P+2); and two calls, each with MON 0B at P+1 */
+    static const uint16_t w1[] = {0153175, 0153000, 0153000};
+    static const uint16_t w2[] = {0153175, 0153000, 0153175, 0153000, 0153000};
+    make_bpun(own1, w1, 3);
+    make_bpun(own2, w2, 5);
+    int taken = -1;
+    mon_run(own_register_job, &taken);
+    check(taken == 0, "175B registered for ND-100 programs");
+    g_keys.key = -1;
+    g_keys.woken = 0;
+    mon_run(session_job, &g_session);
+    mon_run(session_job, &g_other);
+    g_session.console = &g_keys_console;
+
+    printf("-- a call's own wait: an event comes from another thread\n");
+    own_reset();
+    own_start(OWN1, 1);
+    check(own_waits(1), "the program waits");
+    own_other_session();
+    own_move(1);
+    own_join();
+    check(END == RUN_ENDED && g_own.entries == 2, "the call is made again once and the program ends");
+    check(g_own.retry[0] == 0 && g_own.retry[1] == 1 && g_own.result[1] == MON_WAIT_WOKEN && g_own.left[1] == -1,
+          "the second entry is told it is a retry: woken, no time limit");
+    check(g_own.wait_on_mon == 0, "the wait was not made on the MON thread");
+
+    printf("-- an event between the look and the wait\n");
+    own_reset();
+    g_own.post_after_look = 1;
+    own_start(OWN1, 1);
+    own_join();
+    check(END == RUN_ENDED && g_own.entries == 2, "it is not lost");
+
+    printf("-- typed bytes wait while the call waits for something else\n");
+    own_reset();
+    own_type();
+    own_start(OWN1, 1);
+    check(own_waits(1), "the program waits");
+    usleep(100000);
+    check(g_own.entries == 1, "the call is not made again for them");
+    own_move(1);
+    own_join();
+    check(END == RUN_ENDED && g_own.entries == 2, "the program ends after the event");
+
+    printf("-- a time limit\n");
+    own_reset();
+    g_own.limit_ms = 30;
+    own_start(OWN1, 1);
+    own_join();
+    check(END == RUN_ENDED && g_own.entries == 2 && g_own.result[1] == MON_WAIT_TIMEOUT && g_own.left[1] == 0,
+          "the second entry is told the time limit passed");
+
+    printf("-- a wake with nothing to take, with a time limit\n");
+    own_reset();
+    g_own.limit_ms = 4000;
+    own_start(OWN1, 1);
+    check(own_waits(1), "the program waits");
+    usleep(50000);
+    own_move(0);
+    check(own_waits(2), "the program waits again");
+    own_move(1);
+    own_join();
+    check(END == RUN_ENDED && g_own.entries == 3 && g_own.retry[2] == 1, "three entries");
+    check(g_own.left[1] > 0 && g_own.left[1] <= 3950 && g_own.left[2] <= g_own.left[1],
+          "what is left of the limit goes down");
+
+    printf("-- the host aborts while the program waits\n");
+    own_reset();
+    own_start(OWN1, 1);
+    check(own_waits(1), "the program waits");
+    own_abort();
+    own_join();
+    check(END == RUN_ABORTED && g_own.entries == 1, "ABORTED, the call is not made again");
+
+    printf("-- the host aborts while the program waits, with a time limit\n");
+    own_reset();
+    g_own.limit_ms = 60000;
+    own_start(OWN1, 1);
+    check(own_waits(1), "the program waits");
+    own_abort();
+    own_join();
+    check(END == RUN_ABORTED && g_own.entries == 1, "ABORTED well before the limit");
+
+    printf("-- the host aborts between the look and the wait\n");
+    own_reset();
+    g_own.abort_after_look = 1;
+    own_start(OWN1, 1);
+    own_join();
+    check(END == RUN_ABORTED && g_own.entries == 1 && g_own.waits == 0, "ABORTED, no wait is made");
+
+    printf("-- the host aborts after the run library looked at the stop flag\n");
+    own_reset();
+    g_own.abort_in_wait = 1;
+    own_start(OWN1, 1);
+    own_join();
+    check(END == RUN_ABORTED && g_own.entries == 1, "ABORTED: the wake is not lost");
+
+    printf("-- the wait answers that the run is aborted\n");
+    own_reset();
+    g_own.answer_aborted = 1;
+    own_start(OWN1, 1);
+    check(own_waits(1), "the program waits");
+    own_move(0);
+    own_join();
+    check(END == RUN_ABORTED && g_own.entries == 1, "ABORTED with no stop flag");
+
+    printf("-- two calls, one after the other\n");
+    own_reset();
+    own_start(OWN2, 1);
+    check(own_waits(1), "the first waits");
+    own_move(1);
+    check(own_waits(2), "the second waits");
+    own_move(1);
+    own_join();
+    check(END == RUN_ENDED && g_own.entries == 4 && g_own.retry[1] == 1 && g_own.retry[2] == 0 &&
+              g_own.retry[3] == 1,
+          "the second call starts with no mark");
+
+    printf("-- a host handler whose glue was not given to the run\n");
+    own_reset();
+    own_start(OWN1, 0);
+    own_join();
+    check(END == RUN_MON_STOP && g_own.entries == 1 && strstr(g_glue_text, "no run library") != NULL,
+          "the call stops the program by name");
+    g_session.console = NULL;
+}
+
 int main(void)
 {
     char root[] = "/tmp/nd100x-runcon-XXXXXX";
@@ -530,6 +894,7 @@ int main(void)
         wait_case(prog, 1, 0);
         wait_case(prog, 0, 1);
         wait_case(prog, 1, 1);
+        own_wait_cases(root);
         pthread_mutex_lock(&g_mon.lock);
         g_mon.quit = 1;
         pthread_cond_broadcast(&g_mon.cond);

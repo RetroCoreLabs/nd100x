@@ -163,6 +163,7 @@ void nd100_mon_glue_call(void *context, uint16_t mon_number)
     c.read_word = ndmon_read_word;
     c.write_word = ndmon_write_word;
 
+    mon_wait_enter(glue ? &glue->call_wait : NULL, &ctx);
     (void)mon_nd100_dispatch(&ctx, &c);
 
     /* ND100X_MON_TRACE set: one line a call on stderr, the registers before and after and the
@@ -228,6 +229,21 @@ void nd100_mon_glue_call(void *context, uint16_t mon_number)
             glue->program_ended = ctx.program_ended ? 1 : 0;
         }
         ndmon_stop(glue, mon_number, ctx.halt_reason, ctx.halt_reason != NULL);
+        return;
+    }
+    switch (mon_wait_note(glue ? &glue->call_wait : NULL, &ctx))
+    {
+    case 0: /* no wait of the call's own */
+        break;
+    case 1:
+        /* The call waits for something of its own, not for typed input (ndmonlib mon_wait.h):
+         * noted in the glue, for nd100_run_execute to make on the program's thread. The MON is
+         * made again after it. */
+        gPC = (uint16_t)ctx.instruction_address;
+        return;
+    default:
+        ndmon_stop(glue, mon_number,
+                   "the call waits for something of its own, and no run library makes the wait", false);
         return;
     }
     if (ctx.wait_requested)

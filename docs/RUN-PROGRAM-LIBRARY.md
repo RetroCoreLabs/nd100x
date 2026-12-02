@@ -68,6 +68,23 @@ The ND-500 side is nd500x `docs/RUN-PROGRAM-LIBRARY.md`.
    console's wait return. No field was added to the request. The shell's own console has no wait
    function and is tried again between slices as before.
 
+9. **A call's own wait (ndmonlib `mon_wait.h`, 2026-12-02).** A call may wait for something other
+   than typed input (a window's event, a message). Its handler calls `mon_request_wait` with a
+   `MonCallWait` and returns; the glue notes it (`Nd100MonGlue.call_wait`) and puts P back to the call, and `nd100_run_execute` calls
+   `wait` on the program's thread, with nothing held, then makes the call again. The second
+   entry sees `wait_retry` 1, `wait_result` (woken or the time limit passed) and `wait_left_ms`; it
+   may ask to wait again with that. The mark is for that call at that address only. The console's wait
+   is not touched, and typed bytes do not end a call's own wait.
+
+   What the host must do so that no wake is lost: keep a counter that every event and every stop
+   changes, under a lock; read it in the same look, under that lock, that finds no event, and give
+   it as `ticket`; `wait` returns at once when the counter is not the ticket. To stop a run, set
+   `stop_flag` FIRST and change the counter after it (the other way round the program may see the
+   change, find no flag and no event, and wait again for a change that has already been made).
+   Give `mon_glue` with `mon_handler`; without it, or outside the run library, a call that asks for
+   its own wait stops the program by name. A `wait` that answers `MON_WAIT_ABORTED` ends the run
+   ABORTED too.
+
 ## Not done yet
 
 - Several programs at once in one process (sintranx phase 1 step 8).

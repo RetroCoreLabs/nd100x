@@ -24,6 +24,10 @@
 #include <stdint.h>
 #include <stdint.h>
 
+#ifdef ND100X_WITH_NDMON
+#include <ndmon/mon_wait.h>
+#endif
+
 struct MonSession;
 
 /* The context of nd100_mon_glue_call (library nd100_mon, docs/RUN-PROGRAM-LIBRARY.md). */
@@ -41,6 +45,10 @@ typedef struct Nd100MonGlue {
     void *wait_context;
     uint16_t wait_mon;               /* the MON that waits, and the device */
     uint32_t wait_device;
+#ifdef ND100X_WITH_NDMON
+    MonWaitState call_wait;          /* a call's own wait (ndmonlib mon_wait.h); nd100_run_execute
+                                      * makes it */
+#endif
 } Nd100MonGlue;
 
 /* The wait above gave 0: stop the program by name ("... the input has ended"). Makes no ndmonlib

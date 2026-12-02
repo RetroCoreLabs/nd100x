@@ -179,18 +179,17 @@ EXIT              Leave shell
 ### Abbreviation System
 
 ```
-Rule: Case-insensitive prefix/hyphen matching
+Rule: Case-insensitive; the full name, the listed abbreviation, or the first whole words of the name
 
 Examples:
   HE           → HELP
   HELP         → HELP
-  LI           → LIST-FILES (prefix)
   LI-FI        → LIST-FILES (hyphen-aware)
-  LIST         → LIST-FILES (prefix)
+  LIST         → LIST-FILES (its first word)
   LIST-FILES   → LIST-FILES (full)
   RU-PR        → RUN-PROGRAM (hyphen-aware)
   SH-RE        → SHOW-REGISTERS (hyphen-aware)
-  EX           → EXIT (prefix)
+  EX           → EXIT (abbreviation)
 ```
 
 ---
@@ -321,7 +320,7 @@ ND-100 Interactive Shell - Available Commands:
 
 ### LIST-FILES
 
-**Usage:** `LIST-FILES [pattern]` | `LI-FI [pattern]` | `LI [pattern]`
+**Usage:** `LIST-FILES [pattern]` | `LI-FI [pattern]` | `LIST [pattern]`
 
 **Description:** List files in nd100_root matching pattern (glob).
 
@@ -344,7 +343,7 @@ Files in /path/to/bpun matching '*.bpun':
 @ LIST-FILES              # Show all files
 @ LIST-FILES *.bpun       # BPUN only
 @ LI-FI *.prog            # Program files
-@ LI kernel*              # Files starting with kernel
+@ LIST kernel*            # Files starting with kernel
 ```
 
 **Notes:**
@@ -395,7 +394,7 @@ Failed to load program      # File not found or corrupt BPUN format
 
 ### SHOW-REGISTERS
 
-**Usage:** `SHOW-REGISTERS` | `SHOW-REGS` | `SH-RE`
+**Usage:** `SHOW-REGISTERS` | `SHOW` | `SH-RE`
 
 **Description:** Display current CPU register values.
 
