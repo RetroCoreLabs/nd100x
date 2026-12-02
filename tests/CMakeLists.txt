@@ -478,6 +478,9 @@ if(ND100X_WITH_NDMON AND TARGET nd100_run AND NOT PLATFORM_WINDOWS)
     find_package(Threads REQUIRED)
     target_link_libraries(test_run_console PRIVATE nd100_run Threads::Threads)
     add_test(NAME run_console_tests COMMAND test_run_console)
+    # Not a test: what tools/speed-compare.sh runs.
+    add_executable(speed_run speed_run.c)
+    target_link_libraries(speed_run PRIVATE nd100_run)
     # cpu_run returns to its caller when every instruction faults.
     add_executable(test_fault_loop test_fault_loop.c)
     target_link_libraries(test_fault_loop PRIVATE nd100_run)
