@@ -190,6 +190,11 @@ bool cpu_get_privileged_stop(uint16_t *p, uint16_t *instr)
     (void)instr;
     return false;
 }
+bool cpu_get_illegal_stop(uint16_t *next_p)
+{
+    (void)next_p;
+    return false;
+}
 /* The text of a short :PROG; the fake loads never fail that way. */
 const char *prog_last_error(void)
 {

@@ -85,6 +85,14 @@ The ND-500 side is nd500x `docs/RUN-PROGRAM-LIBRARY.md`.
    its own wait stops the program by name. A `wait` that answers `MON_WAIT_ABORTED` ends the run
    ABORTED too.
 
+10. **A privileged or an illegal instruction ends the run** (`ND100_RUN_MON_STOP`): no operating system
+   is there to take the level 14 interrupt. An illegal one ends with the line SINTRAN III prints,
+   `ERROR 24 AT      5; ILLEGAL INSTRUCTION` (the address after the instruction; lane 2, 2026-12-02).
+   Illegal is every word the CPU has no instruction for, as for the interrupt itself; the ND-100
+   Reference Manual (ND-06.014.2A, 3.3.9) names 1402XX, 1405XX, 1407XX, 1411XX, 1413XX, 1415XX,
+   1417XX, 1421XX, 1423XX and 1425XX when they are not implemented. In a booted SINTRAN nothing
+   changes.
+
 ## Not done yet
 
 - Several programs at once in one process (sintranx phase 1 step 8).

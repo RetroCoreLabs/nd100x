@@ -148,13 +148,14 @@ int main(void)
         perror("mkdtemp");
         return 1;
     }
-    char leave[600], unknown[600], priv[600];
+    char leave[600], unknown[600], priv[600], illegal[600];
     snprintf(leave, sizeof leave, "%s/LEAVE.BPUN", root);
     snprintf(unknown, sizeof unknown, "%s/UNKNOWN.BPUN", root);
     make_bpun(leave, 0153000);
     make_bpun(unknown, 0153145);
     snprintf(priv, sizeof priv, "%s/PRIV.BPUN", root);
     make_bpun(priv, 0150401); /* IOF */
+    snprintf(illegal, sizeof illegal, "%s/ILLEGAL.BPUN", root);
 
     Nd100MachineSettings s;
     char why[256];
@@ -198,6 +199,21 @@ int main(void)
                   strstr(res.text, "privileged instruction 150401B at P=001000B") != NULL,
               "IOF: ND100_RUN_MON_STOP with a text naming the instruction and its address");
         printf("  %s", res.text);
+    }
+    {
+        /* The same for an illegal instruction, with SINTRAN's own line (lane 2, 2026-12-02) */
+        static const uint16_t words[] = {0140177, 0141100, 0142501};
+        for (int i = 0; i < 3; i++)
+        {
+            Nd100RunResult res;
+            char what[200];
+            make_bpun(illegal, words[i]);
+            snprintf(what, sizeof what, "%06oB: ND100_RUN_MON_STOP with SINTRAN's line", words[i]);
+            check(run(illegal, NO_HANDLER, &res) == ND100_RUN_MON_STOP &&
+                      strcmp(res.text, "\n  ERROR 24 AT   1001; ILLEGAL INSTRUCTION\n") == 0, what);
+        }
+        Nd100RunResult res;
+        check(run(leave, NO_HANDLER, &res) == ND100_RUN_ENDED, "the program after it ends with MON 0B");
     }
     {
         Nd100RunResult res;

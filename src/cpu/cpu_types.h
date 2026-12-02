@@ -1282,6 +1282,8 @@ void cpu_set_mon_handler_ctx(CpuMonHandlerCtx handler, void *context);
 void cpu_set_privileged_stop(bool on);
 /* True when the CPU stopped at one: its address and the instruction. */
 bool cpu_get_privileged_stop(uint16_t *p, uint16_t *instr);
+/* True when it stopped at an illegal instruction instead: the address after it. */
+bool cpu_get_illegal_stop(uint16_t *next_p);
 
 /**
  * @brief The handler with a context now set (NULL: none), and its context in *context.

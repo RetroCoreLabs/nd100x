@@ -463,6 +463,10 @@ if(ND100X_WITH_NDMON AND TARGET nd100_run AND NOT PLATFORM_WINDOWS)
     find_package(Threads REQUIRED)
     target_link_libraries(test_run_console PRIVATE nd100_run Threads::Threads)
     add_test(NAME run_console_tests COMMAND test_run_console)
+    # cpu_run returns to its caller when every instruction faults.
+    add_executable(test_fault_loop test_fault_loop.c)
+    target_link_libraries(test_fault_loop PRIVATE nd100_run)
+    add_test(NAME fault_loop_tests COMMAND test_fault_loop)
 endif()
 
 

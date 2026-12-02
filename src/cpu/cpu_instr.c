@@ -71,11 +71,25 @@ static bool s_priv_stop_on = false;
 static bool s_priv_stopped = false;
 static uint16_t s_priv_stop_instr = 0;
 static uint16_t s_priv_stop_p = 0;
+/* The same for an illegal instruction (not implemented: ND-06.014.2A 2.5 "Illegal Instruction
+ * Interrupt", and 3.3.9 names ten groups of codes that give it). Same switch, same use. */
+static bool s_illegal_stopped = false;
+static uint16_t s_illegal_next_p = 0;
 
 void cpu_set_privileged_stop(bool on)
 {
     s_priv_stop_on = on;
     s_priv_stopped = false;
+    s_illegal_stopped = false;
+}
+
+bool cpu_get_illegal_stop(uint16_t *next_p)
+{
+    if (s_illegal_stopped)
+    {
+        *next_p = s_illegal_next_p;
+    }
+    return s_illegal_stopped;
 }
 
 bool cpu_get_privileged_stop(uint16_t *p, uint16_t *instr)
@@ -204,6 +218,12 @@ void cpu_illegal_instr(uint16_t operand)
      */
     LOG(LOG_CAT_CPU, LOG_DEBUG, "ILLEGAL %06o at %06o", operand, gPC);
 
+    if (s_priv_stop_on && !s_priv_stopped && !s_illegal_stopped)
+    {
+        s_illegal_stopped = true;
+        s_illegal_next_p = gPC; /* already at the next instruction */
+        cpu_set_run_mode(CPU_SHUTDOWN);
+    }
     cpu_interrupt(14, 1 << 4); /* Illegal Instruction <= WILL TRAP! */
 }
 

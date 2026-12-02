@@ -823,6 +823,36 @@ static void trace_before_exec(void)
     }
 }
 
+static void stop_at_max_instr(void)
+{
+    LOG(LOG_CAT_CPU, LOG_INFO, "--- CPU stopped: max instruction count reached (%llu) ---",
+        (unsigned long long)g_cpu_max_instr);
+    cpu_ring_dump();
+    cpu_set_run_mode(CPU_SHUTDOWN);
+}
+
+/* The instruction limit for a fetch that faults every time: it never reaches the check in
+ * private_cpu_tick(), and no instruction is counted. g_instr_counter (the device tick clock) is
+ * left as it is; the fetch faults are counted here. A fault that came after the instruction was
+ * counted (a data fault, an illegal instruction) moved g_instr_counter and is not one of them. */
+static void limit_fetch_faults(void)
+{
+    static uint64_t counter_at_fault = UINT64_MAX;
+    static uint64_t fetch_faults = 0;
+
+    if (g_instr_counter != counter_at_fault)
+    {
+        counter_at_fault = g_instr_counter;
+        fetch_faults = 0;
+        return;
+    }
+    fetch_faults++;
+    if (g_cpu_max_instr > 0 && g_instr_counter + fetch_faults >= g_cpu_max_instr)
+    {
+        stop_at_max_instr();
+    }
+}
+
 static void private_cpu_tick(void)
 {
     // Check for level shift (typically after an interrupt or WAIT instruction)
@@ -846,10 +876,7 @@ static void private_cpu_tick(void)
     // Check max instruction limit
     if (g_cpu_max_instr > 0 && g_instr_counter >= g_cpu_max_instr)
     {
-        LOG(LOG_CAT_CPU, LOG_INFO, "--- CPU stopped: max instruction count reached (%llu) ---",
-            (unsigned long long)g_cpu_max_instr);
-        cpu_ring_dump();
-        cpu_set_run_mode(CPU_SHUTDOWN);
+        stop_at_max_instr();
         return;
     }
 
@@ -1176,6 +1203,19 @@ int cpu_run(int ticks_arg)
         {
             log_write(LOG_CAT_TRAP, LOG_TRACE, "CPU: Interrupt handler returned, PC=%06o, PGS=%04x",
                       gPC, gPGS);
+        }
+
+        /* A faulted instruction uses its tick: the longjmp came past the count at the end of the
+         * loop, so without this a program whose every instruction faults would keep the CPU here
+         * for good and its caller (a stop request, the keyboard, the screens) would never run. */
+        limit_fetch_faults();
+        if (ticks > 0)
+        {
+            ticks--;
+            if (ticks == 0)
+            {
+                check_and_switch(); // as the next tick would do first: a level change is made now
+            }
         }
     }
 

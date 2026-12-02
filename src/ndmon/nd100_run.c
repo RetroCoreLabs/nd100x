@@ -295,12 +295,25 @@ Nd100RunEnd nd100_run_execute(const Nd100RunRequest *req, Nd100RunResult *res)
 
     uint16_t priv_p = 0, priv_instr = 0;
     const bool priv = cpu_get_privileged_stop(&priv_p, &priv_instr);
+    uint16_t illegal_p = 0;
+    const bool illegal = cpu_get_illegal_stop(&illegal_p);
     cpu_set_privileged_stop(false);
     if (priv && end != ND100_RUN_ABORTED)
     {
         snprintf(res->text, sizeof res->text,
                  "\n[STOP] privileged instruction %06oB at P=%06oB\n", (unsigned)priv_instr,
                  (unsigned)priv_p);
+        res->end = ND100_RUN_MON_STOP;
+        cpu_set_mon_handler_ctx(handler_before, context_before);
+        return res->end;
+    }
+
+    if (illegal && end != ND100_RUN_ABORTED)
+    {
+        /* The line SINTRAN III prints, with the address after the instruction (lane 2,
+         * 2026-12-02, 140177B, 141100B and 142501B: the program is ended and the @ is back). */
+        snprintf(res->text, sizeof res->text, "\n  ERROR 24 AT%7o; ILLEGAL INSTRUCTION\n",
+                 (unsigned)illegal_p);
         res->end = ND100_RUN_MON_STOP;
         cpu_set_mon_handler_ctx(handler_before, context_before);
         return res->end;
