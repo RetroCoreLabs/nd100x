@@ -64,6 +64,30 @@ InstrFunc g_instr_funcs[65536];
 
 /************************************ HELPER FUNCTIONS *************************************/
 
+/* A program run on its own (nd100_run_execute) has no operating system that answers the level 14
+ * interrupt of a privileged instruction: the CPU would go on after it as if nothing happened. The
+ * run library asks for a stop there instead. Off in every other use (SINTRAN handles level 14). */
+static bool s_priv_stop_on = false;
+static bool s_priv_stopped = false;
+static uint16_t s_priv_stop_instr = 0;
+static uint16_t s_priv_stop_p = 0;
+
+void cpu_set_privileged_stop(bool on)
+{
+    s_priv_stop_on = on;
+    s_priv_stopped = false;
+}
+
+bool cpu_get_privileged_stop(uint16_t *p, uint16_t *instr)
+{
+    if (s_priv_stopped)
+    {
+        *p = s_priv_stop_p;
+        *instr = s_priv_stop_instr;
+    }
+    return s_priv_stopped;
+}
+
 /// <summary>
 /// Check if we are allowed to run a privileged instruction
 ///
@@ -87,6 +111,13 @@ static bool check_priv(void)
     }
 
     // Failed, not allowed to execute
+    if (s_priv_stop_on && !s_priv_stopped)
+    {
+        s_priv_stopped = true;
+        s_priv_stop_p = (uint16_t)(gPC - 1u); /* gPC is already at the next instruction */
+        s_priv_stop_instr = g_reg->myreg_IR;
+        cpu_set_run_mode(CPU_SHUTDOWN);
+    }
     // Generate a privileged instruction interrupt
     cpu_interrupt(14, 1 << 6); // Privileged instruction
     return false;

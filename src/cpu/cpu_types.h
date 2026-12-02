@@ -1277,6 +1277,12 @@ void cpu_set_debugger_hooks(const CpuDebuggerHooks *hooks);
  */
 void cpu_set_mon_handler_ctx(CpuMonHandlerCtx handler, void *context);
 
+/* Stop the CPU at a privileged instruction the program may not run (no operating system is there
+ * to take the level 14 interrupt). Setting it also clears the note of the last one. */
+void cpu_set_privileged_stop(bool on);
+/* True when the CPU stopped at one: its address and the instruction. */
+bool cpu_get_privileged_stop(uint16_t *p, uint16_t *instr);
+
 /**
  * @brief The handler with a context now set (NULL: none), and its context in *context.
  */

@@ -34,6 +34,10 @@ void mms_write_physical_memory(int physical_address, uint16_t value, bool privil
         g_mem[physical_address] = value;
     }
 }
+void mms_dma_write_physical_memory(int physical_address, uint16_t value)
+{
+    mms_write_physical_memory(physical_address, value, false);
+}
 int g_disasm = 0;
 void disasm_addword(uint16_t addr, uint16_t myword)
 {
@@ -108,6 +112,22 @@ static void test_empty_preamble_has_no_start(void)
 }
 
 /* Octal preamble with a start: "164316/146101" CR LF ... "000001!" as in M2.BPUN. */
+/* The preamble of a file made with )9BPUN: the bootstrap at 164316B ends with 125001 (JMP I *+1)
+ * and the program's start address, then "164316!" starts the bootstrap. DITAP-1880D:BPUN ends
+ * "125001 000070 164316!", FMAC-1408D:BPUN "125001 177777 160616!". */
+static void test_program_start_is_the_bootstraps_jump(void)
+{
+    static const char pre[] = "\r\n164316/146101\r\n134021\r\n000000\r\n125001\r\n000070\r\n164316";
+    const uint16_t data[1] = {0123456};
+    FILE *f = make_bpun(pre, sizeof pre - 1, 01000, data, 1);
+    BPUN_Header h = {0};
+    bool ok = load_bpun_stream(f, &h);
+    fclose(f);
+    CHECK(ok, "bootstrap preamble: parsed");
+    CHECK(h.start == 0164316, "the bootstrap lies at %06o", h.start);
+    CHECK(h.boot == 000070, "the program starts at %06o, 000070 expected", h.boot);
+}
+
 static void test_octal_preamble_has_start(void)
 {
     static const char pre[] = "\r\n164316/146101\r\n134021\r\n000001";
@@ -126,6 +146,7 @@ int main(void)
 {
     test_empty_preamble_has_no_start();
     test_octal_preamble_has_start();
+    test_program_start_is_the_bootstraps_jump();
     printf("load_bpun: %d checks, %d failed\n", g_checks, g_fails);
     return g_fails ? 1 : 0;
 }

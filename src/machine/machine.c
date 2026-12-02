@@ -917,6 +917,9 @@ static int tape_leader_load(const char *path, bool verbose)
  *  - Only the current program level's PCR is set; SINTRAN starts a background program on
  *    level 1 (INIPRI "interrupt level (always = 1)"), the shell runs on the level it is on.
  *
+ * image_file NULL: no file with a Bank 2 (a :BPUN, which SINTRAN places in the same background
+ * segment); the 64K words behind page table 2 are zero, as for a one-bank :PROG.
+ *
  * Returns 0, or -1 when the 64K words at phys_base are not all memory.
  */
 int machine_prog_map_two_bank(const char *image_file, uint32_t phys_base, bool verbose)
@@ -946,7 +949,7 @@ int machine_prog_map_two_bank(const char *image_file, uint32_t phys_base, bool v
     {
         mms_write_physical_memory((int)(phys_base + a), 0, false);
     }
-    if (prog_load_bank2(image_file, phys_base, verbose) < 0)
+    if (image_file != NULL && prog_load_bank2(image_file, phys_base, verbose) < 0)
     {
         LOG(LOG_CAT_MACHINE, LOG_ERROR, "Error loading Bank 2 of '%s'\n", image_file);
         return -1;

@@ -277,6 +277,12 @@ static void test_truncated(void)
     }
     int rc = prog_load(p, false);
     CHECK(rc == -1, "truncated data must return -1, got %d", rc);
+    /* The text names the words the file lacks (FMAC-1920C:PROG taken off a disc by its length,
+     * 28791 bytes, lacks the last byte of word 177777B). */
+    CHECK(strstr(prog_last_error(), "000200B to 000203B") != NULL &&
+              strstr(prog_last_error(), "000201B") != NULL &&
+              strstr(prog_last_error(), "3 words short") != NULL,
+          "the text names the missing words: %s", prog_last_error());
     unlink(p);
 }
 

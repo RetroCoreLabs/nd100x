@@ -35,10 +35,12 @@
 static bool load_bpun_stream(FILE *, BPUN_Header *);
 
 
-/* Most-recently parsed BPUN header, captured on every successful LoadBPUN().
- * LoadBPUN()'s return value is only the (obsolete) bootstrap-loader "boot"
- * address; callers that need the real program entry ("start") or the "action"
- * autostart flag read them here. See GetLastBPUNHeader(). */
+/* Most-recently parsed BPUN header, captured on every successful bpun_load().
+ * Callers that need the program's start address (hdr.boot) or the "action" autostart flag read
+ * them here. hdr.start is where the bootstrap in the preamble lies, not the program:
+ * "164316/" deposits the bootstrap's words from 164316B, "164316!" starts it there, it reads
+ * the binary block and, when the checksum is right, leaves through its last two words,
+ * 125001 (JMP I *+1) and the address of the program. See bpun_get_last_header(). */
 static BPUN_Header s_last_bpun_header;
 static bool s_last_bpun_valid = false;
 
@@ -103,8 +105,8 @@ int bpun_load(const char *filename, bool verbose)
         LOG(LOG_CAT_LOADER, LOG_INFO, "FloMon: %d\n", bpun.isFloMon);
     }
 
-    /* Capture the full header so callers can read the real program entry
-     * (bpun.start) and the autostart flag (bpun.action). */
+    /* Capture the full header so callers can read the program's start address (bpun.boot) and
+     * the autostart flag (bpun.action). */
     s_last_bpun_header = bpun;
     s_last_bpun_valid = true;
 
@@ -261,7 +263,10 @@ static bool load_bpun_stream(FILE *bpun_stream, BPUN_Header *header)
                 disasm_addword(data_load_address, data_word);
             }
 
-            mms_write_physical_memory(data_load_address++, data_word, false);
+            /* As load_prog.c: written like a DMA, so that a block that reaches 177400B..177777B
+             * (MAC-1415C: 145000B..177777B) goes into memory and not into the page-table shadow
+             * memory, which answers the CPU there with paging off. */
+            mms_dma_write_physical_memory(data_load_address++, data_word);
 
             if (data_counter == 0)
             {

@@ -81,6 +81,14 @@
 static PROG_Header s_last_prog_header;
 static bool s_last_prog_valid = false;
 
+/* Why the last prog_load() / prog_load_bank2() failed, when the file is too short; "" otherwise. */
+static char s_last_error[256];
+
+const char *prog_last_error(void)
+{
+    return s_last_error;
+}
+
 bool prog_get_last_header(PROG_Header *out)
 {
     if (!s_last_prog_valid || !out)
@@ -138,6 +146,12 @@ static int load_bank(FILE *f, uint32_t phys_base, uint16_t first, uint16_t last,
         {
             LOG(LOG_CAT_LOADER, LOG_INFO, "PROG load: truncated %s (got %d of %d words)\n", label,
                 i, count);
+            snprintf(s_last_error, sizeof s_last_error,
+                     "%s needs words %06oB to %06oB; the file ends at word %06oB, %d words short. "
+                     "SINTRAN III loads whole pages, so the words come from the disc page after "
+                     "the end of the file; a file copied off the disc by its length has not got them",
+                     label, (unsigned)first, (unsigned)last, (unsigned)(uint16_t)(first + i),
+                     count - i);
             return -1;
         }
         uint16_t addr = (uint16_t)(first + i);
@@ -188,6 +202,7 @@ static bool read_header(FILE *f, PROG_Header *hdr)
  */
 int prog_load(const char *filename, bool verbose)
 {
+    s_last_error[0] = '\0';
     FILE *f = fopen(filename, "rb");
     if (!f)
     {
@@ -263,6 +278,7 @@ int prog_load(const char *filename, bool verbose)
  */
 int prog_load_bank2(const char *filename, uint32_t phys_base, bool verbose)
 {
+    s_last_error[0] = '\0';
     FILE *f = fopen(filename, "rb");
     if (!f)
     {

@@ -75,8 +75,8 @@ void disasm_addword(uint16_t addr, uint16_t myword);
 // ** BPUN **
 typedef struct
 {
-    uint16_t start;              /* octal start address for the program */
-    uint16_t boot;               /* octal value giving the start address of the bootstrap loader */
+    uint16_t start;              /* octal address before '/' (and '!'): where the preamble's bootstrap lies */
+    uint16_t boot;               /* start address of the program: the word after the bootstrap's 125001 (JMP I *+1) */
     uint16_t address;            /* Address where the binary load of the data will start */
     uint16_t checksum;           /* Checksum value */
     uint16_t calculatedChecksum; /* Calculated checksum for verification */
@@ -126,8 +126,7 @@ typedef enum
 
 /**
  * @brief Copy the header of the most recently loaded BPUN file into *out.
- * @details LoadBPUN() only returns the obsolete bootstrap-loader "boot"
- *          address, so callers that need the real program entry ("start") or
+ * @details boot is the program start; start is the preamble's bootstrap. Callers that need the program start ("boot") or
  *          the "action" autostart flag read them from here.
  * @param out Receives the cached header; untouched when the call fails.
  * @return true when a BPUN has been loaded successfully at least once and out
@@ -160,6 +159,12 @@ int bpun_bp_load(const char *bpfile);
  *         out is not NULL, false otherwise.
  */
 bool prog_get_last_header(PROG_Header *out);
+
+/**
+ * @brief Why the last :PROG load failed, when the file is shorter than its header says.
+ * @return The text, or "" when the last load did not fail that way.
+ */
+const char *prog_last_error(void);
 
 /**
  * @brief Load a SINTRAN :PROG image into physical memory and cache its header

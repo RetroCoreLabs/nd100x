@@ -179,6 +179,22 @@ bool bpun_get_last_header(BPUN_Header *out)
 /* Controllable :PROG header the shell reads via GetLastPROGHeader(). */
 static PROG_Header g_fake_prog;
 static bool g_fake_prog_valid = true;
+/* The stop at a privileged instruction (cpu_instr.c); no instruction runs here. */
+void cpu_set_privileged_stop(bool on)
+{
+    (void)on;
+}
+bool cpu_get_privileged_stop(uint16_t *p, uint16_t *instr)
+{
+    (void)p;
+    (void)instr;
+    return false;
+}
+/* The text of a short :PROG; the fake loads never fail that way. */
+const char *prog_last_error(void)
+{
+    return "";
+}
 bool prog_get_last_header(PROG_Header *out)
 {
     if (!g_fake_prog_valid || !out)
@@ -584,13 +600,14 @@ static void test_run_program_path(void)
     make_file(dir, "MAC.BPUN");
     make_file(dir, "hello.bpun");
 
-    /* Success path (action==0 autostart): resolve, load, enter at hdr.start,
-     * arm the CPU, ask caller to run. */
+    /* Success path (action==0 autostart): resolve, load, enter at hdr.boot (the address the
+     * preamble's bootstrap jumps to; hdr.start is the bootstrap), arm the CPU, ask the caller
+     * to run. */
     g_prog_load_calls = 0;
     g_fake_bpun_valid = true;
-    g_fake_bpun.start = 0164316; /* real program entry */
+    g_fake_bpun.start = 0164316; /* the bootstrap of the preamble */
     g_fake_bpun.hasStart = true; /* the preamble gave it */
-    g_fake_bpun.boot = 0;      /* obsolete bootstrap addr - must be ignored */
+    g_fake_bpun.boot = 070;      /* where the program starts (DITAP-1880D) */
     g_fake_bpun.action = 0;      /* autostart */
     g_run_mode = CPU_STOPPED;
     g_fake_regs.reg_STS = 0; /* gPIL = 0 */
@@ -605,8 +622,8 @@ static void test_run_program_path(void)
           "RUN-PROGRAM autostart must return SHELL_RESULT_RUN(%d), got %d", SHELL_RESULT_RUN,
           g_runprog_rc);
     CHECK(g_run_mode == CPU_RUNNING, "RUN-PROGRAM must arm CPU_RUNNING");
-    CHECK(g_fake_regs.reg[0][_P] == 0164316,
-          "RUN-PROGRAM must set gPC = hdr.start (0o164316), NOT boot; got 0o%o",
+    CHECK(g_fake_regs.reg[0][_P] == 070,
+          "RUN-PROGRAM must set gPC = hdr.boot (0o70), not the bootstrap; got 0o%o",
           g_fake_regs.reg[0][_P]);
 
     /* Case-insensitive resolution + omitted extension: "run mac" -> MAC.BPUN. */
@@ -624,7 +641,7 @@ static void test_run_program_path(void)
 
     /* Non-autostart image (action != 0): must NOT run; CPU held with P=start. */
     g_prog_load_calls = 0;
-    g_fake_bpun.start = 0100;
+    g_fake_bpun.boot = 0100;
     g_fake_bpun.action = 1;   /* non-zero -> OPCOM hold */
     g_run_mode = CPU_RUNNING; /* prove it gets set to STOPPED */
     g_fake_regs.reg[0][_P] = 0;
@@ -632,7 +649,7 @@ static void test_run_program_path(void)
     capture_stdout(run_runprog, NULL, sink, sizeof(sink));
     CHECK(g_runprog_rc == 0, "action!=0 must return 0 (stay at prompt), got %d", g_runprog_rc);
     CHECK(g_run_mode == CPU_STOPPED, "action!=0 must hold the CPU (CPU_STOPPED)");
-    CHECK(g_fake_regs.reg[0][_P] == 0100, "action!=0 must still set P = hdr.start");
+    CHECK(g_fake_regs.reg[0][_P] == 0100, "action!=0 must still set P = hdr.boot");
     g_fake_bpun.action = 0; /* restore for later cases */
 
     /* No start address in the file (empty preamble, as DMAC-1915G:BPUN): must NOT run, and

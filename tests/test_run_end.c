@@ -48,7 +48,7 @@ static void put_be16(FILE *f, uint16_t v)
 
 static void make_bpun(const char *path, uint16_t word)
 {
-    static const char pre[] = "\r\n001000/146101\r\n134021\r\n000001";
+    static const char pre[] = "\r\n164316/125001\r\n001000\r\n164316";
     FILE *f = fopen(path, "wb");
     fwrite(pre, 1, sizeof pre - 1, f);
     fputc('!', f);
@@ -148,11 +148,13 @@ int main(void)
         perror("mkdtemp");
         return 1;
     }
-    char leave[600], unknown[600];
+    char leave[600], unknown[600], priv[600];
     snprintf(leave, sizeof leave, "%s/LEAVE.BPUN", root);
     snprintf(unknown, sizeof unknown, "%s/UNKNOWN.BPUN", root);
     make_bpun(leave, 0153000);
     make_bpun(unknown, 0153145);
+    snprintf(priv, sizeof priv, "%s/PRIV.BPUN", root);
+    make_bpun(priv, 0150401); /* IOF */
 
     Nd100MachineSettings s;
     char why[256];
@@ -188,6 +190,14 @@ int main(void)
         check(run(unknown, (Mode)m, &res) == ND100_RUN_MON_STOP, what);
         snprintf(what, sizeof what, "%s: the stop notice names MON 145B", labels[m]);
         check(strstr(res.text, "145") != NULL, what);
+    }
+    {
+        /* SINTRAN ends a program at a privileged instruction; with no SINTRAN the CPU went on */
+        Nd100RunResult res;
+        check(run(priv, NO_HANDLER, &res) == ND100_RUN_MON_STOP &&
+                  strstr(res.text, "privileged instruction 150401B at P=001000B") != NULL,
+              "IOF: ND100_RUN_MON_STOP with a text naming the instruction and its address");
+        printf("  %s", res.text);
     }
     {
         Nd100RunResult res;

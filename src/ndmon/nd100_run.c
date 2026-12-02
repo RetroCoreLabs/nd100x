@@ -79,7 +79,9 @@ Nd100LoadResult nd100_run_load(const char *path, bool verbose, Nd100Loaded *out,
          * it always autostarts at its start address. */
         if (machine_program_load(BOOT_PROG, 0, path, verbose, 0, false) < 0)
         {
-            snprintf(why, whyn, "Could not load :PROG '%s' - not running.", path);
+            const char *short_file = prog_last_error();
+            snprintf(why, whyn, "Could not load :PROG '%s' - not running.%s%s%s", path,
+                     short_file[0] ? " " : "", short_file, short_file[0] ? "." : "");
             return ND100_LOAD_FAILED;
         }
         PROG_Header phdr;
@@ -108,21 +110,23 @@ Nd100LoadResult nd100_run_load(const char *path, bool verbose, Nd100Loaded *out,
         return ND100_LOAD_ARMED;
     }
 
-    /* Otherwise treat as :BPUN. LoadBPUN() returns only the obsolete
-     * bootstrap-loader "boot" address, which is NOT the program entry
-     * (e.g. MAC.BPUN has boot=0 but its real entry is start=0164316). The
-     * fopen pre-check above guards the file-not-found case; a genuinely corrupt
-     * image makes program_load() fail. */
+    /* Otherwise treat as :BPUN. The fopen pre-check above guards the file-not-found case; a
+     * genuinely corrupt image makes the load fail. */
     if (machine_program_load(BOOT_BPUN, 0, path, verbose, 0, false) < 0)
     {
         snprintf(why, whyn, "Could not load BPUN '%s' - not running.", path);
         return ND100_LOAD_FAILED;
     }
 
-    /* Per the :BPUN format: the program entry is the "start" field; the
-     * "action" field controls autostart - if action == 0 execution begins at
-     * start, otherwise the CPU stays in OPCOM (halted) with P = start. Read the
-     * real header (program_load left STARTADDR = boot, which is wrong here). */
+    /* The program starts at hdr.boot, the address the bootstrap of the preamble jumps through
+     * when it has read the block (load_bpun.c). hdr.start is the bootstrap itself, which reads
+     * the paper tape with IOX. Measured under SINTRAN III VSX/500 L on nd100x (lane 2):
+     * @LOAD-BINARY of a file whose bootstrap lies at 164316B and whose address is 000100B, with
+     * one program at 0 and another at 100B, ran the one at 100B; @GOTO-USER 164316 after
+     * @PLACE-BINARY MAC-1415C:BPUN stopped with PRIVILEGED INSTRUCTION at 164352B, the
+     * bootstrap's IOX (nd-lang docs/measurements/sintranx-stops-2026-12-02.md).
+     * The "action" field controls autostart: 0 starts the program, otherwise the CPU stays in
+     * OPCOM (halted) with P at the start address. */
     BPUN_Header hdr;
     if (!bpun_get_last_header(&hdr))
     {
@@ -143,10 +147,20 @@ Nd100LoadResult nd100_run_load(const char *path, bool verbose, Nd100Loaded *out,
         return ND100_LOAD_FAILED;
     }
 
-    out->start = hdr.start;
+    /* Page tables 1 and 2 as a :PROG gets them: SINTRAN III places a :BPUN in the same
+     * background segment. With paging off a program in 177400B..177777B (FMAC-1408D:BPUN starts
+     * at 177777B) would be fetched from the page-table shadow memory instead. Measured on lane 2:
+     * @LOAD-BINARY of a file that starts at 177770B ran from there (TBOOT2, the note above). */
+    if (machine_prog_map_two_bank(NULL, ND100_RUN_BANK2_PHYS_BASE, verbose) < 0)
+    {
+        snprintf(why, whyn, "Could not set up page tables for '%s' - not running.", path);
+        return ND100_LOAD_FAILED;
+    }
+
+    out->start = hdr.boot;
     out->action = hdr.action;
-    gPC = hdr.start; /* the real program entry (P register) */
-    nd100x_ndmon_program_loaded(path, hdr.start);
+    gPC = hdr.boot;
+    nd100x_ndmon_program_loaded(path, hdr.boot);
 
     if (hdr.action != 0)
     {
@@ -218,6 +232,10 @@ Nd100RunEnd nd100_run_execute(const Nd100RunRequest *req, Nd100RunResult *res)
     RunMon run_mon = {req, req->mon_handler ? req->mon_glue : &glue, false};
     cpu_set_mon_handler_ctx(run_mon_call, &run_mon);
 
+    /* SINTRAN III ends a program that runs a privileged instruction (lane 2, 2026-12-02:
+     * MACM-1718K:BPUN, "ERROR * 15B:44B ... Privileged instruction"). */
+    cpu_set_privileged_stop(true);
+
     /* The machine loop of nd100x.c: a slice, then the host's work, until the CPU stops. The
      * mode is read after the slice, as there, so the host's work runs once more after the
      * slice in which the program ended. */
@@ -241,6 +259,19 @@ Nd100RunEnd nd100_run_execute(const Nd100RunRequest *req, Nd100RunResult *res)
             run_mode = CPU_SHUTDOWN;
             end = ND100_RUN_ABORTED;
         }
+    }
+
+    uint16_t priv_p = 0, priv_instr = 0;
+    const bool priv = cpu_get_privileged_stop(&priv_p, &priv_instr);
+    cpu_set_privileged_stop(false);
+    if (priv && end != ND100_RUN_ABORTED)
+    {
+        snprintf(res->text, sizeof res->text,
+                 "\n[STOP] privileged instruction %06oB at P=%06oB\n", (unsigned)priv_instr,
+                 (unsigned)priv_p);
+        res->end = ND100_RUN_MON_STOP;
+        cpu_set_mon_handler_ctx(handler_before, context_before);
+        return res->end;
     }
 
     /* How it ended is read from the glue the calls went to: the host's with a host handler.
