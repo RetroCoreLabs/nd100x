@@ -843,6 +843,18 @@ if(ND100X_WITH_NDMON)
             LABELS "unit"
             ENVIRONMENT "ND100X_EXE=$<TARGET_FILE:nd100x>"
         )
+        # The shell's terminal is closed (a real pseudo-terminal; no such thing on Windows).
+        if(UNIX)
+            add_test(
+                NAME shell_hangup
+                COMMAND ${PYTHON_EXECUTABLE} ${ND100X_SOURCE_DIR}/tests/test_shell_hangup.py
+            )
+            set_tests_properties(shell_hangup PROPERTIES
+                TIMEOUT 120
+                LABELS "unit"
+                ENVIRONMENT "ND100X_EXE=$<TARGET_FILE:nd100x>"
+            )
+        endif()
     endif()
 endif()
 

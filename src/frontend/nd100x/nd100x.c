@@ -305,6 +305,18 @@ static void handle_crash(int sig)
 }
 #endif
 
+// The terminal is gone (SIGHUP): the run loops end, and with them the session, in order. 1, not the
+// signal's number: ND100_RUN_STOP_DUMP is another value of a run's stop flag.
+static volatile int s_hangup = 0;
+
+#ifndef _WIN32
+static void handle_hangup(int sig)
+{
+    (void)sig;
+    s_hangup = 1;
+}
+#endif
+
 static void register_signals(void)
 {
 #ifdef _WIN32
@@ -334,8 +346,11 @@ static void register_signals(void)
         perror("sigabrt");
         exit(1);
     }
-    // A closed terminal ends the run as Ctrl-C does.
-    (void)sigaction(SIGHUP, &sa, NULL);
+    // A closed terminal. Not SA_RESTART: the shell's read of its next line ends too.
+    struct sigaction hup;
+    memset(&hup, 0, sizeof(hup));
+    hup.sa_handler = handle_hangup;
+    (void)sigaction(SIGHUP, &hup, NULL);
 
     // A crash: the host terminal is put back from raw mode (the program's typed characters
     // are echoed by the emulated system, not by the host), then the signal does what it does
@@ -2170,6 +2185,7 @@ int main(int argc, char *argv[])
             Nd100RunRequest req;
             memset(&req, 0, sizeof req);
             req.tick = host_tick;
+            req.stop_flag = &s_hangup;
             Nd100RunResult res;
             (void)nd100_run_execute(&req, &res);
             if (res.text[0])
@@ -2184,6 +2200,10 @@ int main(int argc, char *argv[])
             else if (res.dump.why[0])
             {
                 fprintf(stderr, "[DUMP] none: %s\n", res.dump.why);
+            }
+            if (s_hangup)
+            {
+                break;
             }
             // The program started another one through 70B and ended; that one is loaded with
             // RUN-PROGRAM's loader and the machine runs on.
@@ -2222,7 +2242,7 @@ int main(int argc, char *argv[])
     }
     else
     {
-        while (run_mode != CPU_SHUTDOWN)
+        while (run_mode != CPU_SHUTDOWN && !s_hangup)
         {
             machine_run(5000);
             run_mode = cpu_get_run_mode();
@@ -2273,5 +2293,5 @@ int main(int argc, char *argv[])
     nd100x_cleanup();
 
     // exit with A register value from WAIT instruction
-    return (g_cpu_exit_code);
+    return s_hangup ? EXIT_SUCCESS : (g_cpu_exit_code);
 }

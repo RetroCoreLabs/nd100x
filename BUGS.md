@@ -807,6 +807,21 @@ against the clock, and that count changed on every one of 16 local runs (023446B
 it depends on host speed. Which count makes the dividend at 076626B negative was not caught; the
 two failing local runs printed no registers.
 
+### I2. TPE-MON B01 stops with "TPE42 The clock does not work" on a fast host (nd-lang BUGS.md P27)
+
+`nd120_tpe_pipe` and every boot of the TPE floppy on the default clock. **Cause, measured 2026-12-02:**
+TPE starts the clock (IOX 13 with 20001B), works, and 152,001 instructions later reads its count of clock
+pulses once (`LDD I` at 056347B, `SKP` pair at 030566B): 0 is the fatal error. The default clock
+(`--rtc=wall`) gives a pulse every 20 ms of host time, whatever the speed of the CPU; the CPU is not
+held to the speed of an ND-100. At 18.7 million instructions a second the 152,001 take 8 ms, so whether
+a pulse falls among them depends on the phase. On a real machine (0.5275 MIPS) they take 288 ms.
+
+Not new: the binary of 16 November fails the same way (10 of 80 runs, 4 at a time; 1,172,996 instructions, as in
+the failing runs of 2 December). With that binary: `--rtc=ticks` 0 of 16, `--throttle` 0 of 16 failed.
+
+Not fixed: the CPU speed and the clock agree only with `--rtc=ticks` or `--throttle`; wall clock and full speed
+together were chosen as the default (e3e93ee). Open: which of them a stand-alone program should get.
+
 ## Command line (`src/frontend/nd100x/nd100x.c`)
 
 ### L1. With `--config`, a `--scsiN` given on the command line is dropped without a word (fixed)
