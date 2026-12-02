@@ -228,7 +228,7 @@ void config_init(Config *config)
 }
 
 /* Parse a --boot argument into bootType + bootUnit.
- * Accepts the bare names (bp, bpun, tape, aout, prog, floppy, cdc, smd, wd,
+ * Accepts the bare names (bp, bpun, tape, aout, floppy, cdc, smd, wd,
  * scsi) plus an optional unit digit on the disk controllers: smd0-smd3,
  * wd0-wd1 and scsi0-scsi6. A bare "smd"/"wd"/"scsi" means unit 0. Prints its own error message
  * and returns false on an unknown name or an out-of-range unit.
@@ -1304,7 +1304,7 @@ void config_print_help(const char *prog_name)
     printf("nd100x %s (git %s, built %s)\n", ND100X_VERSION, ND100X_GIT_HASH, ND100X_BUILD_TIME);
     printf("Usage: %s [options]\n\n", prog_name);
     printf("Options:\n");
-    printf("  -b,      --boot=TYPE    Boot type (bp, bpun, tape, aout, prog, floppy,\n");
+    printf("  -b,      --boot=TYPE    Boot type (bp, bpun, tape, aout, floppy,\n");
     printf("                          smd[0-3], wd[0-1], scsi[0-6], cdc)\n");
     printf("                          smd/wd/scsi take an optional boot unit digit,\n");
     printf("                          e.g. --boot=smd1 or --boot=scsi2 (default: unit 0)\n");
@@ -1322,7 +1322,8 @@ void config_print_help(const char *prog_name)
     printf("                          mass storage address 0 into core 0 (needs --wd0/--wd1).\n");
     printf("                          cdc = LOAD button on the TSS cartridge disc: sector 0\n");
     printf("                          into core 0, start at 0 (needs --cdc=FILE).\n");
-    printf("  -i,      --image=FILE   Image file to load (bpun, tape, aout, prog, floppy;\n");
+    printf("  -i,      --image=FILE   Image file to load (bpun, tape, aout, floppy;\n");
+    printf("                          a SINTRAN :PROG runs in the shell: --shell, RUN-PROGRAM;\n");
     printf("                          --boot=cdc also demands one but never reads it)\n");
     printf("           --wd0=FILE     Winchester unit 0 disk image (default: WD0.IMG)\n");
     printf("           --wd1=FILE     Winchester unit 1 disk image (default: WD1.IMG)\n");
@@ -1473,7 +1474,7 @@ void config_print_help(const char *prog_name)
     printf("           --idle-count=N Sleep 1 ms after N instructions on level 0 with paging and\n");
     printf("                          interrupts on (idle SINTRAN). Default by boot type: 2000 for\n");
     printf("                          smd/scsi/wd/cdc, 50000 for floppy and directly loaded\n");
-    printf("                          programs (bpun, bp, aout, prog, tape). 0 = off, max 60000.\n");
+    printf("                          programs (bpun, bp, aout, tape). 0 = off, max 60000.\n");
     printf("                          Lower = less host CPU. Also [runtime] idle_count = N\n");
     printf("           --config=FILE  Machine configuration INI file (also --config FILE;\n");
     printf("                          there is no short form)\n");

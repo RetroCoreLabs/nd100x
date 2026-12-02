@@ -215,7 +215,7 @@ out of reach. `nd100x --help` prints the same thing.
   physical sector 0 of the `--cdc=FILE` image into core 0 and starts at
   address 0. (Quirk: argument validation currently still demands an
   `--image=` for this type; pass any file, it is not read.)
-* `prog`: SINTRAN `:PROG` loadable image.
+* A SINTRAN `:PROG` image is not a boot type: it runs in the shell (`--shell`, `RUN-PROGRAM`).
 * `aout`: BSD 2.11 a.out format.
 * `floppy`: Floppy disk boot.
 * `bp`: reserved (loader not implemented).

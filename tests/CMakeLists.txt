@@ -910,6 +910,16 @@ if(ND100X_WITH_NDMON)
             LABELS "unit"
             ENVIRONMENT "ND100X_EXE=$<TARGET_FILE:nd100x>"
         )
+        # The boot types of --help are those the parser takes.
+        add_test(
+            NAME boot_types
+            COMMAND ${PYTHON_EXECUTABLE} ${ND100X_SOURCE_DIR}/tests/test_boot_types.py
+        )
+        set_tests_properties(boot_types PROPERTIES
+            TIMEOUT 60
+            LABELS "unit"
+            ENVIRONMENT "ND100X_EXE=$<TARGET_FILE:nd100x>"
+        )
         # The shell's terminal is closed (a real pseudo-terminal; no such thing on Windows).
         if(UNIX)
             add_test(

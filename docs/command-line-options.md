@@ -12,12 +12,13 @@ The emulator supports the following command line options:
 Usage: build/bin/nd100x [options]
 
 Options:
-  -b,      --boot=TYPE    Boot type (bp, bpun, tape, aout, prog, floppy,
+  -b,      --boot=TYPE    Boot type (bp, bpun, tape, aout, floppy,
                           smd[0-3], wd[0-1], scsi[0-6], cdc)
                           smd/wd/scsi take an optional boot unit digit,
                           e.g. --boot=smd1 or --boot=scsi2 (default: unit 0)
                           See "Boot types" below for bpun vs tape vs cdc.
-  -i,      --image=FILE   Image file to load (bpun, tape, aout, prog, floppy;
+  -i,      --image=FILE   Image file to load (bpun, tape, aout, floppy;
+                          a SINTRAN :PROG runs in the shell: --shell, RUN-PROGRAM;
                           --boot=cdc also demands one but never reads it)
            --smd0=FILE    SMD unit 0 disk image (default: SMD0.IMG)
            --smd1=FILE    SMD unit 1 disk image (default: SMD1.IMG)
@@ -83,7 +84,7 @@ Options:
            --idle-count=N Sleep 1 ms after N instructions on level 0 with paging and
                           interrupts on (idle SINTRAN). Default by boot type: 2000 for
                           smd/scsi/wd/cdc, 50000 for floppy and directly loaded
-                          programs (bpun, bp, aout, prog, tape). 0 = off, max 60000.
+                          programs (bpun, bp, aout, tape). 0 = off, max 60000.
                           Lower = less host CPU. Also [runtime] idle_count = N
            --mms=N        MMU paging-system type: 1=MMS1 (NORD-10 / 4 page tables,
                           for NORD TSS), 2=MMS2 (16 page tables, default).
