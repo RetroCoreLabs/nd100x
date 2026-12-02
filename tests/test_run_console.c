@@ -26,6 +26,9 @@
  * thread) and the program on another. The program waits for input: another session's call goes
  * through meanwhile; a key ends the wait and the call gives that byte; or the host sets the stop
  * flag and makes the console's wait return, and the run is ABORTED.
+ * Cases 5 and 6: the same with the wait made in the handler, on the MON thread, as it was in
+ * 0342132: the other session's call waits too, and the abort ends the run as "the input has
+ * ended" (so the checks of 3 and 4 can fail).
  */
 #include <pthread.h>
 #include <stdint.h>
@@ -231,6 +234,9 @@ static void mon_run(void (*fn)(void *arg), void *arg)
     pthread_mutex_unlock(&g_mon.post);
 }
 
+/* 1: the wait is made on the MON thread, as before (cases 5 and 6). */
+static int g_wait_on_mon_thread;
+
 typedef struct GlueJob
 {
     Nd100MonGlue *glue;
@@ -241,6 +247,17 @@ static void glue_job(void *arg)
 {
     GlueJob *j = (GlueJob *)arg;
     nd100_mon_glue_call(j->glue, j->mon);
+    if (g_wait_on_mon_thread && j->glue->wait)
+    {
+        /* The wait as it was before (0342132): in the handler, on the MON thread; 0 stops the
+         * run by name there. */
+        const int got = j->glue->wait(j->glue->wait_context);
+        j->glue->wait = NULL;
+        if (!got)
+        {
+            nd100_mon_glue_input_ended(j->glue);
+        }
+    }
 }
 
 static void host_handler(void *context, uint16_t mon_number)
@@ -382,9 +399,11 @@ static int program_waits(void)
     return 0;
 }
 
-static void wait_case(const char *prog, int abort_it)
+static void wait_case(const char *prog, int abort_it, int on_mon_thread)
 {
-    printf("-- MON thread, the program waits; %s\n", abort_it ? "the host ends the run" : "a key comes");
+    printf("-- MON thread, the program waits%s; %s\n", on_mon_thread ? " on the MON thread" : "",
+           abort_it ? "the host ends the run" : "a key comes");
+    g_wait_on_mon_thread = on_mon_thread;
     g_run_done = g_other_done = 0;
     g_stop = 0;
     g_prog = prog;
@@ -397,7 +416,14 @@ static void wait_case(const char *prog, int abort_it)
     pthread_create(&run_tid, NULL, run_main, NULL);
     check(program_waits(), "the program waits for input");
     pthread_create(&other_tid, NULL, other_main, NULL);
-    check(wait_done(&g_other_done), "another session's call goes through meanwhile");
+    if (on_mon_thread)
+    {
+        check(!wait_done(&g_other_done), "another session's call does not go through: the check can fail");
+    }
+    else
+    {
+        check(wait_done(&g_other_done), "another session's call goes through meanwhile");
+    }
     if (abort_it)
     {
         __atomic_store_n(&g_stop, 1, __ATOMIC_RELEASE);
@@ -426,7 +452,12 @@ static void wait_case(const char *prog, int abort_it)
     }
     pthread_join(run_tid, NULL);
     pthread_join(other_tid, NULL);
-    if (abort_it)
+    if (abort_it && on_mon_thread)
+    {
+        check(g_end == ND100_RUN_MON_STOP && strstr(g_res.text, "input has ended") != NULL,
+              "the abort is not seen, the run stops with \"the input has ended\": the check can fail");
+    }
+    else if (abort_it)
     {
         check(g_end == ND100_RUN_ABORTED, "the run is ABORTED");
     }
@@ -495,8 +526,10 @@ int main(void)
     {
         pthread_t mon_tid;
         pthread_create(&mon_tid, NULL, mon_main, NULL);
-        wait_case(prog, 0);
-        wait_case(prog, 1);
+        wait_case(prog, 0, 0);
+        wait_case(prog, 1, 0);
+        wait_case(prog, 0, 1);
+        wait_case(prog, 1, 1);
         pthread_mutex_lock(&g_mon.lock);
         g_mon.quit = 1;
         pthread_cond_broadcast(&g_mon.cond);
