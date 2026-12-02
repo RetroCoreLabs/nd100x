@@ -825,6 +825,10 @@ a pulse falls among them depends on the phase. On a real machine (0.5275 MIPS) t
 Not new: the binary of 16 November fails the same way (10 of 80 runs, 4 at a time; 1,172,996 instructions, as in
 the failing runs of 2 December). With that binary: `--rtc=ticks` 0 of 16, `--throttle` 0 of 16 failed.
 
+The same cause, at INSTRUCTION-C03 (ND-110/CX): `** ERROR **: NO CLOCK INTERRUPT DURING CPU-CYCLE MEASUREMENT` in the
+header, 2 of 3 runs on the default clock, `--rtc=ticks` 0 of 2, `--throttle` 0 of 1 (2026-12-02). `tools/tpe_autorun.py`
+reported it as PASS until then, and the I1 lines too; it reports both as FAIL. No ctest or CI job runs that script.
+
 Not fixed: the CPU speed and the clock agree only with `--rtc=ticks` or `--throttle`; wall clock and full speed
 together were chosen as the default (e3e93ee). Open: which of them a stand-alone program should get.
 

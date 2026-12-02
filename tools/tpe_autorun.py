@@ -57,7 +57,7 @@ REFUSE = [
     "NO SUCH FILE NAME",
 ]
 # Substrings that mean a genuine test failure.
-FAIL = ["*** ERROR", "No interrupt generated", "FATAL", "FAILED", "MISMATCH"]
+FAIL = ["** ERROR", "TPE initialization error", "The clock does not work", "No interrupt generated", "FATAL", "FAILED", "MISMATCH"]
 
 
 def drive(image, cputype, program, setparams, run_cmd, timebox, post_replies):
@@ -131,9 +131,18 @@ def classify(text):
     for m in REFUSE:
         if m in text:
             return "SKIP", m
-    for m in FAIL:
-        if m in text:
-            return "FAIL", m
+    # Every line TPE reports, each text once, with the line behind it: the "*** TPE initialization
+    # error ***" banner alone does not say which.
+    lines = [ln.strip() for ln in text.replace("\r", "\n").split("\n") if ln.strip()]
+    found = []
+    for i, ln in enumerate(lines):
+        if any(m in ln for m in FAIL):
+            if ln.startswith("*** TPE") and i + 1 < len(lines):
+                ln = lines[i + 1]
+            if ln not in found:
+                found.append(ln)
+    if found:
+        return "FAIL", "; ".join(found)
     if "End of run" in text or "END OF RUN" in text or "End of test" in text or "END OF TEST" in text:
         return "PASS", ""
     return "INCONCLUSIVE", ""

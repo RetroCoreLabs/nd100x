@@ -106,6 +106,17 @@ if(NOT PLATFORM_WASM AND NOT PLATFORM_RISCV)
             TIMEOUT 120
             LABELS "unit;pipe"
         )
+        # The verdict of tools/tpe_autorun.py (it uses a pty: not on Windows).
+        if(NOT WIN32)
+            add_test(
+                NAME tpe_autorun_unit
+                COMMAND ${PYTHON_EXECUTABLE} ${ND100X_SOURCE_DIR}/tests/test_tpe_autorun.py
+            )
+            set_tests_properties(tpe_autorun_unit PROPERTIES
+                TIMEOUT 60
+                LABELS "unit"
+            )
+        endif()
         # The Backup Manager parameter-file rewrite the B02 install script does
         # (tools/installs/backup-manager-b02/bm_parameter.py), on bytes only.
         add_test(

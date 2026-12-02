@@ -142,7 +142,9 @@ if any test is classified `FAIL`.
 
 Classification markers (edit `RECIPES` / `FAIL` / `REFUSE` in the script to extend):
 
-- **FAIL**: `*** ERROR`, `No interrupt generated`, `FATAL`, `FAILED`, `MISMATCH`
+- **FAIL**: `** ERROR` (also inside `*** ERROR`), `TPE initialization error`, `The clock does not work`,
+  `No interrupt generated`, `FATAL`, `FAILED`, `MISMATCH`. Every such line is printed. Every program is FAIL today:
+  TPE-MON cannot clear IDENT on levels 8 to 11 (BUGS.md I1), and at times the clock lines of BUGS.md I2 come too.
 - **SKIP**: `MANUAL DISABLE switch is ON`, `No such command`, `NO SUCH FILE NAME`
 - **PASS**: reached `End of run` / `End of test`
 
