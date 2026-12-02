@@ -16,7 +16,6 @@
 #include "nd100_dump.h"
 #endif
 
-#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
@@ -34,10 +33,11 @@
 
 bool nd100_run_can_open(const char *path, char *why, size_t whyn)
 {
-    FILE *probe = fopen(path, "rb");
+    const char *reason = "";
+    FILE *probe = ndlib_open_image(path, &reason);
     if (!probe)
     {
-        snprintf(why, whyn, "Cannot open '%s': %s", path, strerror(errno));
+        snprintf(why, whyn, "Cannot open '%s': %s", path, reason);
         return false;
     }
     fclose(probe);
@@ -50,17 +50,18 @@ Nd100LoadResult nd100_run_load(const char *path, bool verbose, Nd100Loaded *out,
     memset(out, 0, sizeof *out);
     why[0] = '\0';
 
+    if (!cpu_bound())
+    {
+        snprintf(why, whyn, "Cannot load '%s': this thread works with no ND-100 CPU (cpu_bind)", path);
+        return ND100_LOAD_FAILED;
+    }
+
     /* Hard pre-check: program_load()/LoadBPUN() print an error but return 0 on
      * a failed fopen (STARTADDR stays 0), so their return value cannot be
      * trusted to gate execution. Verify the file is actually readable here so
      * we never arm the CPU on a file we could not open. */
     if (!nd100_run_can_open(path, why, whyn))
     {
-        return ND100_LOAD_FAILED;
-    }
-    if (!cpu_bound())
-    {
-        snprintf(why, whyn, "Cannot load '%s': this thread works with no ND-100 CPU (cpu_bind)", path);
         return ND100_LOAD_FAILED;
     }
 

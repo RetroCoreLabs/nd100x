@@ -27,9 +27,41 @@
  * distribution in the file COPYING); if not, see <http://www.gnu.org/licenses/>.
  */
 
+#include <errno.h>
+#include <stdio.h>
+#include <string.h>
+
 #include "ndlib_types.h"
 #include "ndlib_protos.h"
 
+#ifdef ND100X_WITH_NDMON
+#include <ndmon/mon_path.h>
+#endif
+
+/*
+ * Open a program image to read it, and never wait: with ndmonlib a FIFO, a socket or a device is
+ * refused. (Without ndmonlib - Windows, RISC-V and WASM releases - a FIFO waits for its writer.)
+ * NULL: not opened, *why the reason.
+ */
+FILE *ndlib_open_image(const char *filename, const char **why)
+{
+    errno = 0;
+#ifdef ND100X_WITH_NDMON
+    FILE *f = mon_host_open(filename, "rb");
+    if (!f && mon_host_not_plain(filename))
+    {
+        *why = "not a plain file";
+        return NULL;
+    }
+#else
+    FILE *f = fopen(filename, "rb");
+#endif
+    if (!f)
+    {
+        *why = strerror(errno);
+    }
+    return f;
+}
 
 /* Terminal raw-mode handling (console "cbreak" mode). */
 

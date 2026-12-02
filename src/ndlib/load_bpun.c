@@ -60,11 +60,11 @@ int bpun_load(const char *filename, bool verbose)
 {
     BPUN_Header bpun = {0};
 
-    FILE *bpun_stream = fopen(filename, "rb");
+    const char *why = "";
+    FILE *bpun_stream = ndlib_open_image(filename, &why);
     if (!bpun_stream)
     {
-        LOG(LOG_CAT_LOADER, LOG_ERROR, "Failed to open BPUN file '%s': %s\n", filename,
-            strerror(errno));
+        LOG(LOG_CAT_LOADER, LOG_ERROR, "Failed to open BPUN file '%s': %s\n", filename, why);
         return false;
     }
 

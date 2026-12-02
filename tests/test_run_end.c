@@ -31,6 +31,8 @@
 
 #include "nd100_run.h"
 #include "cpu_protos.h"
+#include "ndlib_types.h"
+#include "ndlib_protos.h"
 
 static int g_checks = 0;
 static int g_fails = 0;
@@ -420,6 +422,23 @@ int main(void)
                   "ND100_RUN_FAULT, the call and the address named"
                 : "the same on the program's thread");
         printf("  %d %s", (int)res.end, res.text);
+    }
+
+    /* A FIFO named as a program: refused, not waited for */
+    static const char *const names[] = {"FIFO.BPUN", "FIFO.PROG"};
+    for (int i = 0; i < 2; i++)
+    {
+        char fifo[600], load_why[512];
+        Nd100Loaded loaded;
+        snprintf(fifo, sizeof fifo, "%s/%s", root, names[i]);
+        check(mkfifo(fifo, 0600) == 0, "mkfifo");
+        fflush(stdout);
+        alarm(10); /* an open that waits ends the test */
+        check(nd100_run_load(fifo, false, &loaded, load_why, sizeof load_why) == ND100_LOAD_FAILED &&
+                  strstr(load_why, "not a plain file") != NULL,
+              names[i]);
+        check(i == 0 ? bpun_load(fifo, false) <= 0 : prog_load(fifo, false) == -1, "the loader alone");
+        alarm(0);
     }
 
     pthread_mutex_lock(&g_thread.lock);

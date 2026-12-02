@@ -203,11 +203,11 @@ static bool read_header(FILE *f, PROG_Header *hdr)
 int prog_load(const char *filename, bool verbose)
 {
     s_last_error[0] = '\0';
-    FILE *f = fopen(filename, "rb");
+    const char *why = "";
+    FILE *f = ndlib_open_image(filename, &why);
     if (!f)
     {
-        LOG(LOG_CAT_LOADER, LOG_ERROR, "Failed to open PROG file '%s': %s\n", filename,
-            strerror(errno));
+        LOG(LOG_CAT_LOADER, LOG_ERROR, "Failed to open PROG file '%s': %s\n", filename, why);
         return -1;
     }
 
@@ -279,11 +279,11 @@ int prog_load(const char *filename, bool verbose)
 int prog_load_bank2(const char *filename, uint32_t phys_base, bool verbose)
 {
     s_last_error[0] = '\0';
-    FILE *f = fopen(filename, "rb");
+    const char *why = "";
+    FILE *f = ndlib_open_image(filename, &why);
     if (!f)
     {
-        LOG(LOG_CAT_LOADER, LOG_ERROR, "Failed to open PROG file '%s': %s\n", filename,
-            strerror(errno));
+        LOG(LOG_CAT_LOADER, LOG_ERROR, "Failed to open PROG file '%s': %s\n", filename, why);
         return -1;
     }
     PROG_Header hdr;

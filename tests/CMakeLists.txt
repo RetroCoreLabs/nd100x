@@ -390,6 +390,7 @@ endif()
 add_executable(test_shell
     test_shell.c
     ${ND100X_SOURCE_DIR}/src/ndmon/nd100_run.c
+    ${ND100X_SOURCE_DIR}/src/ndlib/ndlib.c
 )
 
 target_include_directories(test_shell PRIVATE
@@ -422,6 +423,7 @@ add_test(NAME shell_tests COMMAND test_shell)
 # are tested without the machine or CPU.
 add_executable(test_load_prog
     test_load_prog.c
+    ${ND100X_SOURCE_DIR}/src/ndlib/ndlib.c
 )
 
 target_include_directories(test_load_prog PRIVATE
@@ -449,6 +451,7 @@ add_test(NAME load_prog_tests COMMAND test_load_prog)
 # (DMAC-1915G:BPUN) reports no start address.
 add_executable(test_load_bpun
     test_load_bpun.c
+    ${ND100X_SOURCE_DIR}/src/ndlib/ndlib.c
 )
 target_include_directories(test_load_bpun PRIVATE
     ${ND100X_SOURCE_DIR}/src/ndlib

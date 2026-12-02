@@ -312,6 +312,10 @@ else()
                    "(git submodule update --init external/ndmonlib); "
                    "MON in shell mode stops the program")
 endif()
+if(ND100X_WITH_NDMON)
+    target_link_libraries(ndlib PUBLIC mon) # mon_host_open (load_bpun.c, load_prog.c)
+    target_compile_definitions(ndlib PRIVATE ND100X_WITH_NDMON=1)
+endif()
 
 # ---------------------------------------------------------------------------
 # The ND-500, optionally, as a library inside this build.
