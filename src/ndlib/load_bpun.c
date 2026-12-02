@@ -41,8 +41,8 @@ static bool load_bpun_stream(FILE *, BPUN_Header *);
  * "164316/" deposits the bootstrap's words from 164316B, "164316!" starts it there, it reads
  * the binary block and, when the checksum is right, leaves through its last two words,
  * 125001 (JMP I *+1) and the address of the program. See bpun_get_last_header(). */
-static BPUN_Header s_last_bpun_header;
-static bool s_last_bpun_valid = false;
+ND_LAST_LOAD BPUN_Header s_last_bpun_header;
+ND_LAST_LOAD bool s_last_bpun_valid = false;
 
 /* Copy the last successfully parsed BPUN header into *out.
  * Returns false (and leaves *out untouched) if no BPUN has loaded yet. */

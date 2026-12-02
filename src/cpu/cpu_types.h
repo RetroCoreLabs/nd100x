@@ -2504,7 +2504,16 @@ typedef struct Nd100Cpu
     bool     tset_old_valid;
     uint16_t tset_old;
 
+    uint32_t memory_words; /* installed at the last clearing of the memory */
+
     uint8_t *ecc_latch; /* per word, g_nd_memsize bytes, made on the first simulated error */
+
+    /* Who answers the MON instruction (shell mode): the handler with a context goes first. Both
+     * NULL in normal execution. */
+    CpuMonHandler    mon_handler;
+    CpuMonHandlerCtx mon_handler_ctx;
+    void            *mon_context;
+    bool             program_started; /* the call being handled made the shell's starter take a program */
 
     /* A program run on its own: cpu_set_privileged_stop(). */
     bool     priv_stop_on;

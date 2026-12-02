@@ -78,11 +78,11 @@
  * keep the loader dependency-light, mirroring load_bpun.c. */
 
 /* Most-recently parsed :PROG header, for callers that need start/restart. */
-static PROG_Header s_last_prog_header;
-static bool s_last_prog_valid = false;
+ND_LAST_LOAD PROG_Header s_last_prog_header;
+ND_LAST_LOAD bool s_last_prog_valid = false;
 
 /* Why the last prog_load() / prog_load_bank2() failed, when the file is too short; "" otherwise. */
-static char s_last_error[256];
+ND_LAST_LOAD char s_last_error[256];
 
 const char *prog_last_error(void)
 {

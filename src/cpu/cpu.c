@@ -1384,13 +1384,22 @@ void cpu_set_type_from_env(void)
     }
 }
 
+/* Memory to zero: the words that are installed, and those that were at the last clearing. Nothing
+ * reaches a word above the installed size (cpu_mms.c checks every access). */
+static void clear_memory(void)
+{
+    const uint32_t words =
+        g_nd_memsize > ND100_CPU->memory_words ? g_nd_memsize : ND100_CPU->memory_words;
+    memset(g_volatile_memory.n_Array, 0, (size_t)words * sizeof(uint16_t));
+    ND100_CPU->memory_words = g_nd_memsize;
+}
+
 void cpu_init(bool debugger_enabled, int debugger_port)
 {
     memset(g_reg, 0, sizeof(struct CpuRegs)); /* an empty register set */
     ND100_CPU->is_set_up = true;
 
-    /* Initialize volatile memory to zero */
-    memset(&g_volatile_memory, 0, sizeof(g_volatile_memory));
+    clear_memory();
 
     cpu_setbit_sts_msb(STS_ND100_INDICATOR, 1);
     gCSR = 1 << 2; /* this bit sets the cache as not available */
@@ -1462,8 +1471,7 @@ int cpu_init_debugger(void)
 void cpu_reset(void)
 {
 
-    /* Initialize volatile memory to zero */
-    memset(&g_volatile_memory, 0, sizeof(g_volatile_memory));
+    clear_memory();
 
     // Reset registers (preserve debugger state across reset)
 #ifdef WITH_DEBUGGER

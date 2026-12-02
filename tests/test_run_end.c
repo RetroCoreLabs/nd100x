@@ -314,6 +314,26 @@ int main(void)
     }
 
     {
+        /* A program after one that used all of memory finds it zero */
+        Nd100Loaded loaded;
+        char load_why[512];
+        const uint32_t probes[] = {0, 0300000u, g_nd_memsize / 2u, g_nd_memsize - 1u};
+        int set = 0, zero = 0;
+        for (int i = 0; i < 4; i++)
+        {
+            set += Dbg_WritePhysicalMemory(probes[i], 0123456u) == 0 && Dbg_ReadPhysicalMemory(probes[i]) == 0123456;
+        }
+        const Nd100LoadResult lr = nd100_run_load(leave, false, &loaded, load_why, sizeof load_why);
+        for (int i = 0; i < 4; i++)
+        {
+            zero += Dbg_ReadPhysicalMemory(probes[i]) == 0;
+        }
+        check(set == 4 && lr == ND100_LOAD_ARMED && zero == 4, "a load clears all the installed memory");
+        Nd100RunResult res;
+        check(run(leave, NO_HANDLER, &res) == ND100_RUN_ENDED, "and the program runs");
+    }
+
+    {
         /* Which ends write a dump */
         Nd100RunResult res;
         char loop[600];

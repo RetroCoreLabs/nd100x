@@ -7000,22 +7000,15 @@ static void opcode_depo_deposit_memory(uint16_t operand)
     mms_write_physical_memory(fulladdress, gT, true);
 }
 
-/* Shell mode only (cpu_types.h, CpuMonHandler): NULL in normal execution. */
-static CpuMonHandler s_mon_handler = NULL;
-
 void cpu_set_mon_handler(CpuMonHandler handler)
 {
-    s_mon_handler = handler;
+    ND100_CPU->mon_handler = handler;
 }
-
-/* The handler with a context (cpu_types.h, CpuMonHandlerCtx); used before s_mon_handler. */
-static CpuMonHandlerCtx s_mon_handler_ctx = NULL;
-static void *s_mon_context = NULL;
 
 void cpu_set_mon_handler_ctx(CpuMonHandlerCtx handler, void *context)
 {
-    s_mon_handler_ctx = handler;
-    s_mon_context = context;
+    ND100_CPU->mon_handler_ctx = handler;
+    ND100_CPU->mon_context = context;
 }
 
 /*
@@ -7039,7 +7032,7 @@ void cpu_set_mon_handler_ctx(CpuMonHandlerCtx handler, void *context)
  */
 static bool shell_mon_from_iot(uint16_t operand)
 {
-    if ((operand & 0177600u) != 0161000u || (s_mon_handler_ctx == NULL && s_mon_handler == NULL))
+    if ((operand & 0177600u) != 0161000u || (ND100_CPU->mon_handler_ctx == NULL && ND100_CPU->mon_handler == NULL))
     {
         return false;
     }
@@ -7048,13 +7041,13 @@ static bool shell_mon_from_iot(uint16_t operand)
         return false;
     }
     uint16_t number = (uint16_t)(operand & 0177u);
-    if (s_mon_handler_ctx)
+    if (ND100_CPU->mon_handler_ctx)
     {
-        s_mon_handler_ctx(s_mon_context, number);
+        ND100_CPU->mon_handler_ctx(ND100_CPU->mon_context, number);
     }
     else
     {
-        s_mon_handler(number);
+        ND100_CPU->mon_handler(number);
     }
     return true;
 }
@@ -7063,9 +7056,9 @@ CpuMonHandlerCtx cpu_get_mon_handler_ctx(void **context)
 {
     if (context)
     {
-        *context = s_mon_context;
+        *context = ND100_CPU->mon_context;
     }
-    return s_mon_handler_ctx;
+    return ND100_CPU->mon_handler_ctx;
 }
 
 /**
@@ -7121,7 +7114,7 @@ static void opcode_mon_monitor_call(uint16_t operand)
                     dump_p = strtol(at + 1, NULL, 8);
             }
         }
-        if (dump_mon >= 0 && (int)(operand & 0xFFu) == dump_mon && (s_mon_handler || s_mon_handler_ctx || CURR_LEVEL == 1) &&
+        if (dump_mon >= 0 && (int)(operand & 0xFFu) == dump_mon && (ND100_CPU->mon_handler || ND100_CPU->mon_handler_ctx || CURR_LEVEL == 1) &&
             (dump_p < 0 || dump_p == (long)gPC))
         {
             FILE *df = fopen(dump_file, "wb");
@@ -7144,16 +7137,16 @@ static void opcode_mon_monitor_call(uint16_t operand)
         }
     }
 
-    if (s_mon_handler_ctx)
+    if (ND100_CPU->mon_handler_ctx)
     {
         /* The same, through the handler given with a context (sintranx, the shell's glue). */
-        s_mon_handler_ctx(s_mon_context, (uint16_t)(operand & 0xFFu));
+        ND100_CPU->mon_handler_ctx(ND100_CPU->mon_context, (uint16_t)(operand & 0xFFu));
     }
-    else if (s_mon_handler)
+    else if (ND100_CPU->mon_handler)
     {
         /* nd100x --shell / --monitor: no SINTRAN, ndmonlib answers the call. Bits 7-0 are
          * the call number (the opcode range is 153000-153377, so bit 8 is always 0 here). */
-        s_mon_handler((uint16_t)(operand & 0xFFu));
+        ND100_CPU->mon_handler((uint16_t)(operand & 0xFFu));
     }
     else
     {

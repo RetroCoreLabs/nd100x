@@ -36,6 +36,14 @@
 #include <stdbool.h>
 
 
+/* What the program loaders say of the file they loaded last is asked for by the thread that loaded
+ * it. ND100X_CPU_LOCAL: several programs may be loaded at a time, each by a thread of its own. */
+#ifdef ND100X_CPU_LOCAL
+#define ND_LAST_LOAD static _Thread_local
+#else
+#define ND_LAST_LOAD static
+#endif
+
 // ** KEYBOARD EVENTS **
 // Classified keyboard input produced by read_key_event(). Placed here rather
 // than in keyboard.h so the mkptypes-generated ndlib_protos.h - which declares

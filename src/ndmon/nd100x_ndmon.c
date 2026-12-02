@@ -127,9 +127,7 @@ static void ndmon_write_word(void *cpu, uint16_t word_addr, uint16_t val)
 /* The console ndmonlib writes the program's terminal bytes to, and reads them from once
  * nd100x_ndmon_set_input has given the input side (1B InByte). */
 static ConsoleIO s_console;
-/* The shell's starter, and whether it took a program on the call being handled. */
-static Nd100xNdmonStartProgram s_starter;
-static int s_started;
+static Nd100xNdmonStartProgram s_starter; /* the shell's */
 static Nd100xNdmonInputEnded s_input_ended;
 
 void nd100_mon_glue_call(void *context, uint16_t mon_number)
@@ -210,11 +208,11 @@ void nd100_mon_glue_call(void *context, uint16_t mon_number)
         }
     }
 
-    if (ctx.halt_requested && ctx.program_ended && s_started)
+    if (ctx.halt_requested && ctx.program_ended && ND100_CPU->program_started)
     {
         /* The program started another one (70B with a program name) and ends here, as under
          * SINTRAN III; the shell loads the next one when the machine loop stops. */
-        s_started = 0;
+        ND100_CPU->program_started = false;
         if (glue)
         {
             glue->program_ended = 1;
@@ -465,7 +463,7 @@ void nd100x_ndmon_program_loaded(const char *path, uint16_t start)
 static int ndmon_start_program(const char *name, const char *args)
 {
     const int r = s_starter ? s_starter(name, args) : -1;
-    s_started = (r == 0);
+    ND100_CPU->program_started = (r == 0);
     return r;
 }
 
