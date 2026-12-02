@@ -69,7 +69,10 @@ typedef enum Nd100RunEnd {
                             * stopped with no stop notice */
     ND100_RUN_MON_STOP,    /* a monitor call stopped it (Nd100RunResult.text says which) */
     ND100_RUN_ABORTED,     /* the caller's stop flag */
-    ND100_RUN_LOAD_FAILED  /* nd100_run_program only: not loaded, or a held :BPUN (why[]) */
+    ND100_RUN_LOAD_FAILED, /* nd100_run_program only: not loaded, or a held :BPUN (why[]) */
+    ND100_RUN_FAULT,       /* a privileged or an illegal instruction */
+    ND100_RUN_INPUT_ENDED, /* the program waits for input and none can come any more */
+    ND100_RUN_WATCHPOINT   /* a debugger's watchpoint (--watch) */
 } Nd100RunEnd;
 
 typedef struct Nd100RunRequest {
@@ -79,7 +82,9 @@ typedef struct Nd100RunRequest {
      * none. */
     void (*tick)(void *host);
     void *host;
-    volatile int *stop_flag;    /* set non-zero from any thread: the run ends (ABORTED). A
+    volatile int *stop_flag;    /* set non-zero from any thread: the run ends (ABORTED).
+                                 * ND100_RUN_STOP_DUMP: and a dump is written (a program that
+                                 * hangs and is ended by somebody else). A
                                  * program that waits for input is woken by its console: set the
                                  * flag, then make the console's wait return. */
     /* The CPU's MON handler for the run. NULL: the nd100_mon glue for `session`, collecting
@@ -91,11 +96,28 @@ typedef struct Nd100RunRequest {
      * run says so (ND100_RUN_MON_STOP with that text), and an input wait is tried again between
      * slices and never blocked. Not used when mon_handler is NULL. */
     Nd100MonGlue *mon_glue;
+    /* Every ndmonlib call the library makes itself (the dump's steps) is made as
+     * mon_enter(mon_host, fn, arg): the host runs fn(arg) on the thread that owns the SINTRAN state
+     * and returns what fn returned. fn never waits. NULL: fn(arg) on the caller's thread. The same
+     * as Nd500RunRequest has. */
+    int (*mon_enter)(void *mon_host, int (*fn)(void *arg), void *arg);
+    void *mon_host;
 } Nd100RunRequest;
+
+#define ND100_RUN_STOP_DUMP 2 /* a value of *stop_flag */
+
+/* How the dump of an ended program went (ndmonlib docs/dump-files.md): name ("EDI-001:DUMP") when
+ * one was written, why when one should have been and was not; both empty when the ending makes
+ * none, or without ndmonlib in the build. */
+typedef struct Nd100DumpResult {
+    char name[32];
+    char why[200];
+} Nd100DumpResult;
 
 typedef struct Nd100RunResult {
     Nd100RunEnd end;
     char text[4096];            /* the stop notice, as the shell printed it on stderr */
+    Nd100DumpResult dump;
 } Nd100RunResult;
 
 /* Run the loaded program until the CPU stops. Returns res->end. */

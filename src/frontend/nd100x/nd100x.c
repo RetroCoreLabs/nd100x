@@ -2177,6 +2177,14 @@ int main(int argc, char *argv[])
                 fputs(res.text, stderr);
                 fflush(stderr);
             }
+            if (res.dump.name[0])
+            {
+                fprintf(stderr, "[DUMP] %s\n", res.dump.name);
+            }
+            else if (res.dump.why[0])
+            {
+                fprintf(stderr, "[DUMP] none: %s\n", res.dump.why);
+            }
             // The program started another one through 70B and ended; that one is loaded with
             // RUN-PROGRAM's loader and the machine runs on.
             const bool next_pending = nd100x_shell_next_pending() != 0;

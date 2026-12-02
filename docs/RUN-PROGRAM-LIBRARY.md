@@ -85,13 +85,31 @@ The ND-500 side is nd500x `docs/RUN-PROGRAM-LIBRARY.md`.
    its own wait stops the program by name. A `wait` that answers `MON_WAIT_ABORTED` ends the run
    ABORTED too.
 
-10. **A privileged or an illegal instruction ends the run** (`ND100_RUN_MON_STOP`): no operating system
+10. **A privileged or an illegal instruction ends the run** (`ND100_RUN_FAULT`): no operating system
    is there to take the level 14 interrupt. An illegal one ends with the line SINTRAN III prints,
    `ERROR 24 AT      5; ILLEGAL INSTRUCTION` (the address after the instruction; lane 2, 2026-12-02).
    Illegal is every word the CPU has no instruction for, as for the interrupt itself; the ND-100
    Reference Manual (ND-06.014.2A, 3.3.9) names 1402XX, 1405XX, 1407XX, 1411XX, 1413XX, 1415XX,
    1417XX, 1421XX, 1423XX and 1425XX when they are not implemented. In a booted SINTRAN nothing
    changes.
+11. **The endings have names of their own.** `ND100_RUN_FAULT` (a privileged or illegal instruction),
+   `ND100_RUN_INPUT_ENDED` (the program waits for input and none can come) and `ND100_RUN_WATCHPOINT`
+   (`--watch`) were all `ND100_RUN_MON_STOP` before; that one is now only a monitor call that
+   stopped the program. The text is as before.
+12. **A dump of an ended program.** `ND100_RUN_FAULT`, `ND100_RUN_MON_STOP` and a stop flag of
+   `ND100_RUN_STOP_DUMP` leave `NAME-001:DUMP` in the user's SINTRAN folder; no other ending does, and
+   neither does a run with a host handler whose `mon_glue` was not given. The file, its form and what is
+   kept: ndmonlib `docs/dump-files.md`. `Nd100RunResult.dump` says how it went: `name`, or `why` (for example
+   that the session's user is not in `USERS.JSON`), or both empty. `end` and `text` do not change with it.
+   `src/ndmon/nd100_dump.c` reads the CPU on the thread that ran it; the session's part and the
+   writing are steps made through `Nd100RunRequest.mon_enter` (as `Nd500RunRequest` has it): one to
+   begin, one for each 256 KB, one to end.
+   `MEM`: pages of 2,048 bytes (1,024 words, high byte first); the space is the page table, `0`..`3` or
+   `0`..`F`; `R` is the first 64K words of physical memory when paging is off. `MAP`, version 1: 8 bytes an
+   entry, high byte first: a letter, a number, 2 bytes, 4 bytes: `C` the paging control register of a level,
+   `T` a page table entry that is not 0 (table, page, the 32-bit entry). `LAST` is there only
+   when the instruction ring is on. The call chain is the stop itself only: an ND-100 program has no
+   one form of a chain.
 
 ## Not done yet
 

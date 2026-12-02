@@ -117,6 +117,8 @@ Commands support prefix matching with hyphen-aware abbreviation:
 | HELP | HE, HELP |
 | LIST-FILES | LI-FI, LI, LIST, LIST-FILES |
 | RUN-PROGRAM | RU-PR, RUN, RU-PR |
+| SHELL-DUMPS | SH-DUMPS |
+| SHELL-DUMP <name> | SH-DU |
 | SHOW-REGISTERS | SH-RE, SHOW, SHOW-REGISTERS |
 | EXIT | EX, EXIT |
 

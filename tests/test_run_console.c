@@ -464,7 +464,7 @@ static void wait_case(const char *prog, int abort_it, int on_mon_thread)
     pthread_join(other_tid, NULL);
     if (abort_it && on_mon_thread)
     {
-        check(g_end == ND100_RUN_MON_STOP && strstr(g_res.text, "input has ended") != NULL,
+        check(g_end == ND100_RUN_INPUT_ENDED && strstr(g_res.text, "input has ended") != NULL,
               "the abort is not seen, the run stops with \"the input has ended\": the check can fail");
     }
     else if (abort_it)
@@ -883,7 +883,7 @@ int main(void)
         tc.can_wait = 1;
         Nd100RunResult res;
         const Nd100RunEnd end = run(prog, &tc, &res);
-        check(end == ND100_RUN_MON_STOP && strstr(res.text, "input has ended") != NULL,
+        check(end == ND100_RUN_INPUT_ENDED && strstr(res.text, "input has ended") != NULL,
               "session console that can wait, and no byte can come: the run stops, \"the input has ended\"");
     }
 

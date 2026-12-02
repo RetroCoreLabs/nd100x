@@ -24,4 +24,17 @@ if(ND100X_WITH_NDMON)
     target_link_libraries(nd100_mon PUBLIC mon)
     target_compile_definitions(nd100_mon PUBLIC ND100X_WITH_NDMON=1)
     target_link_libraries(nd100_run PUBLIC mon)
+    # the dump of an ended program; the version and the commit it names (VERS block), the commit
+    # taken when CMake is run
+    target_sources(nd100_run PRIVATE nd100_dump.c)
+    execute_process(COMMAND git -C ${CMAKE_CURRENT_SOURCE_DIR} describe --always --dirty
+                    OUTPUT_VARIABLE _nd100x_commit OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    if(_nd100x_commit)
+        set_property(SOURCE nd100_dump.c APPEND PROPERTY COMPILE_DEFINITIONS
+                     ND100X_DUMP_COMMIT="${_nd100x_commit}")
+    endif()
+    if(nd100x_VERSION)
+        set_property(SOURCE nd100_dump.c APPEND PROPERTY COMPILE_DEFINITIONS
+                     ND100X_DUMP_VERSION="${nd100x_VERSION}")
+    endif()
 endif()

@@ -36,6 +36,7 @@
 #include <ndmon/mon.h>
 #include <ndmon/mon_calling.h>
 #include <ndmon/mon_command.h>
+#include <ndmon/mon_dump.h>
 #include <ndmon/mon_config.h>
 #include <ndmon/mon_file_table.h>
 #include <ndmon/mon_xat.h>
@@ -104,6 +105,7 @@ void nd100_mon_glue_input_ended(Nd100MonGlue *glue)
     char why[96];
     snprintf(why, sizeof why, "the program waits for input on device %oB and the input has ended",
              (unsigned)glue->wait_device);
+    glue->input_ended = 1;
     gPC = (uint16_t)(gPC + 1u); /* ndmon_stop takes P after the MON; the wait set it back */
     ndmon_stop(glue, glue->wait_mon, why, false);
 }
@@ -277,6 +279,10 @@ void nd100_mon_glue_call(void *context, uint16_t mon_number)
             /* The nd100x shell's own terminal: its host tells when the input has ended. */
             if (s_input_ended && s_input_ended(s_console.context))
             {
+                if (glue)
+                {
+                    glue->input_ended = 1;
+                }
                 ndmon_stop(glue, mon_number, ended_why, false);
                 return;
             }
@@ -292,6 +298,10 @@ void nd100_mon_glue_call(void *context, uint16_t mon_number)
              * work between slices, as for the shell. */
             if (con->line_gone && con->line_gone(con->context))
             {
+                if (glue)
+                {
+                    glue->input_ended = 1;
+                }
                 ndmon_stop(glue, mon_number, ended_why, false);
                 return;
             }
@@ -408,6 +418,11 @@ void nd100x_ndmon_parity(int argc, char **argv)
     mon_parity_command(stdout, "SHELL-PARITY", argc - 1, argv + 1, 0);
 }
 
+void nd100x_ndmon_dump(int argc, char **argv)
+{
+    (void)mon_dump_command(stdout, argc, argv);
+}
+
 bool nd100x_ndmon_is_side_file(const char *name)
 {
     return mon_xat_is_side_file(name);
@@ -489,6 +504,13 @@ void nd100x_ndmon_set_terminal_type(int argc, char **argv)
 void nd100x_ndmon_get_terminal_type(void)
 {
     nd100x_ndmon_set_terminal_type(0, NULL);
+}
+
+void nd100x_ndmon_dump(int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+    printf("This nd100x was built without ndmonlib: no dumps are written.\n");
 }
 
 void nd100x_ndmon_parity(int argc, char **argv)

@@ -14,6 +14,8 @@
  * each run three ways: with no host handler (the library's own glue), with a host handler that
  * makes the call on a second thread and gives its glue in Nd100RunRequest.mon_glue, and with a
  * host handler and no mon_glue (the end is not known, and the run says so).
+ *
+ * Also which ends write a dump (nd100_dump.h), and what is in it.
  */
 #include <pthread.h>
 #include <stdint.h>
@@ -21,6 +23,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+
+#include <dirent.h>
+#include <sys/stat.h>
+#include <ndmon/mon_config.h>
+#include <ndmon/mon_dump.h>
 
 #include "nd100_run.h"
 #include "cpu_protos.h"
@@ -118,6 +125,77 @@ typedef enum Mode
 } Mode;
 
 static HostThread g_thread;
+static volatile int *g_stop;   /* Nd100RunRequest.stop_flag of the next run */
+static int g_steps;            /* the run library's own ndmonlib steps (mon_enter) */
+
+static int host_enter(void *host, int (*fn)(void *arg), void *arg)
+{
+    (void)host;
+    g_steps++;
+    return fn(arg);
+}
+
+/* How many .DUMP files the folder holds. */
+static int dumps(const char *dir)
+{
+    int n = 0;
+    DIR *const d = opendir(dir);
+    const struct dirent *e;
+    while (d && (e = readdir(d)) != NULL)
+    {
+        const size_t len = strlen(e->d_name);
+        n += len > 5 && strcmp(&e->d_name[len - 5], ".DUMP") == 0;
+    }
+    if (d)
+    {
+        closedir(d);
+    }
+    return n;
+}
+
+/* The dump file: its text holds `line`, its blocks are good, and memory at 001000B is `word`
+ * (page 0 of page table 1, where the loader puts the program). */
+static int dump_holds(const char *path, const char *line, unsigned word)
+{
+    static uint8_t bytes[4000000];
+    char why[200] = "";
+    MonDumpFile f;
+    MonDumpBlock b;
+    FILE *const in = fopen(path, "rb");
+    const size_t n = in ? fread(bytes, 1, sizeof bytes, in) : 0;
+    if (in)
+    {
+        fclose(in);
+    }
+    if (mon_dump_file_open(&f, bytes, n, why, sizeof why) != 0)
+    {
+        printf("  %s: %s\n", path, why);
+        return 0;
+    }
+    char text[20000];
+    snprintf(text, sizeof text, "%.*s", (int)(f.text_end - f.text_at), (const char *)&bytes[f.text_at]);
+    if (strstr(text, line) == NULL)
+    {
+        printf("  not there: %s\n%s\n", line, text);
+        return 0;
+    }
+    int blocks = 0;
+    int r;
+    while ((r = mon_dump_file_next(&f, &b, why, sizeof why)) == 1 && b.crc_ok)
+    {
+        blocks++;
+    }
+    const uint8_t *page = NULL;
+    uint32_t size = 0;
+    bool zero = false;
+    if (r != 0 || blocks < 11 || mon_dump_file_find(&f, "MEM ", &b, why, sizeof why) != 1 ||
+        mon_dump_memory_page(&b, '1', 0, &page, &size, &zero) != 1 || !page || size != 2048)
+    {
+        printf("  %d blocks, %s\n%s\n", blocks, why, text);
+        return 0;
+    }
+    return ((unsigned)page[2 * 01000] << 8 | page[2 * 01000 + 1]) == word;
+}
 
 static Nd100RunEnd run(const char *path, Mode mode, Nd100RunResult *res)
 {
@@ -128,6 +206,8 @@ static Nd100RunEnd run(const char *path, Mode mode, Nd100RunResult *res)
 
     Nd100RunRequest req;
     memset(&req, 0, sizeof req);
+    req.stop_flag = g_stop;
+    req.mon_enter = host_enter;
     if (mode != NO_HANDLER)
     {
         req.mon_handler = host_handler;
@@ -173,6 +253,17 @@ int main(void)
         perror("chdir");
         return 1;
     }
+    char user_dir[600], dump[700];
+    snprintf(user_dir, sizeof user_dir, "%s/SYSTEM", root);
+    snprintf(dump, sizeof dump, "%s/USERS.JSON", root);
+    FILE *const users = fopen(dump, "w");
+    if (!users)
+    {
+        perror(dump);
+        return 1;
+    }
+    fputs("{\"users\": [{\"name\": \"SYSTEM\", \"directory_index\": 0, \"user_index\": 1}]}", users);
+    fclose(users);
     nd100x_ndmon_enable(NULL, NULL, root, "SYSTEM");
 
     pthread_mutex_init(&g_thread.lock, NULL);
@@ -195,9 +286,9 @@ int main(void)
     {
         /* SINTRAN ends a program at a privileged instruction; with no SINTRAN the CPU went on */
         Nd100RunResult res;
-        check(run(priv, NO_HANDLER, &res) == ND100_RUN_MON_STOP &&
+        check(run(priv, NO_HANDLER, &res) == ND100_RUN_FAULT &&
                   strstr(res.text, "privileged instruction 150401B at P=001000B") != NULL,
-              "IOF: ND100_RUN_MON_STOP with a text naming the instruction and its address");
+              "IOF: ND100_RUN_FAULT with a text naming the instruction and its address");
         printf("  %s", res.text);
     }
     {
@@ -208,8 +299,8 @@ int main(void)
             Nd100RunResult res;
             char what[200];
             make_bpun(illegal, words[i]);
-            snprintf(what, sizeof what, "%06oB: ND100_RUN_MON_STOP with SINTRAN's line", words[i]);
-            check(run(illegal, NO_HANDLER, &res) == ND100_RUN_MON_STOP &&
+            snprintf(what, sizeof what, "%06oB: ND100_RUN_FAULT with SINTRAN's line", words[i]);
+            check(run(illegal, NO_HANDLER, &res) == ND100_RUN_FAULT &&
                       strcmp(res.text, "\n  ERROR 24 AT   1001; ILLEGAL INSTRUCTION\n") == 0, what);
         }
         Nd100RunResult res;
@@ -220,6 +311,52 @@ int main(void)
         check(run(leave, HOST_HANDLER_NO_GLUE, &res) == ND100_RUN_MON_STOP &&
                   strstr(res.text, "mon_glue") != NULL,
               "host handler without mon_glue: ND100_RUN_MON_STOP with a text naming mon_glue");
+    }
+
+    {
+        /* Which ends write a dump */
+        Nd100RunResult res;
+        char loop[600];
+        volatile int stop = 0;
+        snprintf(loop, sizeof loop, "%s/LOOP.BPUN", root);
+        make_bpun(loop, 0124000); /* JMP * */
+        int have = dumps(user_dir);
+        g_steps = 0;
+        check(run(leave, NO_HANDLER, &res) == ND100_RUN_ENDED && !res.dump.name[0] && !res.dump.why[0] &&
+                  dumps(user_dir) == have && g_steps == 0,
+              "MON 0B: no dump, and no step of one");
+        check(run(unknown, NO_HANDLER, &res) == ND100_RUN_MON_STOP &&
+                  strncmp(res.dump.name, "UNKNOWN-0", 9) == 0 && dumps(user_dir) == ++have && g_steps >= 3,
+              "a monitor call stopped by name: a dump, in steps of their own (mon_enter)");
+        check(run(priv, NO_HANDLER, &res) == ND100_RUN_FAULT && res.dump.name[0] && dumps(user_dir) == ++have,
+              "a privileged instruction: a dump");
+        snprintf(dump, sizeof dump, "%s/%.*s.DUMP", user_dir, (int)strcspn(res.dump.name, ":"), res.dump.name);
+        struct stat st;
+        check(stat(dump, &st) == 0 && (st.st_mode & 0777) == 0600 &&
+                  dump_holds(dump, "privileged instruction 150401B", 0150401) &&
+                  dump_holds(dump, "001000B  150401B", 0150401) && dump_holds(dump, "P=1000B", 0150401),
+              "its report, its blocks and the program's memory; readable by its user only");
+        make_bpun(illegal, 0140177);
+        check(run(illegal, NO_HANDLER, &res) == ND100_RUN_FAULT && res.dump.name[0] && dumps(user_dir) == ++have,
+              "an illegal instruction: a dump");
+        snprintf(dump, sizeof dump, "%s/%.*s.DUMP", user_dir, (int)strcspn(res.dump.name, ":"), res.dump.name);
+        check(dump_holds(dump, "001000B  140177B", 0140177), "which names the instruction itself");
+        g_stop = &stop;
+        stop = 1;
+        check(run(loop, NO_HANDLER, &res) == ND100_RUN_ABORTED && !res.dump.name[0] && !res.dump.why[0] &&
+                  dumps(user_dir) == have,
+              "the stop flag: no dump");
+        stop = ND100_RUN_STOP_DUMP;
+        check(run(loop, NO_HANDLER, &res) == ND100_RUN_ABORTED && res.dump.name[0] && dumps(user_dir) == ++have,
+              "the stop flag with ND100_RUN_STOP_DUMP: a dump");
+        g_stop = NULL;
+        check(run(leave, HOST_HANDLER_NO_GLUE, &res) == ND100_RUN_MON_STOP && !res.dump.name[0] &&
+                  dumps(user_dir) == have,
+              "an end that is not known: no dump");
+        mon_config_set_current_user("NOBODY");
+        check(run(priv, NO_HANDLER, &res) == ND100_RUN_FAULT && !res.dump.name[0] &&
+                  strstr(res.dump.why, "NOBODY") && strstr(res.text, "privileged") && dumps(user_dir) == have,
+              "a user that does not exist: no dump, the reason, the same end and text");
     }
 
     pthread_mutex_lock(&g_thread.lock);

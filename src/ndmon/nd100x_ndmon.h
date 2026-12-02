@@ -37,6 +37,8 @@ typedef struct Nd100MonGlue {
     char stop_text[4096];       /* the stop notice of the call that stopped the program */
     int program_ended;          /* the last halt was the program's own end (MON 0B, or 70B
                                  * starting another program), as Nd500MonGlue has it */
+    int input_ended;            /* the program was stopped since it waits for input that cannot
+                                 * come */
     /* The call waits for input and has not been committed (P is back at its MON): the wait of
      * the session's console, for the thread that runs the program. nd100_run_execute makes it,
      * after the handler has returned. NULL: no wait to make. The handler sets it; it is not
@@ -112,6 +114,11 @@ void nd100x_ndmon_get_terminal_type(void);
  * as nd500x's shell and the ndparity program); ADD, STRIP and CHECK take host file names, as
  * this shell's other commands do. ndmonlib docs/parity.md. */
 void nd100x_ndmon_parity(int argc, char **argv);
+
+/* SHELL-DUMPS (no argument: the dumps of the user's ended programs) and SHELL-DUMP <name> (the
+ * report of one): the shell's own commands, not SINTRAN's. argv[0] is the command word. Done by
+ * ndmonlib (mon_dump_command), the same code as nd500x's shell. ndmonlib docs/dump-files.md. */
+void nd100x_ndmon_dump(int argc, char **argv);
 
 /* True for a host file name that is a side file NAME.TYPE.xat (or .xat.bad, .xat.tmp), which
  * holds a file's keys such as "ndfs.parity" and is never a file of its own: ndmonlib

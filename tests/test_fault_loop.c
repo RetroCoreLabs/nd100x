@@ -85,7 +85,7 @@ static int child(int fetch_fault, int what)
     req.stop_flag = &stop;
     static Nd100RunResult res;
     /* An illegal word ends the run by itself; only the fetch fault goes on until the stop. */
-    const Nd100RunEnd want = fetch_fault ? ND100_RUN_ABORTED : ND100_RUN_MON_STOP;
+    const Nd100RunEnd want = fetch_fault ? ND100_RUN_ABORTED : ND100_RUN_FAULT;
     return nd100_run_execute(&req, &res) == want ? 0 : 1;
 }
 

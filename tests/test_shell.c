@@ -94,6 +94,11 @@ void nd100x_ndmon_get_terminal_type(void)
 static int g_parity_calls = 0;
 static int g_parity_argc = 0;
 static char g_parity_last[64];
+void nd100x_ndmon_dump(int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+}
 void nd100x_ndmon_parity(int argc, char **argv)
 {
     g_parity_calls++;

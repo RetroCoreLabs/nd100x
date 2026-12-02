@@ -12,6 +12,9 @@
  * given as a callback.
  */
 #include "nd100_run.h"
+#ifdef ND100X_WITH_NDMON
+#include "nd100_dump.h"
+#endif
 
 #include <errno.h>
 #include <stdio.h>
@@ -237,6 +240,91 @@ static void run_mon_call(void *context, uint16_t mon_number)
     }
 }
 
+#ifdef ND100X_WITH_NDMON
+/* ---- The dump (nd100_dump.h) ---- */
+
+typedef struct RunDump
+{
+    const Nd100RunRequest *req;
+    MonDump *dump;
+    MonDumpResult result;
+} RunDump;
+
+static int run_dump_begin(void *arg)
+{
+    RunDump *a = (RunDump *)arg;
+    return mon_dump_begin(a->dump, a->req->session, &a->result);
+}
+
+static int run_dump_piece(void *arg)
+{
+    RunDump *a = (RunDump *)arg;
+    return mon_dump_write_piece(a->dump, &a->result);
+}
+
+static int run_dump_end(void *arg)
+{
+    RunDump *a = (RunDump *)arg;
+    mon_dump_end(a->dump, &a->result);
+    return 0;
+}
+
+static int run_mon(const Nd100RunRequest *req, int (*fn)(void *arg), void *arg)
+{
+    return req->mon_enter ? req->mon_enter(req->mon_host, fn, arg) : fn(arg);
+}
+
+/* The CPU's part and the bytes on this thread; the session's part and the writing, a piece at a
+ * time, where the host runs the ndmonlib calls. Nothing here changes how the run ended. */
+static void run_dump(const Nd100RunRequest *req, Nd100RunResult *res, uint16_t at)
+{
+    RunDump a = {req, mon_dump_new(MON_DUMP_KIND_ND100), {"", ""}};
+    if (!a.dump)
+    {
+        snprintf(res->dump.why, sizeof res->dump.why, "no memory for it");
+        return;
+    }
+    nd100_dump_cpu(a.dump, res, at);
+    int r = run_mon(req, run_dump_begin, &a);
+    if (r == 0)
+    {
+        r = mon_dump_assemble(a.dump, &a.result);
+    }
+    while (r == 0)
+    {
+        r = run_mon(req, run_dump_piece, &a) == 1 ? 0 : 1;
+    }
+    (void)run_mon(req, run_dump_end, &a);
+    mon_dump_free(a.dump);
+    snprintf(res->dump.name, sizeof res->dump.name, "%s", a.result.name);
+    snprintf(res->dump.why, sizeof res->dump.why, "%s", a.result.why);
+}
+#endif
+
+/* The end of every run: the ending, its dump, and the handler the CPU had. `at`: address of the
+ * instruction that ended the program. */
+static Nd100RunEnd run_finish(const Nd100RunRequest *req, Nd100RunResult *res, Nd100RunEnd end,
+                              uint16_t at, CpuMonHandlerCtx handler_before, void *context_before)
+{
+    res->end = end;
+#ifdef ND100X_WITH_NDMON
+    /* A host handler without its glue: the program's own end cannot be told from a stop. */
+    const bool known = !req->mon_handler || req->mon_glue;
+    const bool asked = req->stop_flag &&
+                       __atomic_load_n(req->stop_flag, __ATOMIC_ACQUIRE) == ND100_RUN_STOP_DUMP;
+    if (end == ND100_RUN_FAULT || (end == ND100_RUN_MON_STOP && known) ||
+        (end == ND100_RUN_ABORTED && asked))
+    {
+        run_dump(req, res, at);
+    }
+#else
+    (void)req;
+    (void)at;
+#endif
+    cpu_set_mon_handler_ctx(handler_before, context_before);
+    return end;
+}
+
 Nd100RunEnd nd100_run_execute(const Nd100RunRequest *req, Nd100RunResult *res)
 {
     memset(res, 0, sizeof *res);
@@ -303,9 +391,7 @@ Nd100RunEnd nd100_run_execute(const Nd100RunRequest *req, Nd100RunResult *res)
         snprintf(res->text, sizeof res->text,
                  "\n[STOP] privileged instruction %06oB at P=%06oB\n", (unsigned)priv_instr,
                  (unsigned)priv_p);
-        res->end = ND100_RUN_MON_STOP;
-        cpu_set_mon_handler_ctx(handler_before, context_before);
-        return res->end;
+        return run_finish(req, res, ND100_RUN_FAULT, priv_p, handler_before, context_before);
     }
 
     if (illegal && end != ND100_RUN_ABORTED)
@@ -314,9 +400,8 @@ Nd100RunEnd nd100_run_execute(const Nd100RunRequest *req, Nd100RunResult *res)
          * 2026-12-02, 140177B, 141100B and 142501B: the program is ended and the @ is back). */
         snprintf(res->text, sizeof res->text, "\n  ERROR 24 AT%7o; ILLEGAL INSTRUCTION\n",
                  (unsigned)illegal_p);
-        res->end = ND100_RUN_MON_STOP;
-        cpu_set_mon_handler_ctx(handler_before, context_before);
-        return res->end;
+        return run_finish(req, res, ND100_RUN_FAULT, (uint16_t)(illegal_p - 1u), handler_before,
+                          context_before);
     }
 
     /* How it ended is read from the glue the calls went to: the host's with a host handler.
@@ -335,16 +420,14 @@ Nd100RunEnd nd100_run_execute(const Nd100RunRequest *req, Nd100RunResult *res)
         cpu_get_last_watch_hit(&waddr, &wwrite, &wpc);
         snprintf(res->text, sizeof res->text, "watchpoint: %s of %06oB at P=%06oB\n",
                  wwrite ? "write" : "read", (unsigned)waddr, (unsigned)wpc);
-        res->end = ND100_RUN_MON_STOP;
-        cpu_set_mon_handler_ctx(handler_before, context_before);
-        return res->end;
+        return run_finish(req, res, ND100_RUN_WATCHPOINT, wpc, handler_before, context_before);
     }
 #endif
     if (end_glue)
     {
         if (end != ND100_RUN_ABORTED && end_glue->stop_text[0] && !end_glue->program_ended)
         {
-            end = ND100_RUN_MON_STOP;
+            end = end_glue->input_ended ? ND100_RUN_INPUT_ENDED : ND100_RUN_MON_STOP;
         }
         snprintf(res->text, sizeof res->text, "%s", end_glue->stop_text);
     }
@@ -355,10 +438,9 @@ Nd100RunEnd nd100_run_execute(const Nd100RunRequest *req, Nd100RunResult *res)
                  "nd100_run: the CPU stopped, and the host handler's glue was not given "
                  "(Nd100RunRequest.mon_glue): whether it was the program's own end is not known\n");
     }
-    res->end = end;
-
-    cpu_set_mon_handler_ctx(handler_before, context_before);
-    return end;
+    /* P stands after the MON that stopped the program; elsewhere it is the next instruction. */
+    const uint16_t at = (end == ND100_RUN_MON_STOP) ? (uint16_t)(gPC - 1u) : gPC;
+    return run_finish(req, res, end, at, handler_before, context_before);
 }
 
 Nd100RunEnd nd100_run_program(const Nd100RunRequest *req, const char *path, Nd100RunResult *res,

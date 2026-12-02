@@ -84,6 +84,7 @@ static int cmd_show_regs(const char *nd100_root, int argc, char **argv);
 static int cmd_radix(const char *nd100_root, int argc, char **argv);
 static int cmd_set_terminal_type(const char *nd100_root, int argc, char **argv);
 static int cmd_get_terminal_type(const char *nd100_root, int argc, char **argv);
+static int cmd_shell_dump(const char *nd100_root, int argc, char **argv);
 static int cmd_shell_parity(const char *nd100_root, int argc, char **argv);
 
 // clang-format off
@@ -95,6 +96,8 @@ static ShellCommand commands[] = {
     {"RADIX",         "RA",   "Show or set the radix numbers are printed in (octal, decimal, hex)", cmd_radix},
     {"SET-TERMINAL-TYPE", "SE-TE-TY", "SET-TERMINAL-TYPE [<term>],<type> - set the type; with no type, list the types of the VTM file", cmd_set_terminal_type},
     {"GET-TERMINAL-TYPE", "GE-TE-TY", "Show the terminal type", cmd_get_terminal_type},
+    {"SHELL-DUMPS",   "SH-DUMPS", "SHELL-DUMPS - the dumps of the user's ended programs (nd100x's own command, not SINTRAN)", cmd_shell_dump},
+    {"SHELL-DUMP",    "SH-DU", "SHELL-DUMP <name> - the report of a dump (nd100x's own command, not SINTRAN)", cmd_shell_dump},
     {"SHELL-PARITY",  "SH-PA", "SHELL-PARITY ADD|STRIP|CHECK <file>... | COPY-IN <pc-file> <(user)name:type> | COPY-OUT <(user)name:type> <pc-file> - even parity in bit 7 (nd100x's own command, not SINTRAN)", cmd_shell_parity},
     {"EXIT",          "EX",   "Exit the shell", cmd_exit},
     {NULL, NULL, NULL, NULL}
@@ -580,6 +583,15 @@ static int cmd_get_terminal_type(const char *nd100_root, int argc, char **argv)
     (void)argc;
     (void)argv;
     nd100x_ndmon_get_terminal_type();
+    return 0;
+}
+
+/* SHELL-DUMPS and SHELL-DUMP: the shell's own commands, not SINTRAN's (nd100x_ndmon_dump, ndmonlib
+ * docs/dump-files.md). */
+static int cmd_shell_dump(const char *nd100_root, int argc, char **argv)
+{
+    (void)nd100_root;
+    nd100x_ndmon_dump(argc, argv);
     return 0;
 }
 
