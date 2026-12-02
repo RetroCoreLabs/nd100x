@@ -203,10 +203,12 @@ size_t terminal_input_room(Device *self);
  *        "<step> <device address, octal> <byte, octal>". Steps: K read from the keyboard or
  *        --pipe, Q put in a terminal's input queue, O dropped because that queue was full,
  *        D handed to the debugger (the CPU was stopped), X dropped because no terminal took
- *        input, C taken by the CPU from the queue. Without the variable nothing is written.
+ *        input, C taken by the CPU from the queue, W written by the CPU to the terminal
+ *        (the whole byte, before bit 7 is taken off for the screen). Without the variable
+ *        nothing is written.
  *        Why: BUGS.md D5 - text sent to the console was sometimes never echoed, and nothing
  *        showed where it stopped.
- * @param step One of K Q O D X C.
+ * @param step One of K Q O D X C W.
  * @param self The terminal device, or NULL when there is none (K, D, X).
  * @param byte The byte.
  */

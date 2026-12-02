@@ -578,8 +578,32 @@ static uint32_t mfbus_resume_trace_limit(void)
     return limit;
 }
 
-/** How many monitor calls get named before the log falls silent. */
+/** How many monitor calls get named before the log falls silent (default). */
 #define MFBUS_MON_LOG_LIMIT 40u
+
+/* The monitor-call budget is tunable for the same reason as the resume trace below: a program
+ * that runs after boot (the swapper, the ND-500 monitor and the compilers have used the 40 by
+ * then) is otherwise never logged. MFBUS_MON_LOG sets the count; the default is unchanged. */
+static unsigned long mfbus_mon_log_limit(void)
+{
+    static unsigned long limit;
+    static int           resolved;
+    if (!resolved)
+    {
+        resolved = 1;
+        limit = MFBUS_MON_LOG_LIMIT;
+        const char *e = getenv("MFBUS_MON_LOG");
+        if (e != NULL)
+        {
+            long v = strtol(e, NULL, 0);
+            if (v >= 0)
+            {
+                limit = (unsigned long)v;
+            }
+        }
+    }
+    return limit;
+}
 
 /** How often a still-running process reports where it is, in instructions. */
 #define MFBUS_SPIN_SAMPLE_STEPS 2000000u
@@ -2121,7 +2145,7 @@ static int mfbus_mon_call(void *ctx, uint32_t mon_number, uint32_t arg_count,
     ndbus_engine_unlock();
 
     c->mon_calls++;
-    if (c->mon_calls <= MFBUS_MON_LOG_LIMIT)
+    if (c->mon_calls <= mfbus_mon_log_limit())
     {
         LOG(LOG_CAT_MMS, LOG_INFO,
             "MFbus: %s monitor call MON %oB argc=%u resume=0x%X after %lu instruction(s) - "
@@ -2310,7 +2334,7 @@ static int mfbus_mon_call(void *ctx, uint32_t mon_number, uint32_t arg_count,
      * logical address 1 224030B on physical segment 15D - and the only way to tell
      * a wrong request from a correct request about a wrong address is to read the
      * arguments. Bounded by the same limit as the rest of the monitor-call log. */
-    if (c->mon_calls <= MFBUS_MON_LOG_LIMIT)
+    if (c->mon_calls <= mfbus_mon_log_limit())
     {
         char line[200];
         int n = snprintf(line, sizeof line, "MON %oB args:", (unsigned)mon_number);

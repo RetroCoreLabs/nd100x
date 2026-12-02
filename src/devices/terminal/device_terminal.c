@@ -368,6 +368,7 @@ static void terminal_write(Device *self, uint32_t address, uint16_t value)
         }
 
         char c = (char)(value);
+        terminal_input_trace('W', self, (uint8_t)value);
 
         // seems like we need to strip the parity bit always
         //if (data->inputControl.bits.characterLength != 0)
