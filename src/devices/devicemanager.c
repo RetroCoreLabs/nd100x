@@ -722,8 +722,8 @@ int devmgr_ident(uint16_t level)
 
     /* No answer is -1, never 0: do_ident() tells "no device" from a code by
      * the sign, and raises the IOX error itself. Returning 0 here made every
-     * unanswered IDENT look like a device with ident code 0: A was set to 0
-     * and the IOX error never happened (SCSI-TV adapter test 4, the former BUGS.md C2). */
+     * unanswered IDENT look like a device with ident code 0: the IOX error
+     * never happened (SCSI-TV adapter test 4, the former BUGS.md C2). */
     return -1;
 }
 

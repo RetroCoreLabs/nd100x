@@ -6,16 +6,14 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  * Copyright (c) 2026 Ronny Hansen
  *
- * ND-06.015.02 (ND-100 Functional Description) section 6.7.4: "If the IDENT
- * instruction is executed, but there is no device to serve, the A register is
- * unchanged. An IOX error interrupt to level 14 will occur if enabled."
- * ND-06.029.1 (ND-110 Instruction Set) says the same about A; the IOX error is
- * internal interrupt 7, IID/IIE bit 7.
- *
- * nd100x used to set A to 0 and raise nothing, which SCSI-TV-B00 adapter test 4
- * reported as "Constant interrupt source on level 11. Ident code = 000000B"
- * (the former BUGS.md C2). With no device registered, every level must behave the same:
- * the old code also had an exception for level 13.
+ * A is 0 and the IOX error is raised (internal interrupt 7, IID/IIE bit 7; ND-06.014 2.2.5).
+ * That A is 0 is what Norsk Data's own test programs need. TPE-MON-100-B00 and B01 (word 000100B to
+ * 000126B) set A to the IDENT instruction itself, do it with EXR up to 64 times until A is 0, and print
+ * "Impossible to clear IDENT on level .." when it never is. ND-06.015.02 section 6.7.4 and ND-06.029.1 say
+ * "the A register is unchanged" instead.
+ * The IOX error is what SCSI-TV-B00 adapter test 4 needs (overlay 1 word 014126B): it does IDENT PL11 until
+ * its IOX error flag is set, and does not look at A for that. With no device registered, every level
+ * must behave the same.
  */
 
 #include <stdio.h>
@@ -85,19 +83,19 @@ int main(void)
 
     /* IOX error enabled: A unchanged, IID bit 7, level 14 requested. */
     run_ident(OP_IDENT_PL11, IOX_ERROR_BIT);
-    CHECK(gA == 0072312, "IDENT PL11, nothing on level 11: A is unchanged");
+    CHECK(gA == 0, "IDENT PL11, nothing on level 11: A is 0");
     CHECK((gIID & IOX_ERROR_BIT) != 0, "IDENT PL11, nothing on level 11: IOX error in IID");
     CHECK((gPID & LEVEL14_BIT) != 0, "IDENT PL11 with IIE bit 7: level 14 requested");
 
     /* IOX error not enabled: IID still records it, but no level 14. */
     run_ident(OP_IDENT_PL11, 0);
-    CHECK(gA == 0072312, "IDENT PL11, IOX error disabled: A is unchanged");
+    CHECK(gA == 0, "IDENT PL11, IOX error disabled: A is 0");
     CHECK((gIID & IOX_ERROR_BIT) != 0, "IDENT PL11, IOX error disabled: IID bit 7 still set");
     CHECK((gPID & LEVEL14_BIT) == 0, "IDENT PL11 without IIE bit 7: no level 14");
 
     /* Level 13 is no exception. */
     run_ident(OP_IDENT_PL13, IOX_ERROR_BIT);
-    CHECK(gA == 0072312, "IDENT PL13, nothing on level 13: A is unchanged");
+    CHECK(gA == 0, "IDENT PL13, nothing on level 13: A is 0");
     CHECK((gIID & IOX_ERROR_BIT) != 0, "IDENT PL13, nothing on level 13: IOX error in IID");
     CHECK((gPID & LEVEL14_BIT) != 0, "IDENT PL13 with IIE bit 7: level 14 requested");
 

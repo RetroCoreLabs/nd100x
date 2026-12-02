@@ -1214,7 +1214,7 @@ if(TARGET symbols_objects)
     add_test(NAME srcmap_globals_tests COMMAND test_srcmap_globals)
 endif()
 
-# IDENT with no device: A unchanged and the IOX error raised (ND-06.015.02 6.7.4).
+# IDENT with no device: A is 0 (TPE-MON) and the IOX error is raised.
 add_executable(test_ident
     test_ident.c
 )

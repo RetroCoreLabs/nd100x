@@ -778,41 +778,6 @@ slowed to the line speed.
 
 ## Interrupt system
 
-### I1. TPE-MON cannot clear IDENT on levels 8 to 11 at start-up
-
-**Found by:** every TPE-MON start in the SCSI-TV runs of 2026-11-01, booting copies of the TPE
-floppies 210523G02-XX-02D (TPE-MON-100-B00) and 210523I01-XX-02D (TPE-MON-100-B01) with
-`--boot=floppy --pipe`. It shows the same with no SCSI controller, with a SCSI disk, and with the
-SCSI streamer, so no SCSI target causes it.
-
-**Shows up as:** before the TPE banner, four times:
-
-```
-*** TPE initialization error ***
-Impossible to clear IDENT on level  8
-```
-
-for levels 8, 9, 10 and 11. The monitor then starts and the test programs run.
-
-**What is known:** inferred from the message only (not traced): TPE-MON reads IDENT on each level
-until no device answers, and on these four levels some device keeps answering. Which device, and which IOX sequence TPE-MON uses
-to clear it, is not traced. The ND manual for TPE-MON (ND-30.005) has not been checked for what
-the test expects.
-
-The four messages also come before every pass of the CI test nd120_tpe_pipe (210523I01-XX-01D,
-ND-120/CX), so they are not what made that test fail on commit dbb5604 (run 46749435715). That
-failure was the UBSan stop at RDIV, `(int)A << 16` with A >= 100000B (fixed, test_rdiv). The
-negative dividend comes only on some runs: INSTRUCTION divides at 076623B by a count it measures
-against the clock, and that count changed on every one of 16 local runs (023446B to 060746B), so
-it depends on host speed. Which count makes the dividend at 076626B negative was not caught; the
-two failing local runs printed no registers.
-
-### I3. `run_end_tests` failed once, cause unknown
-
-Seen once, in a full ctest at `-j4` on 4bdcf3f (2026-12-02); which check failed was not kept. Not seen again: 200 runs
-one at a time, 4 full ctests, 1,200 runs 24 at a time, and ThreadSanitizer reports nothing in it. If it fails again,
-keep its output (`Testing/Temporary/LastTest.log`) before another ctest.
-
 ### I2. TPE-MON B01 stops with "TPE42 The clock does not work" on a fast host (nd-lang BUGS.md P27)
 
 `nd120_tpe_pipe` and every boot of the TPE floppy on the default clock. **Cause, measured 2026-12-02:**
@@ -827,7 +792,7 @@ the failing runs of 2 December). With that binary: `--rtc=ticks` 0 of 16, `--thr
 
 The same cause, at INSTRUCTION-C03 (ND-110/CX): `** ERROR **: NO CLOCK INTERRUPT DURING CPU-CYCLE MEASUREMENT` in the
 header, 2 of 3 runs on the default clock, `--rtc=ticks` 0 of 2, `--throttle` 0 of 1 (2026-12-02). `tools/tpe_autorun.py`
-reported it as PASS until then, and the I1 lines too; it reports both as FAIL. No ctest or CI job runs that script.
+reported it as PASS until then; it reports it as FAIL. No ctest or CI job runs that script.
 
 Not fixed: the CPU speed and the clock agree only with `--rtc=ticks` or `--throttle`; wall clock and full speed
 together were chosen as the default (e3e93ee). Open: which of them a stand-alone program should get.
