@@ -49,6 +49,9 @@ Options:
   -a,      --disasm       Enable disassembly output
   -d,      --debugger     Enable DAP debugger
   -p PORT, --port=PORT    Set debugger port (default: 4711)
+           --dump=FILE    Load the dump of an ended ND-100 program (NAME-001.DUMP) and serve it
+                          to a debugger; nothing runs
+           --dap=PORT     With --dump: the port (default 4711)
   -S,      --smd-debug    Enable SMD disk controller debug log (stderr)
            --scsi-debug   Enable SCSI disk controller debug log (stderr)
   -t,      --trace        Enable CPU execution trace to stderr

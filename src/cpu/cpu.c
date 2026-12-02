@@ -617,7 +617,7 @@ void cpu_memory_write(uint16_t value, uint16_t addr, bool use_apt, uint8_t byte_
     // Hot path: counter check -> bitmap check -> slow path
     // Cost when no watchpoints: 1 int compare (branch predictor: always not-taken)
     // Cost when watchpoints active but addr miss: + 1 byte load + 1 bit test
-    if (g_watchpoint_count > 0 && (g_watchpoint_bitmap[addr >> 3] & (1 << (addr & 7))) &&
+    if (CPU_DEBUGGER_HERE && g_watchpoint_count > 0 && (g_watchpoint_bitmap[addr >> 3] & (1 << (addr & 7))) &&
         (g_watchpoint_min_value == 0 || value >= (uint16_t)g_watchpoint_min_value) &&
         bkpt_watchpoint_check_slow(addr, true, use_apt))
     {
@@ -634,7 +634,7 @@ void cpu_memory_write(uint16_t value, uint16_t addr, bool use_apt, uint8_t byte_
 uint16_t cpu_memory_read(uint16_t addr, bool use_apt)
 {
 #ifdef WITH_DEBUGGER
-    if (g_watchpoint_count > 0 && (g_watchpoint_bitmap[addr >> 3] & (1 << (addr & 7))) &&
+    if (CPU_DEBUGGER_HERE && g_watchpoint_count > 0 && (g_watchpoint_bitmap[addr >> 3] & (1 << (addr & 7))) &&
         bkpt_watchpoint_check_slow(addr, false, use_apt))
     {
         cpu_watchpoint_triggered(addr, false);
@@ -1021,7 +1021,7 @@ static uint16_t s_ring_pc_filter = 0;
 
 static void ring_record(unsigned short pc, unsigned char pil, unsigned short opcode)
 {
-    if (g_cpu_ring_dump_size <= 0 && !s_ring_trace_enabled)
+    if (g_cpu_ring_dump_size <= 0 && !(CPU_DEBUGGER_HERE && s_ring_trace_enabled))
     {
         return;
     }
@@ -1056,7 +1056,7 @@ void cpu_ring_set_tracing(bool enabled, bool pc_filter_on, uint16_t pc_filter)
 
 bool cpu_ring_tracing_enabled(void)
 {
-    return s_ring_trace_enabled;
+    return CPU_DEBUGGER_HERE && s_ring_trace_enabled;
 }
 
 bool cpu_ring_pc_filter(uint16_t *pc_filter)
@@ -1155,7 +1155,6 @@ int cpu_run(int ticks_arg)
      * leaves a non-volatile local that changed since setjmp indeterminate. */
     volatile int ticks = ticks_arg;
 #ifdef WITH_DEBUGGER
-    static uint32_t dbg_poll_ctr = 0; // emulated-instruction counter for async pause poll
     if (cpu_get_debugger_control_granted())
     {
 #ifndef __EMSCRIPTEN__
@@ -1223,9 +1222,9 @@ int cpu_run(int ticks_arg)
 // loop faults on every tick, so a tail-of-loop poll would never be reached
 // and pause would hang until it times out. Polling here is fault-loop-proof.
 #define DBG_POLL_INSTR (10550 * 10)
-        if (gDebuggerEnabled && ++dbg_poll_ctr >= DBG_POLL_INSTR)
+        if (gDebuggerEnabled && ++ND100_CPU->debugger_poll >= DBG_POLL_INSTR)
         {
-            dbg_poll_ctr = 0;
+            ND100_CPU->debugger_poll = 0;
             if (cpu_get_debugger_request_pause())
             {
                 // return ASAP, let the caller handle the debugger request
@@ -1462,7 +1461,7 @@ void cpu_init(bool debugger_enabled, int debugger_port)
     init_one();
     cpu_init_shared();
 
-    gDebuggerEnabled = debugger_enabled;
+    g_reg->debugger_enabled = debugger_enabled;
     gDebuggerPort = debugger_port;
 
     if (g_disasm)
@@ -1566,11 +1565,11 @@ void cpu_reset(void)
 
     // Reset registers (preserve debugger state across reset)
 #ifdef WITH_DEBUGGER
-    bool saved_debugger_enabled = gDebuggerEnabled;
+    bool saved_debugger_enabled = g_reg->debugger_enabled;
 #endif
     memset(g_reg, 0, sizeof(struct CpuRegs));
 #ifdef WITH_DEBUGGER
-    gDebuggerEnabled = saved_debugger_enabled;
+    g_reg->debugger_enabled = saved_debugger_enabled;
 #endif
 
     cpu_setbit_sts_msb(STS_ND100_INDICATOR, 1);
@@ -1645,6 +1644,42 @@ bool cpu_get_debugger_control_granted(void)
 {
 #ifdef WITH_DEBUGGER
     return nd_atomic_load_bool(&ND100_CPU->debugger_control_granted);
+#else
+    return false;
+#endif
+}
+
+void cpu_debugger_wait_begin(void)
+{
+#ifdef WITH_DEBUGGER
+    nd_atomic_store_bool(&ND100_CPU->debugger_in_wait, true);
+#endif
+}
+
+void cpu_debugger_wait_end(volatile int *stop_flag)
+{
+#ifdef WITH_DEBUGGER
+    /* The debugger asks for the pause and then looks at the mark; here the mark goes first and the
+     * request is looked at after it. One of the two always sees the other. */
+    nd_atomic_store_bool(&ND100_CPU->debugger_in_wait, false);
+    while (cpu_get_debugger_request_pause() && cpu_get_run_mode() != CPU_SHUTDOWN &&
+           !(stop_flag && __atomic_load_n(stop_flag, __ATOMIC_ACQUIRE)))
+    {
+        nd_atomic_store_bool(&ND100_CPU->debugger_in_wait, true);
+#ifndef __EMSCRIPTEN__
+        sleep_ms(1);
+#endif
+        nd_atomic_store_bool(&ND100_CPU->debugger_in_wait, false);
+    }
+#else
+    (void)stop_flag;
+#endif
+}
+
+bool cpu_debugger_in_wait(void)
+{
+#ifdef WITH_DEBUGGER
+    return nd_atomic_load_bool(&ND100_CPU->debugger_in_wait);
 #else
     return false;
 #endif

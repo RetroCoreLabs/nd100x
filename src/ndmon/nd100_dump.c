@@ -120,9 +120,9 @@ static void memory(MonDump *d, uint16_t at)
     }
 }
 
-/* MAP, version 1: 8 bytes an entry: letter, number, 2 bytes, 4 bytes, high byte first. 'C': the
- * paging control register of a level. 'T': a page table entry that is not 0 (table, page, the
- * 32-bit entry). */
+/* MAP: 8 bytes an entry: letter, number, 2 bytes, 4 bytes, high byte first. 'F', the first: the
+ * paging system (1 or 2; whether paging is on is in STS). 'C': the paging control register of a
+ * level. 'T': a page table entry that is not 0 (table, page, the 32-bit entry). */
 static void map_put(uint8_t *out, char kind, unsigned number, unsigned page, uint32_t value)
 {
     out[0] = (uint8_t)kind;
@@ -137,13 +137,15 @@ static void map_put(uint8_t *out, char kind, unsigned number, unsigned page, uin
 
 static void tables(MonDump *d)
 {
-    uint8_t *const out = (uint8_t *)malloc((16u + 16u * TABLE_PAGES) * 8u);
+    uint8_t *const out = (uint8_t *)malloc((1u + 16u + 16u * TABLE_PAGES) * 8u);
     size_t n = 0;
     if (!out)
     {
         mon_dump_not_made(d, "MAP ", "no memory for it");
         return;
     }
+    map_put(&out[n], 'F', 0, 0, g_mms_type == MMS2 ? 2u : 1u);
+    n += 8u;
     for (unsigned level = 0; level < 16u; level++)
     {
         map_put(&out[n], 'C', level, 0, g_reg->reg_PCR[level]);
@@ -161,7 +163,7 @@ static void tables(MonDump *d)
             }
         }
     }
-    (void)mon_dump_binary(d, "MAP ", 1, out, n);
+    (void)mon_dump_binary(d, "MAP ", ND100_DUMP_MAP_VERSION, out, n);
     free(out);
 }
 
@@ -171,7 +173,9 @@ static void registers(MonDump *d, uint16_t at)
     {
         const char *name;
         int index;
-    } names[] = {{"STS", _STS}, {"D", _D}, {"P", _P}, {"B", _B}, {"L", _L}, {"A", _A}, {"T", _T}, {"X", _X}};
+    } names[] = {{"STS", _STS}, {"D", _D},   {"P", _P},   {"B", _B},   {"L", _L},   {"A", _A},
+                 {"T", _T},     {"X", _X},   {"U0", _U0}, {"U1", _U1}, {"U2", _U2}, {"U3", _U3},
+                 {"U4", _U4},   {"U5", _U5}, {"U6", _U6}, {"U7", _U7}};
     char name[24];
     mon_dump_register(d, "P", at, true);
     mon_dump_register(d, "A", gA, true);
@@ -202,6 +206,19 @@ static void registers(MonDump *d, uint16_t at)
     mon_dump_register(d, "PIE", g_reg->reg_PIE, false);
     mon_dump_register(d, "PES", g_reg->reg_PES, false);
     mon_dump_register(d, "PEA", g_reg->reg_PEA, false);
+    /* the rest of what a debugger shows */
+    mon_dump_register(d, "PANS", g_reg->reg_PANS, false);
+    mon_dump_register(d, "PANC", g_reg->reg_PANC, false);
+    mon_dump_register(d, "OPR", g_reg->reg_OPR, false);
+    mon_dump_register(d, "LMP", g_reg->reg_LMP, false);
+    mon_dump_register(d, "CSR", g_reg->reg_CSR, false);
+    mon_dump_register(d, "ALD", g_reg->reg_ALD, false);
+    mon_dump_register(d, "PGC", g_reg->reg_PGC, false);
+    mon_dump_register(d, "CCL", g_reg->reg_CCL, false);
+    mon_dump_register(d, "LCIL", g_reg->reg_LCIL, false);
+    mon_dump_register(d, "UCIL", g_reg->reg_UCIL, false);
+    mon_dump_register(d, "ECCR", g_reg->reg_ECCR, false);
+    mon_dump_register(d, "EA", gEA, false);
 }
 
 /* The instruction word at P, by the program's instruction space. */

@@ -486,6 +486,24 @@ if(ND100X_WITH_NDMON AND TARGET nd100_run AND NOT PLATFORM_WINDOWS)
     add_executable(test_run_end test_run_end.c)
     target_link_libraries(test_run_end PRIVATE nd100_run Threads::Threads)
     add_test(NAME run_end_tests COMMAND test_run_end)
+    if(DEBUGGER_ENABLED AND TARGET dap_objects)
+        # A debugger on the dump of an ended program: the answers are those at the stop.
+        add_executable(test_dap_dump test_dap_dump.c)
+        target_include_directories(test_dap_dump PRIVATE
+            ${ND100X_SOURCE_DIR}/src/debugger
+            ${ND100X_SOURCE_DIR}/external/libdap/libdap/include
+            ${ND100X_SOURCE_DIR}/external/libsymbols/include)
+        target_link_libraries(test_dap_dump PRIVATE
+            ${ND_LINK_GROUP_BEGIN} nd100_run cpu machine devices debugger ndlib ${ND_LINK_GROUP_END} cjson_objects m)
+        add_test(NAME dap_dump COMMAND test_dap_dump)
+        find_program(PYTHON_EXECUTABLE NAMES python3 python)
+        if(PYTHON_EXECUTABLE)
+            add_test(NAME dump_dap
+                COMMAND ${PYTHON_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/dump_dap.py
+                        $<TARGET_FILE:nd100x> $<TARGET_FILE:test_dap_dump>)
+            set_tests_properties(dump_dap PROPERTIES TIMEOUT 120)
+        endif()
+    endif()
     # A program in a session of its own reads its terminal input from that session's
     # console, not the shell's (the input wait in src/ndmon/nd100x_ndmon.c; sintranx S11).
     add_executable(test_run_console test_run_console.c)
@@ -1259,4 +1277,11 @@ if(NOT PLATFORM_WINDOWS AND NOT BUILD_WASM AND EXISTS ${ND100X_SOURCE_DIR}/exter
     add_test(NAME run_many
         COMMAND sh -c "${CMAKE_COMMAND} -S ${CMAKE_CURRENT_SOURCE_DIR}/run_many -B ${_rmany_bin} -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE} -DCMAKE_C_FLAGS='${CMAKE_C_FLAGS}' -DCMAKE_EXE_LINKER_FLAGS='${CMAKE_EXE_LINKER_FLAGS}' -DND100X_DIR=${ND100X_SOURCE_DIR} -DND100X_ND500X_DIR=${ND100X_ND500X_DIR} > ${_rmany_bin}.log 2>&1 && ${CMAKE_COMMAND} --build ${_rmany_bin} --target test_run_many -j4 >> ${_rmany_bin}.log 2>&1 || { tail -40 ${_rmany_bin}.log; exit 1; }; ${_rmany_bin}/test_run_many")
     set_tests_properties(run_many PROPERTIES TIMEOUT 900)
+    if(DEBUGGER_ENABLED AND TARGET dap_objects)
+        # The same with a debugger on one of two programs.
+        set(_rmanyd_bin ${CMAKE_CURRENT_BINARY_DIR}/run_many_debugger)
+        add_test(NAME run_many_debugger
+            COMMAND sh -c "${CMAKE_COMMAND} -S ${CMAKE_CURRENT_SOURCE_DIR}/run_many -B ${_rmanyd_bin} -DRUN_MANY_DEBUGGER=ON -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE} -DCMAKE_C_FLAGS='${CMAKE_C_FLAGS}' -DCMAKE_EXE_LINKER_FLAGS='${CMAKE_EXE_LINKER_FLAGS}' -DND100X_DIR=${ND100X_SOURCE_DIR} -DND100X_ND500X_DIR=${ND100X_ND500X_DIR} > ${_rmanyd_bin}.log 2>&1 && ${CMAKE_COMMAND} --build ${_rmanyd_bin} --target test_run_many -j4 >> ${_rmanyd_bin}.log 2>&1 || { tail -40 ${_rmanyd_bin}.log; exit 1; }; ${_rmanyd_bin}/test_run_many")
+        set_tests_properties(run_many_debugger PROPERTIES TIMEOUT 900)
+    endif()
 endif()

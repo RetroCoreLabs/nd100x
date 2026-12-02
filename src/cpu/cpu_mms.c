@@ -1409,7 +1409,7 @@ int mms_read_physical_memory(int physical_address, bool privileged)
     }
 
 #ifdef WITH_DEBUGGER
-    if (g_phys_watchpoint_count > 0 && phys_watchpoint_page_armed((uint32_t)physical_address) &&
+    if (CPU_DEBUGGER_HERE && g_phys_watchpoint_count > 0 && phys_watchpoint_page_armed((uint32_t)physical_address) &&
         bkpt_phys_watchpoint_check((uint32_t)physical_address, false))
     {
         cpu_watchpoint_triggered((uint32_t)physical_address, false);
@@ -1470,7 +1470,7 @@ void mms_write_physical_memory_wm(int physical_address, uint16_t value, bool pri
                                   WriteMode wm)
 {
 #ifdef WITH_DEBUGGER
-    if (g_phys_watchpoint_count > 0 && phys_watchpoint_page_armed((uint32_t)physical_address) &&
+    if (CPU_DEBUGGER_HERE && g_phys_watchpoint_count > 0 && phys_watchpoint_page_armed((uint32_t)physical_address) &&
         bkpt_phys_watchpoint_check((uint32_t)physical_address, true))
     {
         cpu_watchpoint_triggered((uint32_t)physical_address, true);
@@ -1626,6 +1626,12 @@ void mms_handle_pf(uint32_t virtual_address)
 // ---------------------------------------------------------------------------
 int Dbg_ReadPhysicalMemory(uint32_t physical_address)
 {
+    const uint8_t *const here = ND100_CPU->pages_here;
+    if (here != NULL && (physical_address >= (uint32_t)g_nd_memsize ||
+                         (here[physical_address >> 13u] & (1u << ((physical_address >> 10u) & 7u))) == 0))
+    {
+        return -1;
+    }
     /* A bank that is not local RAM (the MFbus pool a SINTRAN lane puts programs in) answers
      * from its own store and may sit above g_nd_memsize, as in mms_read_physical_memory. */
     const NdMemoryBank *bank = mms_memory_bank_lookup(physical_address);

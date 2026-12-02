@@ -26,7 +26,9 @@ if(ND100X_WITH_NDMON)
     target_link_libraries(nd100_run PUBLIC mon)
     # the dump of an ended program; the version and the commit it names (VERS block), the commit
     # taken when CMake is run
-    target_sources(nd100_run PRIVATE nd100_dump.c)
+    target_sources(nd100_run PRIVATE nd100_dump.c nd100_dump_load.c)
+    # the registers of a dump are JSON; the parent's cjson_objects when there is one (mon is linked with it)
+    target_include_directories(nd100_run PRIVATE $<TARGET_PROPERTY:cjson_objects,INTERFACE_INCLUDE_DIRECTORIES>)
     execute_process(COMMAND git -C ${CMAKE_CURRENT_SOURCE_DIR} describe --always --dirty
                     OUTPUT_VARIABLE _nd100x_commit OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
     if(_nd100x_commit)

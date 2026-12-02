@@ -18,6 +18,9 @@
 
 #include "nd100_run.h"
 
+/* The form of the MAP block (docs/RUN-PROGRAM-LIBRARY.md item 12). Version 1 had no F entry. */
+#define ND100_DUMP_MAP_VERSION 2u
+
 /**
  * @brief Give the dump the registers of all levels, the tables and the memory.
  *

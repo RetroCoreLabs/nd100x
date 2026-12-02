@@ -25,6 +25,13 @@
 #include "nd100_run.h"
 #include "cpu_protos.h"
 
+#ifdef TEST_DEBUGGER
+#include <dap_server.h>
+#include <dap_server_cmds.h>
+
+#include "debugger.h"
+#endif
+
 static int g_checks, g_fails;
 
 static void check(int ok, const char *what)
@@ -121,6 +128,11 @@ typedef struct Program
     char why[512];
     uint16_t work, outer; /* words 1031B and 1032B at the end */
     Nd100Cpu *bound_after;
+#ifdef TEST_DEBUGGER
+    int number; /* the debugger knows it by this one; 0: not */
+    int calls;  /* the monitor calls made so far (atomic) */
+    int known;  /* it is in the debugger's table (atomic) */
+#endif
 } Program;
 
 static int call_glue(void *arg)
@@ -134,6 +146,9 @@ static void handler(void *context, uint16_t mon_number)
 {
     Program *const p = context;
     p->mon = mon_number;
+#ifdef TEST_DEBUGGER
+    (void)__atomic_add_fetch(&p->calls, 1, __ATOMIC_RELAXED);
+#endif
     (void)on_mon_thread(call_glue, p);
 }
 
@@ -192,7 +207,20 @@ static void *program_thread(void *arg)
         req.mon_glue = &p->glue;
         req.mon_enter = mon_enter;
         req.cpu = p->cpu;
+#ifdef TEST_DEBUGGER
+        if (p->number)
+        {
+            check(debugger_add_program(p->cpu, p->number, p->number == 1 ? "A" : "B") == 0 &&
+                      debugger_add_program(p->cpu, 9, "B") == -1,
+                  "a program is known once");
+            __atomic_store_n(&p->known, 1, __ATOMIC_RELEASE);
+        }
+#endif
         (void)nd100_run_execute(&req, &p->res);
+#ifdef TEST_DEBUGGER
+        debugger_remove_program(p->cpu, 0);
+        __atomic_store_n(&p->known, 0, __ATOMIC_RELEASE);
+#endif
         p->bound_after = cpu_bound();
         Nd100Cpu *const before = cpu_bind(p->cpu);
         p->work = (uint16_t)Dbg_ReadPhysicalMemory(01031);
@@ -273,6 +301,211 @@ static const char *made(char *path, size_t n, const char *name, const uint16_t *
     make_bpun(path, words, count);
     return path;
 }
+
+#ifdef TEST_DEBUGGER
+/* ---- A debugger on one of two programs ---- */
+
+static DAPServer *g_srv;
+
+/* What libdap does for a request: the CPU is held, the callback, the CPU is let go. A pause has no
+ * request around it. */
+static int dap_request(DAPCommandType command)
+{
+    if (command != DAP_CMD_PAUSE && g_srv->command_callbacks[DAP_WAIT_FOR_DEBUGGER](g_srv) != 0)
+    {
+        return -1;
+    }
+    g_srv->current_command.type = command;
+    const int r = g_srv->command_callbacks[command](g_srv);
+    if (command != DAP_CMD_PAUSE)
+    {
+        (void)g_srv->command_callbacks[DAP_RELEASE_DEBUGGER](g_srv);
+    }
+    return r;
+}
+
+static int dap_attach(int64_t number)
+{
+    g_srv->debugger_state.program_context = number;
+    return dap_request(DAP_CMD_ATTACH);
+}
+
+static int dap_breakpoint(uint32_t address)
+{
+    InstructionBreakpointCommandContext *const c = &g_srv->current_command.context.instruction_breakpoint;
+    uint32_t addresses[1] = {address};
+    DAPBreakpoint bp[1];
+    memset(c, 0, sizeof *c);
+    memset(bp, 0, sizeof bp);
+    c->breakpoint_count = 1;
+    c->addresses = addresses;
+    c->breakpoints = bp;
+    const int r = dap_request(DAP_CMD_SET_INSTRUCTION_BREAKPOINTS);
+    const int verified = bp[0].verified;
+    free((void *)bp[0].message);
+    return r == 0 && verified;
+}
+
+static int mode_of(const Program *p)
+{
+    Nd100Cpu *const before = cpu_bind(p->cpu);
+    const int mode = (int)cpu_get_run_mode();
+    (void)cpu_bind(before);
+    return mode;
+}
+
+static int calls_of(Program *p)
+{
+    return __atomic_load_n(&p->calls, __ATOMIC_RELAXED);
+}
+
+/* It goes on within 20 seconds. */
+static int goes_on(Program *p)
+{
+    const int before = calls_of(p);
+    for (int i = 0; i < 2000; i++)
+    {
+        if (calls_of(p) > before)
+        {
+            return 1;
+        }
+        usleep(10000);
+    }
+    return 0;
+}
+
+static int stands_still(Program *p)
+{
+    for (int i = 0; i < 2000 && mode_of(p) == CPU_RUNNING; i++)
+    {
+        usleep(10000);
+    }
+    usleep(50000); /* the call it may be in */
+    const int before = calls_of(p);
+    usleep(100000);
+    return mode_of(p) != CPU_RUNNING && calls_of(p) == before;
+}
+
+static int wait_known(Program *p, int known)
+{
+    for (int i = 0; i < 2000 && __atomic_load_n(&p->known, __ATOMIC_ACQUIRE) != known; i++)
+    {
+        usleep(10000);
+    }
+    return __atomic_load_n(&p->known, __ATOMIC_ACQUIRE) == known;
+}
+
+static uint32_t pc_of_attached(void)
+{
+    StackTraceCommandContext *const s = &g_srv->current_command.context.stack_trace;
+    memset(s, 0, sizeof *s);
+    const int r = dap_request(DAP_CMD_STACK_TRACE);
+    const uint32_t pc = r == 0 && s->frame_count > 0 ? s->frames[0].instruction_pointer_reference : 0xFFFFFFFFu;
+    for (int k = 0; k < s->frame_count; k++)
+    {
+        free((void *)s->frames[k].name);
+        free((void *)s->frames[k].source_path);
+        free((void *)s->frames[k].source_name);
+    }
+    free(s->frames);
+    return pc;
+}
+
+static void two_programs(const char *path)
+{
+    static Program a, b;
+    pthread_t ta, tb;
+    a.path = path;
+    b.path = path;
+    a.number = 1;
+    b.number = 2;
+    check(dap_attach(-1) != 0, "with no program an attach is refused");
+    pthread_create(&ta, NULL, program_thread, &a);
+    pthread_create(&tb, NULL, program_thread, &b);
+    check(wait_known(&a, 1) && wait_known(&b, 1) && goes_on(&a) && goes_on(&b), "two programs run");
+    check(dap_attach(-1) != 0, "an attach that names none of two is refused");
+    check(dap_attach(7) != 0, "an attach to a number that is not there is refused");
+
+    check(dap_attach(2) == 0 && dap_request(DAP_CMD_PAUSE) == 0, "attach to B and pause");
+    check(stands_still(&b), "B is stopped");
+    const uint32_t pc = pc_of_attached();
+    check(pc >= 01000 && pc <= 01001 && stands_still(&b), "its stack is read and it stays stopped");
+    check(goes_on(&a), "A goes on");
+    check(dap_request(DAP_CMD_CONTINUE) == 0 && goes_on(&b), "B goes on");
+
+    check(dap_breakpoint(01001), "a breakpoint in the loop both programs run");
+    check(stands_still(&b) && pc_of_attached() == 01001, "it stops B, there");
+    check(goes_on(&a) && mode_of(&a) == CPU_RUNNING, "A goes on");
+    check(dap_request(DAP_CMD_NEXT) == 0 && stands_still(&b) && pc_of_attached() == 01000, "a step of B");
+    check(goes_on(&a), "A goes on");
+
+    check(dap_attach(1) == 0 && stands_still(&b), "attach to A: B stays stopped");
+    check(goes_on(&a), "A goes on: the breakpoint was B's");
+    check(dap_breakpoint(01001) && stands_still(&a), "a breakpoint stops A");
+    check(dap_attach(2) == 0 && dap_request(DAP_CMD_CONTINUE) == 0 && goes_on(&b), "back to B: it goes on");
+    check(stands_still(&a), "A stays stopped");
+
+    __atomic_store_n(&b.stop, 1, __ATOMIC_RELEASE);
+    pthread_join(tb, NULL);
+    check(b.res.end == ND100_RUN_ABORTED, "B is ended");
+    check(dap_request(DAP_CMD_CONTINUE) != 0, "a program that has ended takes no requests");
+    check(g_srv->command_callbacks[DAP_CHECK_CPU_EVENTS](g_srv) == 0, "its end is told");
+    check(dap_attach(-1) == 0 && dap_request(DAP_CMD_CONTINUE) == 0 && goes_on(&a),
+          "the one that is left is taken without a number");
+    __atomic_store_n(&a.stop, 1, __ATOMIC_RELEASE);
+    pthread_join(ta, NULL);
+    check(a.res.end == ND100_RUN_ABORTED && cpu_count() == 0, "A is ended");
+}
+
+/* A program that waits in a monitor call (104B, 4 seconds) is there for the debugger at once. */
+static void waiting_program(const char *path)
+{
+    static Program p;
+    pthread_t t;
+    struct timespec t0, t1;
+    memset(&p, 0, sizeof p);
+    p.path = path;
+    p.number = 1;
+    pthread_create(&t, NULL, program_thread, &p);
+    check(wait_known(&p, 1), "a program that waits");
+    for (int i = 0; i < 2000 && calls_of(&p) == 0; i++)
+    {
+        usleep(10000);
+    }
+    usleep(200000);
+    (void)clock_gettime(CLOCK_MONOTONIC, &t0);
+    check(dap_attach(1) == 0 && dap_request(DAP_CMD_PAUSE) == 0, "attach and pause");
+    const uint32_t pc = pc_of_attached();
+    (void)clock_gettime(CLOCK_MONOTONIC, &t1);
+    const double s = (double)(t1.tv_sec - t0.tv_sec) + (double)(t1.tv_nsec - t0.tv_nsec) / 1e9;
+    check(s < 2.0 && pc >= 01001 && pc <= 01002, "in less than 2 seconds, inside the wait");
+    printf("  %.2f s, P=%06o\n", s, (unsigned)pc);
+    sleep(5);
+    check(__atomic_load_n(&p.known, __ATOMIC_ACQUIRE) == 1, "after the wait it is stopped, not ended");
+    check(dap_request(DAP_CMD_CONTINUE) == 0, "continue");
+    pthread_join(t, NULL);
+    check(p.res.end == ND100_RUN_ENDED, "and it ends by itself");
+    (void)g_srv->command_callbacks[DAP_CHECK_CPU_EVENTS](g_srv);
+}
+
+static void debugger_tests(void)
+{
+    static const uint16_t loop[] = {0153011, 0124377}; /* MON 11B, JMP *-1 */
+    static const uint16_t hold[] = {0044003, 0153104, 0153000, 01004, 01006, 01007, 4, 2};
+    char path_loop[200];
+    char path_hold[200];
+    DAPServerConfig config;
+    memset(&config, 0, sizeof config);
+    config.transport.type = DAP_TRANSPORT_TCP;
+    config.transport.config.tcp.host = "localhost";
+    g_srv = dap_server_create(&config);
+    check(g_srv && debugger_bind_server(g_srv) == 0, "a debugger");
+    debugger_install();
+    two_programs(made(path_loop, sizeof path_loop, "LOOP", loop, 2));
+    waiting_program(made(path_hold, sizeof path_hold, "HOLD", hold, 8));
+    dap_server_free(g_srv);
+}
+#endif
 
 int main(int argc, char **argv)
 {
@@ -366,6 +599,9 @@ int main(int argc, char **argv)
         check(f.res.end == ND100_RUN_ABORTED && g.res.end == ND100_RUN_ENDED && g.work == 0100000,
               "a hanging program is ended by its stop flag, the other has ended by itself");
     }
+#ifdef TEST_DEBUGGER
+    debugger_tests();
+#endif
     /* Starts and stops: two threads at a time */
     {
         static const uint16_t leave[] = {0153000};

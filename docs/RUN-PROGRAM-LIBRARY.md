@@ -108,19 +108,22 @@ The ND-500 side is nd500x `docs/RUN-PROGRAM-LIBRARY.md`.
    writing are steps made through `Nd100RunRequest.mon_enter` (as `Nd500RunRequest` has it): one to
    begin, one for each 256 KB, one to end.
    `MEM`: pages of 2,048 bytes (1,024 words, high byte first); the space is the page table, `0`..`3` or
-   `0`..`F`; `R` is the first 64K words of physical memory when paging is off. `MAP`, version 1: 8 bytes an
-   entry, high byte first: a letter, a number, 2 bytes, 4 bytes: `C` the paging control register of a level,
-   `T` a page table entry that is not 0 (table, page, the 32-bit entry). `LAST` is there only
+   `0`..`F`; `R` is the first 64K words of physical memory when paging is off. `MAP`, version 2: 8 bytes an
+   entry, high byte first: a letter, a number, 2 bytes, 4 bytes: `F`, the first, the paging system (1 or 2;
+   whether paging is on is in `STS`, bit 14), `C` the paging control register of a level,
+   `T` a page table entry that is not 0 (table, page, the 32-bit entry). Version 1 had no `F`; it is refused by name. `LAST` is there only
    when the instruction ring is on. The call chain is the stop itself only: an ND-100 program has no
    one form of a chain.
+   `nd100x --dump FILE --dap PORT` opens it in the debugger (`nd100_dump_load.h`, `debugger_add_dump` in `debugger.h`;
+   `docs/HOWTO_DEBUGGING.md` section 5).
 13. **Several programs at a time (`ND100X_CPU_LOCAL`).** What one ND-100 CPU has is in one struct,
    `Nd100Cpu` (`cpu_types.h`). Without the CMake option there is one, `g_nd100_cpu`, named directly: nd100x
-   and the WebAssembly build. With `-DND100X_CPU_LOCAL=ON` (the libraries only, `DEBUGGER_ENABLED=OFF`; anything
-   else is refused by CMake) a host makes as many as it wants, and each thread names its own.
+   and the WebAssembly build. With `-DND100X_CPU_LOCAL=ON` (the libraries only, or CMake
+   refuses it) a host makes as many as it wants, and each thread names its own.
 
    | Call | What it does |
    |---|---|
-   | `nd100_run_machine_start` | once, on one thread, before the CPUs: the settings and the dispatch table. Refused by name while there are CPUs, and with the debugger |
+   | `nd100_run_machine_start` | once, on one thread, before the CPUs: the settings and the dispatch table. Refused by name while there are CPUs, and with `debugger_enabled` (the debugger is started with `debugger_serve`) |
    | `cpu_new(why, size)`, `cpu_free(cpu)` | a CPU with its own memory (the installed size), page tables and registers. Free it when no thread works with it. Without the option: the one CPU, once at a time |
    | `cpu_bind(cpu)` | the calling thread works with it; gives the one before. `cpu_bind(NULL)`: with none |
    | `nd100_run_load` | loads into the CPU the thread works with; with none it fails by name |
@@ -130,6 +133,13 @@ The ND-500 side is nd500x `docs/RUN-PROGRAM-LIBRARY.md`.
    Host code that reads a program's memory or registers outside a monitor call binds its CPU first. ndmonlib is
    not for several threads: give `mon_handler` and `mon_enter`, and make every ndmonlib call on one
    thread, the sessions' too.
+
+   **A debugger on one of them** (`debugger.h`, the library `debugger`): `debugger_serve(port)` once,
+   `debugger_add_program(cpu, number, name)` after the load, `debugger_remove_program(cpu, exit_code)` after the run and
+   before `cpu_free`. The client names a program by its number in the attach argument `programContext`; without one
+   it gets the one it is on, or the only one there is. Breakpoints, watchpoints, steps and the trace are for that CPU only;
+   the others run on. An attach to another program takes them back, and the one that was left stays stopped when it
+   was. A program that waits in a monitor call can be paused and read at once; it stands when the wait is over.
 
    Such a CPU has no devices: `IOX` is a privileged instruction, which ends the program, and the device tick
    is not made. The run library's programs run on level 0 with the interrupt system off, so no clock pulse

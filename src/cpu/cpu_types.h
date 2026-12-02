@@ -683,7 +683,17 @@ typedef enum {
 #define STS_INTERRUPT_ON_IS_SET                                                                    \
     ((g_reg->reg_STS >> 15) & 0x01) /* Interrupt system on/off indicator */
 
-#define gDebuggerEnabled g_reg->debugger_enabled
+/* Whether the CPU makes the debugger's checks (breakpoints, stack frames, pause requests), and
+ * whether the debugger's watchpoints and trace are this CPU's: they are one set in the process, for
+ * the CPU the debugger is attached to. With ND100X_CPU_LOCAL the debugger thread sets the mark while
+ * the CPU runs, and cpu_reset() leaves it. */
+#ifdef ND100X_CPU_LOCAL
+#define gDebuggerEnabled  nd_atomic_load_bool(&ND100_CPU->debugger_attached)
+#define CPU_DEBUGGER_HERE gDebuggerEnabled
+#else
+#define gDebuggerEnabled  g_reg->debugger_enabled
+#define CPU_DEBUGGER_HERE true
+#endif
 #define gDebuggerPort    g_reg->debugger_port
 
 /*
@@ -1270,6 +1280,22 @@ typedef struct CpuDebuggerHooks
     void (*build_stack_trace)(uint16_t pc, uint16_t operand); /* before each instruction */
     void (*update_jpl_entrypoint)(uint16_t ea);               /* after a JPL */
 } CpuDebuggerHooks;
+
+/**
+ * @brief The CPU's thread is about to wait, in a monitor call, for something outside the machine (input, an
+ * event): nothing touches the CPU until cpu_debugger_wait_end(), so the debugger may have it meanwhile
+ * without the pause being granted between two slices.
+ */
+void cpu_debugger_wait_begin(void);
+
+/**
+ * @brief The wait is over; stays here while the debugger has the CPU.
+ * @param stop_flag The run is to end (non-zero, set by any thread): it stays no longer. NULL: none.
+ */
+void cpu_debugger_wait_end(volatile int *stop_flag);
+
+/** @brief Whether the CPU's thread waits in a monitor call (cpu_debugger_wait_begin). */
+bool cpu_debugger_in_wait(void);
 
 /**
  * @brief Give the debugger functions the CPU calls (NULL: none); see CpuDebuggerHooks.
@@ -1877,7 +1903,7 @@ void mms_handle_pf(uint32_t);
  * hooks, and protection traps, reading directly from g_volatile_memory. Trap-free.
  * @param physicalAddress Physical address to read.
  * @return The word read (0-65535, as int); -1 if physicalAddress is out of range
- * (>= g_nd_memsize).
+ * (>= g_nd_memsize), or in a page the dump in this CPU does not hold (Nd100Cpu.pages_here).
  */
 int Dbg_ReadPhysicalMemory(uint32_t);
 
@@ -2509,6 +2535,10 @@ typedef struct Nd100Cpu
     NdAtomicInt    stop_reason; /* CpuStopReason */
     NdAtomicInt    debugger_request_pause;   /* set by the DAP thread to request a pause */
     NdAtomicInt    debugger_control_granted; /* set by the CPU thread: paused, the debugger can access */
+    NdAtomicInt    debugger_attached;        /* ND100X_CPU_LOCAL: the debugger is attached to this CPU */
+    NdAtomicInt    debugger_in_wait;         /* the CPU thread waits in a monitor call (cpu_debugger_wait_begin) */
+    uint32_t       debugger_poll;            /* instructions since the last look for a pause request */
+    const uint8_t *pages_here; /* a dump: a bit for every physical page of 1024 words it holds; NULL: all */
     PagingTables   paging_tables;
 #ifdef ND100X_CPU_LOCAL
     Ndram         *memory; /* g_nd_memsize words of it */
@@ -2586,9 +2616,6 @@ typedef struct Nd100Cpu
  * which ends a program run on its own.
  */
 #ifdef ND100X_CPU_LOCAL
-#ifdef WITH_DEBUGGER
-#error "ND100X_CPU_LOCAL: the debugger knows one CPU; build with DEBUGGER_ENABLED=OFF"
-#endif
 #if defined(__ELF__)
 extern _Thread_local Nd100Cpu *t_nd100_cpu __attribute__((tls_model("initial-exec")));
 #else

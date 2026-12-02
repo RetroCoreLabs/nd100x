@@ -13,8 +13,8 @@
 
 #include <sys/stat.h>
 
+#include <pthread.h> /* the logpoint lock; emscripten has it too, with no threads */
 #ifndef __EMSCRIPTEN__
-#include <pthread.h>
 #include <unistd.h>
 #include <signal.h>
 #include <stdatomic.h>
@@ -345,6 +345,8 @@ static pthread_t s_debugger_thread;
 
 // Add atomic flag for thread termination
 static atomic_bool debugger_thread_should_exit = false;
+static bool s_client_left; // debugger_serve(): disconnect was answered
+static int s_serve_port; // debugger_serve(): the port; 0: the debugger of the booted machine
 #endif /* __EMSCRIPTEN__ */
 
 #include "debugger_protos.h"
@@ -352,6 +354,304 @@ static atomic_bool debugger_thread_should_exit = false;
 #include "../ndlib/nd_radix.h"
 static int set_default_dap_capabilities(DAPServer *);
 
+
+/// A source-line step (next, step in) that is in progress. The CPU is stepped one instruction, or to the
+/// next map entry, and cmd_check_cpu_events steps again for as long as the program is still on the same
+/// source line. One line is usually several instructions and several map entries (NPL: one entry for every
+/// MAC statement), and a jump inside the line can leave it anywhere, so a single temporary breakpoint at the
+/// next map entry is not the end of a line.
+#define LINE_STEP_FILE_MAX   256
+#define LINE_STEP_UNMAPPED_MAX 16   // instructions a step in may run after the call, to reach the first line of the callee
+static struct
+{
+    bool active;
+    StepType type;
+    int line;
+    char file[LINE_STEP_FILE_MAX];
+    uint16_t start_pc;
+    int unmapped;
+    uint16_t prologue_start; // the code of a called C function before its first line, [start, end); end 0: none seen
+    uint16_t prologue_end;
+} s_line_step;
+
+/* ---- The programs a client can attach to (debugger.h) ---- */
+
+#define DUMP_REFUSAL                                                                               \
+    "This is the dump of a program that has ended: it can be looked at, not run or changed"
+
+#ifndef __EMSCRIPTEN__
+typedef struct
+{
+    Nd100Cpu *cpu; /* NULL: a free entry */
+    int number;
+    char name[64];
+    const char *stop_text; /* a dump; NULL for a program that runs */
+} DebuggerProgram;
+
+#define DEBUGGER_PROGRAMS_MAX 64
+static DebuggerProgram s_programs[DEBUGGER_PROGRAMS_MAX];
+/* Guards s_programs, s_attached and s_in_use. The callbacks take s_attached at their start (use_begin)
+ * and a program is not removed while one runs. Never held while waiting for a CPU. */
+static pthread_mutex_t s_programs_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t s_programs_free = PTHREAD_COND_INITIALIZER;
+static DebuggerProgram s_attached;      /* the program the client is on (cpu NULL: none) */
+static int s_in_use;                    /* callbacks that run now */
+static Nd100Cpu *s_leaving;             /* the program that is being removed */
+static bool s_exit_pending;             /* tell its end to the client */
+static int s_exit_code;
+static bool s_attached_now;             /* libdap says "stopped" after every attach: set it right */
+static bool s_dump_stop_pending;        /* tell the stop of the dump after the attach */
+
+/* Around a callback: the thread works with the attached CPU, when the host named its programs, and
+ * otherwise with the one the process has. Gives the CPU it worked with before. */
+static Nd100Cpu *use_begin(void)
+{
+    pthread_mutex_lock(&s_programs_lock);
+    s_in_use++;
+    Nd100Cpu *const cpu = s_attached.cpu;
+    pthread_mutex_unlock(&s_programs_lock);
+#ifdef ND100X_CPU_LOCAL
+    return cpu_bind(cpu);
+#else
+    (void)cpu;
+    return cpu_bound();
+#endif
+}
+
+static void use_end(Nd100Cpu *before)
+{
+    (void)cpu_bind(before);
+    pthread_mutex_lock(&s_programs_lock);
+    s_in_use--;
+    pthread_cond_broadcast(&s_programs_free);
+    pthread_mutex_unlock(&s_programs_lock);
+}
+
+static bool on_dump(void)
+{
+    pthread_mutex_lock(&s_programs_lock);
+    const bool dump = s_attached.stop_text != NULL;
+    pthread_mutex_unlock(&s_programs_lock);
+    return dump;
+}
+
+/* Nothing to be held for a request: no program is attached while the host has named some, or what is
+ * attached is a dump. */
+static bool nothing_runs(void)
+{
+    pthread_mutex_lock(&s_programs_lock);
+    bool nothing = s_attached.stop_text != NULL;
+    for (int i = 0; !s_attached.cpu && i < DEBUGGER_PROGRAMS_MAX; i++)
+    {
+        nothing = nothing || s_programs[i].cpu != NULL;
+    }
+    pthread_mutex_unlock(&s_programs_lock);
+    return nothing || !cpu_bound();
+}
+
+/* For a request the dump of an ended program cannot serve: true when it is refused, the sentence sent
+ * to the client's console (libdap's own error texts are fixed). */
+static bool dump_refuses(DAPServer *server)
+{
+    if (!on_dump())
+    {
+        return false;
+    }
+    dap_server_send_output_category(server, DAP_OUTPUT_STDERR, DUMP_REFUSAL "\n");
+    return true;
+}
+
+/* Every breakpoint of a request is answered with the sentence. */
+static bool dump_refuses_breakpoints(DAPBreakpoint *bps, int count)
+{
+    if (!on_dump())
+    {
+        return false;
+    }
+    for (int i = 0; i < count; i++)
+    {
+        bps[i].verified = false;
+        bps[i].message = strdup(DUMP_REFUSAL);
+    }
+    return true;
+}
+
+static int program_add(Nd100Cpu *cpu, int number, const char *name, const char *stop_text)
+{
+    if (!cpu || number < 0)
+    {
+        return -1;
+    }
+    int at = -1;
+    bool there = false;
+    pthread_mutex_lock(&s_programs_lock);
+    for (int i = 0; i < DEBUGGER_PROGRAMS_MAX; i++)
+    {
+        if (!s_programs[i].cpu)
+        {
+            at = at < 0 ? i : at;
+        }
+        else if (s_programs[i].cpu == cpu || s_programs[i].number == number)
+        {
+            there = true;
+        }
+    }
+    const bool ok = at >= 0 && !there;
+    if (ok)
+    {
+        s_programs[at].cpu = cpu;
+        s_programs[at].number = number;
+        s_programs[at].stop_text = stop_text;
+        snprintf(s_programs[at].name, sizeof s_programs[at].name, "%s", name ? name : "");
+    }
+    pthread_mutex_unlock(&s_programs_lock);
+    return ok ? 0 : -1;
+}
+
+int debugger_add_program(Nd100Cpu *cpu, int number, const char *name)
+{
+    return program_add(cpu, number, name, NULL);
+}
+
+int debugger_add_dump(Nd100Cpu *cpu, int number, const char *name, const char *stop_text)
+{
+    return program_add(cpu, number, name, stop_text ? stop_text : "");
+}
+
+/* What the debugger had put into the attached CPU's way is taken back. The CPU does not run, or has no
+ * mark any more. */
+static void leave_program(void)
+{
+    s_line_step.active = false;
+    bkpt_manager_clear();
+    bkpt_step_end();
+    bkpt_watchpoint_clear();
+    bkpt_phys_watchpoint_clear();
+    cpu_ring_set_tracing(false, false, 0);
+    memset(&s_stack_trace, 0, sizeof s_stack_trace);
+}
+
+void debugger_remove_program(Nd100Cpu *cpu, int exit_code)
+{
+    if (!cpu)
+    {
+        return;
+    }
+    pthread_mutex_lock(&s_programs_lock);
+    s_leaving = cpu;
+    while (s_in_use > 0)
+    {
+        pthread_cond_wait(&s_programs_free, &s_programs_lock);
+    }
+    if (s_attached.cpu == cpu)
+    {
+        if (!s_attached.stop_text)
+        {
+            nd_atomic_store_bool(&cpu->debugger_attached, false);
+            nd_atomic_store_bool(&cpu->debugger_request_pause, false);
+            nd_atomic_store_bool(&cpu->debugger_control_granted, false);
+            leave_program();
+            s_exit_pending = true;
+            s_exit_code = exit_code;
+        }
+        memset(&s_attached, 0, sizeof s_attached);
+    }
+    for (int i = 0; i < DEBUGGER_PROGRAMS_MAX; i++)
+    {
+        if (s_programs[i].cpu == cpu)
+        {
+            memset(&s_programs[i], 0, sizeof s_programs[i]);
+        }
+    }
+    s_leaving = NULL;
+    pthread_mutex_unlock(&s_programs_lock);
+}
+
+static bool is_leaving(const Nd100Cpu *cpu)
+{
+    pthread_mutex_lock(&s_programs_lock);
+    const bool leaving = s_leaving == cpu;
+    pthread_mutex_unlock(&s_programs_lock);
+    return leaving;
+}
+
+/* The program an attach means: number is the client's (-1: none given). 1 with *out set; 0 with the
+ * sentence in why; -1 when the host has named no programs (the one machine of nd100x). */
+static int program_choose(int64_t number, DebuggerProgram *out, char *why, size_t why_max)
+{
+    int count = 0;
+    bool found = false;
+    char list[512] = "";
+    for (int i = 0; i < DEBUGGER_PROGRAMS_MAX; i++)
+    {
+        const DebuggerProgram *const p = &s_programs[i];
+        if (!p->cpu)
+        {
+            continue;
+        }
+        count++;
+        const size_t at = strlen(list);
+        snprintf(list + at, sizeof list - at, "%s%d %s", at ? ", " : "", p->number, p->name);
+        if (number >= 0 ? p->number == number : p->cpu == s_attached.cpu)
+        {
+            *out = *p;
+            found = true;
+        }
+    }
+    if (found)
+    {
+        return 1;
+    }
+    if (count == 0)
+    {
+#ifdef ND100X_CPU_LOCAL
+        snprintf(why, why_max, "There is no program to attach to\n");
+        return 0;
+#else
+        return -1;
+#endif
+    }
+    if (number >= 0)
+    {
+        snprintf(why, why_max, "There is no program %lld; the programs are: %s\n", (long long)number, list);
+        return 0;
+    }
+    if (count > 1)
+    {
+        snprintf(why, why_max, "Name a program by its number in programContext; the programs are: %s\n",
+                 list);
+        return 0;
+    }
+    for (int i = 0; i < DEBUGGER_PROGRAMS_MAX; i++)
+    {
+        if (s_programs[i].cpu)
+        {
+            *out = s_programs[i];
+        }
+    }
+    return 1;
+}
+#else
+static bool on_dump(void)
+{
+    return false;
+}
+static bool nothing_runs(void)
+{
+    return !cpu_bound();
+}
+static bool dump_refuses(DAPServer *server)
+{
+    (void)server;
+    return false;
+}
+static bool dump_refuses_breakpoints(DAPBreakpoint *bps, int count)
+{
+    (void)bps;
+    (void)count;
+    return false;
+}
+#endif /* __EMSCRIPTEN__ */
 
 /*
  * The radix whole numbers are shown in. The real ND tools print them in octal (measured: the
@@ -505,11 +805,18 @@ static void *debugger_thread(void *arg)
     sa.sa_handler = debugger_signal_handler;
     sigemptyset(&sa.sa_mask);
     sa.sa_flags = 0;
-    sigaction(SIGINT, &sa, NULL);
+    if (s_serve_port == 0) // the signals of a process with several programs are its own
+    {
+        sigaction(SIGINT, &sa, NULL);
+    }
 #endif
 
-    int port = gDebuggerPort > 0 ? gDebuggerPort : 4711;
-    int ret = debugger_ndx_server_init(port);
+    int port = s_serve_port;
+    if (port == 0)
+    {
+        port = gDebuggerPort > 0 ? gDebuggerPort : 4711;
+    }
+    int ret = s_serve_port != 0 ? 0 : debugger_ndx_server_init(port);
     if (ret != 0)
     {
         LOG(LOG_CAT_DAP, LOG_ERROR, "Failed to initialize DAP server\n");
@@ -520,11 +827,24 @@ static void *debugger_thread(void *arg)
     LOG(LOG_CAT_DAP, LOG_INFO, "Press Ctrl+C to exit\n");
 
     // Run the server's message processing loop with periodic checks for exit
-    while (g_dap_server->is_running)
+    while (g_dap_server->is_running || s_serve_port != 0)
     {
         if (atomic_load(&debugger_thread_should_exit))
         {
             break;
+        }
+
+        if (!g_dap_server->is_running || s_client_left)
+        {
+            // debugger_serve(): the client has left, another one may come
+            s_client_left = false;
+            dap_server_stop(g_dap_server);
+            g_dap_server->attached = false;
+            if (dap_server_start(g_dap_server) != 0)
+            {
+                LOG(LOG_CAT_DAP, LOG_ERROR, "Error: DAP server restart failed.\n");
+                break;
+            }
         }
 
         if (dap_server_run(g_dap_server) != 0)
@@ -537,7 +857,10 @@ static void *debugger_thread(void *arg)
     }
 
     // Make sure CPU exits
-    cpu_set_run_mode(CPU_SHUTDOWN);
+    if (s_serve_port == 0)
+    {
+        cpu_set_run_mode(CPU_SHUTDOWN);
+    }
 
     // Stop the server and transport
     dap_server_stop(g_dap_server);
@@ -553,6 +876,30 @@ void debugger_start(void)
     // Start the debugger thread via pthreads (libpthread on POSIX,
     // winpthreads on MinGW-w64 under Windows).
     pthread_create(&s_debugger_thread, NULL, debugger_thread, NULL);
+}
+
+int debugger_serve(int port)
+{
+    if (port <= 0 || port > 65535 || s_debugger_thread)
+    {
+        return -1;
+    }
+    debugger_install();
+    s_serve_port = port;
+    if (debugger_ndx_server_init(port) != 0)
+    {
+        s_serve_port = 0;
+        return -1;
+    }
+    atomic_store(&debugger_thread_should_exit, false);
+    if (pthread_create(&s_debugger_thread, NULL, debugger_thread, NULL) != 0)
+    {
+        s_debugger_thread = 0;
+        (void)debugger_ndx_server_stop();
+        s_serve_port = 0;
+        return -1;
+    }
+    return 0;
 }
 
 /// @brief Terminate the DAP server
@@ -576,6 +923,7 @@ void debugger_stop_thread(void)
     {
         pthread_join(s_debugger_thread, NULL);
         s_debugger_thread = 0;
+        s_serve_port = 0;
     }
 }
 
@@ -641,6 +989,10 @@ static int cmd_wait_for_debugger(DAPServer *server)
     int cnt = 0;
     int max_cnt = 10000; // 10000 * 1ms = 10s
     // Tell CPU thread we want it to pause
+    if (nothing_runs())
+    {
+        return 0;
+    }
     if (cpu_get_run_mode() == CPU_SHUTDOWN)
     {
         return -1; // CPU is shutting down, no need to pause
@@ -648,9 +1000,14 @@ static int cmd_wait_for_debugger(DAPServer *server)
 
     cpu_set_debugger_request_pause(true);
 
-    // Now wait until CPU acknowledges and grants control
-    while (!cpu_get_debugger_control_granted())
+    // Now wait until CPU acknowledges and grants control, or stands in the wait of a monitor call
+    while (!cpu_get_debugger_control_granted() && !cpu_debugger_in_wait())
     {
+        if (cpu_get_run_mode() == CPU_SHUTDOWN || is_leaving(cpu_bound()))
+        {
+            cpu_set_debugger_request_pause(false);
+            return -1; // the program has ended meanwhile
+        }
         sleep_ms(1); // small sleep to avoid busy spin (1ms)
         cnt++;
         if (cnt > max_cnt)
@@ -667,6 +1024,10 @@ static int cmd_wait_for_debugger(DAPServer *server)
 static int cmd_release_debugger(DAPServer *server)
 {
     (void)server;
+    if (nothing_runs())
+    {
+        return 0;
+    }
     // Release debugger's request to pause (let CPU decide to run/step)
     cpu_set_debugger_request_pause(false);
 
@@ -702,25 +1063,6 @@ static void source_line_at(uint16_t pc, int *line, const char **file)
         *file = symbols_get_file(s_symbol_tables.symbol_table_aout, pc);
     }
 }
-
-/// A source-line step (next, step in) that is in progress. The CPU is stepped one instruction, or to the
-/// next map entry, and cmd_check_cpu_events steps again for as long as the program is still on the same
-/// source line. One line is usually several instructions and several map entries (NPL: one entry for every
-/// MAC statement), and a jump inside the line can leave it anywhere, so a single temporary breakpoint at the
-/// next map entry is not the end of a line.
-#define LINE_STEP_FILE_MAX   256
-#define LINE_STEP_UNMAPPED_MAX 16   // instructions a step in may run after the call, to reach the first line of the callee
-static struct
-{
-    bool active;
-    StepType type;
-    int line;
-    char file[LINE_STEP_FILE_MAX];
-    uint16_t start_pc;
-    int unmapped;
-    uint16_t prologue_start; // the code of a called C function before its first line, [start, end); end 0: none seen
-    uint16_t prologue_end;
-} s_line_step;
 
 /// @brief Is the address inside cret, the epilogue helper that every compiled C function leaves through?
 /// Same range as the cret case of STEP_OUT (cret.s is 8 words), found the same way: a.out symbols, then the map.
@@ -892,11 +1234,53 @@ static int cmd_check_cpu_events(DAPServer *server)
     flush_console_output();
     dbg_flush_log(server);
 
+#ifndef __EMSCRIPTEN__
+    pthread_mutex_lock(&s_programs_lock);
+    const DebuggerProgram at = s_attached;
+    const bool ended = s_exit_pending;
+    const int code = s_exit_code;
+    s_exit_pending = false;
+    pthread_mutex_unlock(&s_programs_lock);
+    if (ended)
+    {
+        dap_server_send_exited_event(server, code);
+        dap_server_send_terminated_event(server, false);
+        return 0;
+    }
+    if (!cpu_bound())
+    {
+        return 0;
+    }
+    if (s_attached_now)
+    {
+        /* handle_attach has marked the program as stopped; one that runs can be paused */
+        s_attached_now = false;
+        server->debugger_state.has_stopped = cpu_get_run_mode() != CPU_RUNNING;
+    }
+    if (at.stop_text)
+    {
+        if (s_dump_stop_pending && dap_server_send_stopped_event(server, "exception", at.stop_text) == 0)
+        {
+            s_dump_stop_pending = false;
+            server->debugger_state.has_stopped = true;
+            dap_server_send_output_category(server, DAP_OUTPUT_CONSOLE, at.stop_text);
+        }
+        return 0;
+    }
+#endif
+
     CpuStopReason reason = cpu_get_stop_reason();
     if (reason != STOP_REASON_NONE)
     {
+        /* the reason may be set inside an instruction (a watchpoint): the registers are read when the
+         * CPU has left it */
+        if (cmd_wait_for_debugger(server) != 0)
+        {
+            return 0;
+        }
         if (line_step_continue(server, reason))
         {
+            cmd_release_debugger(server);
             return 0; // still on the line: no stop to report yet
         }
         const char *dap_reason_str = cpu_stop_reason_to_string(reason);
@@ -930,6 +1314,7 @@ static int cmd_check_cpu_events(DAPServer *server)
             // Log to console with detailed info
             dap_server_send_output_category(server, DAP_OUTPUT_CONSOLE, description);
         }
+        cmd_release_debugger(server);
     }
 
     return 0;
@@ -1645,6 +2030,10 @@ static void free_source_references(void)
  */
 static int cmd_next(DAPServer *server)
 {
+    if (dump_refuses(server))
+    {
+        return -1;
+    }
     return debugger_step_cpu(server, STEP_OVER);
 }
 
@@ -1659,6 +2048,10 @@ static int cmd_next(DAPServer *server)
  */
 static int cmd_step_in(DAPServer *server)
 {
+    if (dump_refuses(server))
+    {
+        return -1;
+    }
     return debugger_step_cpu(server, STEP_IN);
 }
 
@@ -1672,11 +2065,19 @@ static int cmd_step_in(DAPServer *server)
  */
 static int cmd_step_out(DAPServer *server)
 {
+    if (dump_refuses(server))
+    {
+        return -1;
+    }
     return debugger_step_cpu(server, STEP_OUT);
 }
 
 static int cmd_continue(DAPServer *server)
 {
+    if (dump_refuses(server))
+    {
+        return -1;
+    }
     (void)server;
 
     CPURunMode run_mode = cpu_get_run_mode();
@@ -3816,6 +4217,13 @@ static int cmd_stack_trace(DAPServer *server)
         rebuild_stack_from_b_chain();
     }
 
+    // Attached, and no instruction run since (a program that waits in a monitor call): the one frame
+    // there is, where the CPU stands
+    if (s_stack_trace.frame_count == 0)
+    {
+        debugger_build_stack_trace(gPC, 0);
+    }
+
     // Validate stack trace availability
     if (s_stack_trace.frame_count == 0)
     {
@@ -4104,6 +4512,12 @@ static int cmd_set_breakpoints(DAPServer *server)
     const char *source_path = server->current_command.context.breakpoint.source_path;
     int breakpoint_count = server->current_command.context.breakpoint.breakpoint_count;
 
+    if (dump_refuses_breakpoints(server->current_command.context.breakpoint.breakpoints,
+                                 breakpoint_count))
+    {
+        return 0;
+    }
+
     if (!source_path || breakpoint_count < 0)
     {
         LOG(LOG_CAT_DAP, LOG_WARN, "Missing required breakpoint information\n");
@@ -4260,6 +4674,11 @@ static int cmd_set_instruction_breakpoints(DAPServer *server)
         &server->current_command.context.instruction_breakpoint;
     int count = ctx->breakpoint_count;
 
+    if (dump_refuses_breakpoints(ctx->breakpoints, count))
+    {
+        return 0;
+    }
+
     if (count <= 0)
     {
         // Clear instruction breakpoints only, preserve source/function/data BPs
@@ -4310,6 +4729,13 @@ static int cmd_data_breakpoint_info(DAPServer *server)
     }
 
     DataBreakpointInfoCommandContext *ctx = &server->current_command.context.data_breakpoint_info;
+
+    if (on_dump())
+    {
+        ctx->data_id = NULL;
+        ctx->description = strdup(DUMP_REFUSAL);
+        return 0;
+    }
 
     // Resolve name to address: try symbol lookup first, then numeric parse
     uint32_t address = 0;
@@ -4485,6 +4911,11 @@ static int cmd_set_data_breakpoints(DAPServer *server)
 
     SetDataBreakpointsCommandContext *ctx = &server->current_command.context.set_data_breakpoints;
     int count = ctx->breakpoint_count;
+
+    if (dump_refuses_breakpoints(ctx->breakpoints, count))
+    {
+        return 0;
+    }
 
     // Always clear existing watchpoints first (DAP spec: setDataBreakpoints replaces all)
     bkpt_watchpoint_clear();
@@ -4905,6 +5336,70 @@ static int cmd_attach_callback(DAPServer *server)
     {
         return -1;
     }
+#ifndef __EMSCRIPTEN__
+    DebuggerProgram p;
+    char why[640] = "";
+    pthread_mutex_lock(&s_programs_lock);
+    const int chosen = program_choose(server->debugger_state.program_context, &p, why, sizeof why);
+    Nd100Cpu *const old = s_attached.cpu;
+    const bool old_runs = old && !s_attached.stop_text;
+    pthread_mutex_unlock(&s_programs_lock);
+    if (chosen == 0)
+    {
+        dap_server_send_output_category(server, DAP_OUTPUT_STDERR, why);
+        return -1;
+    }
+    if (chosen == 1)
+    {
+        if (old != p.cpu)
+        {
+            if (old_runs)
+            {
+                /* held while its breakpoints go; then it goes on as it was, without the debugger */
+                Nd100Cpu *const before = cpu_bind(old);
+                const bool left =
+                    cmd_wait_for_debugger(server) == 0 || cpu_get_run_mode() == CPU_SHUTDOWN;
+                if (left)
+                {
+                    nd_atomic_store_bool(&old->debugger_attached, false);
+                    leave_program();
+                    cpu_set_stop_reason(STOP_REASON_NONE);
+                    cmd_release_debugger(server);
+                }
+                (void)cpu_bind(before);
+                if (!left)
+                {
+                    dap_server_send_output_category(
+                        server, DAP_OUTPUT_STDERR,
+                        "The program the debugger is on does not stop: it is in a monitor call\n");
+                    return -1;
+                }
+            }
+            else
+            {
+                leave_program();
+            }
+            pthread_mutex_lock(&s_programs_lock);
+            s_attached = p;
+            pthread_mutex_unlock(&s_programs_lock);
+        }
+        (void)cpu_bind(p.cpu);
+        load_session_symbols(server, NULL, false);
+        bkpt_program_set(-1, -1, false); /* the program is its CPU */
+        s_attached_now = true;
+        s_dump_stop_pending = p.stop_text != NULL;
+        if (p.stop_text)
+        {
+            debugger_build_stack_trace(gPC, 0); /* the frame of the stop */
+        }
+        else
+        {
+            nd_atomic_store_bool(&p.cpu->debugger_attached, true);
+        }
+        server->attached = true;
+        return 0;
+    }
+#endif
     load_session_symbols(server, NULL, false);
     apply_session_program(server);
     return 0;
@@ -4924,6 +5419,10 @@ static int cmd_attach_callback(DAPServer *server)
  */
 static int cmd_launch_callback(DAPServer *server)
 {
+    if (dump_refuses(server))
+    {
+        return -1;
+    }
     if (!server)
     {
         return -1;
@@ -5126,6 +5625,10 @@ static int cmd_configuration_done(DAPServer *server)
 /// @return 0 if successful, -1 if error
 static int cmd_pause(DAPServer *server)
 {
+    if (dump_refuses(server))
+    {
+        return -1;
+    }
     s_line_step.active = false; // a pause ends a source-line step, which would otherwise start the CPU again
     // Request the CPU to pause (same mechanism as cmd_wait_for_debugger)
     int rc = cmd_wait_for_debugger(server);
@@ -5134,6 +5637,12 @@ static int cmd_pause(DAPServer *server)
         // The CPU is held: a step that was running is over, its temporary breakpoints go
         // (BUGS.md D3)
         bkpt_step_end();
+        // Any later request ends with the release of the CPU (cmd_release_debugger): the pause must
+        // be the CPU's own state, or the first stackTrace after it would let the program run on.
+        if (cpu_get_run_mode() == CPU_RUNNING)
+        {
+            cpu_set_run_mode(CPU_PAUSED);
+        }
     }
     return rc;
 }
@@ -5145,6 +5654,10 @@ static int cmd_pause(DAPServer *server)
 /// It sends a response to the client with success=true.
 static int cmd_restart(DAPServer *server)
 {
+    if (dump_refuses(server))
+    {
+        return -1;
+    }
     LOG(LOG_CAT_DAP, LOG_DEBUG, "Restart command received\n");
 
     // Respond to the client with success=true
@@ -5197,7 +5710,14 @@ static int cmd_disconnect(DAPServer *server)
     dap_server_send_response(server, DAP_CMD_DISCONNECT, server->sequence++,
                              server->current_command.request_seq, true, NULL);
 
-    if (server->current_command.context.disconnect.terminate_debuggee)
+#ifndef __EMSCRIPTEN__
+    s_client_left = s_serve_port != 0;
+#endif
+    if (nothing_runs())
+    {
+        // no program here that runs
+    }
+    else if (server->current_command.context.disconnect.terminate_debuggee)
     {
         // Kill your process/emulator/thread safely
         cpu_set_run_mode(CPU_SHUTDOWN);
@@ -5242,7 +5762,10 @@ static int cmd_terminate(DAPServer *server)
     // 2. Free any target-specific resources (RAM, CPU, threads, memory mappings, file handles...)
     // Here we do:
     // Set the CPU run mode to paused
-    cpu_set_run_mode(CPU_PAUSED);
+    if (!nothing_runs())
+    {
+        cpu_set_run_mode(CPU_PAUSED);
+    }
     return 0;
 }
 
@@ -5251,6 +5774,10 @@ static int cmd_terminate(DAPServer *server)
 /// @return
 static int cmd_set_variable(DAPServer *server)
 {
+    if (dump_refuses(server))
+    {
+        return -1;
+    }
     int ref = server->current_command.context.set_variable.variables_reference;
     const char *name = server->current_command.context.set_variable.name;
     const char *value_str = server->current_command.context.set_variable.value;
@@ -5489,6 +6016,11 @@ static int cmd_set_function_breakpoints(DAPServer *server)
     server->current_command.context.function_breakpoint.breakpoints = results;
     server->current_command.context.function_breakpoint.breakpoint_count = count;
 
+    if (dump_refuses_breakpoints(results, count))
+    {
+        return 0;
+    }
+
     for (int i = 0; i < count; i++)
     {
         const char *fname = server->current_command.context.function_breakpoint.names[i];
@@ -5712,6 +6244,10 @@ static int debugger_base64_decode(const char *input, uint8_t *output, int max_ou
 /// @return
 static int cmd_write_memory(DAPServer *server)
 {
+    if (dump_refuses(server))
+    {
+        return -1;
+    }
     uint32_t memory_reference = server->current_command.context.write_memory.memory_reference;
     uint32_t offset = server->current_command.context.write_memory.offset;
     char *data_b64 = server->current_command.context.write_memory.data;
@@ -6120,6 +6656,10 @@ static int cmd_console_enable(DAPServer *server)
 // DAP command callback: write input to a terminal
 static int cmd_console_write(DAPServer *server)
 {
+    if (dump_refuses(server))
+    {
+        return -1;
+    }
     if (!server)
     {
         return -1;
@@ -6417,6 +6957,168 @@ static int cmd_get_cpu_trace_ring(DAPServer *server)
     return 0;
 }
 
+#ifndef __EMSCRIPTEN__
+/* The callbacks as libdap gets them: on the attached program's CPU, which stays while one runs. A
+ * request that needs a program is refused when there is none (BOUND); the others are made (FREE). */
+#define BOUND_CALLBACK(name)                                                                       \
+    static int name##_bound(DAPServer *server)                                                     \
+    {                                                                                              \
+        Nd100Cpu *const before = use_begin();                                                      \
+        const int r = cpu_bound() ? name(server) : -1;                                             \
+        use_end(before);                                                                           \
+        return r;                                                                                  \
+    }
+#define FREE_CALLBACK(name)                                                                        \
+    static int name##_bound(DAPServer *server)                                                     \
+    {                                                                                              \
+        Nd100Cpu *const before = use_begin();                                                      \
+        const int r = name(server);                                                                \
+        use_end(before);                                                                           \
+        return r;                                                                                  \
+    }
+// clang-format off
+BOUND_CALLBACK(cmd_launch_callback)
+FREE_CALLBACK(cmd_attach_callback)
+FREE_CALLBACK(cmd_configuration_done)
+BOUND_CALLBACK(cmd_restart)
+FREE_CALLBACK(cmd_disconnect)
+FREE_CALLBACK(cmd_terminate)
+FREE_CALLBACK(cmd_wait_for_debugger)
+FREE_CALLBACK(cmd_release_debugger)
+FREE_CALLBACK(cmd_check_cpu_events)
+BOUND_CALLBACK(cmd_next)
+BOUND_CALLBACK(cmd_step_in)
+BOUND_CALLBACK(cmd_step_out)
+BOUND_CALLBACK(cmd_pause)
+BOUND_CALLBACK(cmd_continue)
+FREE_CALLBACK(on_set_exception_breakpoints)
+BOUND_CALLBACK(cmd_set_breakpoints)
+BOUND_CALLBACK(cmd_set_instruction_breakpoints)
+BOUND_CALLBACK(cmd_data_breakpoint_info)
+BOUND_CALLBACK(cmd_set_data_breakpoints)
+BOUND_CALLBACK(cmd_stack_trace)
+BOUND_CALLBACK(cmd_scopes)
+BOUND_CALLBACK(cmd_variables)
+BOUND_CALLBACK(cmd_set_variable)
+BOUND_CALLBACK(cmd_evaluate)
+BOUND_CALLBACK(cmd_set_function_breakpoints)
+BOUND_CALLBACK(cmd_read_memory)
+BOUND_CALLBACK(cmd_write_memory)
+BOUND_CALLBACK(cmd_disassemble)
+FREE_CALLBACK(cmd_source)
+BOUND_CALLBACK(cmd_console_enable)
+BOUND_CALLBACK(cmd_console_write)
+BOUND_CALLBACK(cmd_symbol_list)
+BOUND_CALLBACK(cmd_set_cpu_tracing)
+BOUND_CALLBACK(cmd_get_cpu_trace_ring)
+FREE_CALLBACK(cmd_set_radix)
+// clang-format on
+
+int debugger_bind_server(DAPServer *server)
+{
+    if (!server)
+    {
+        return -1;
+    }
+    g_dap_server = server;
+
+    // Hook up callbacks
+
+    // Register launch callback
+    dap_server_register_command_callback(server, DAP_CMD_LAUNCH, cmd_launch_callback_bound);
+    dap_server_register_command_callback(server, DAP_CMD_ATTACH, cmd_attach_callback_bound);
+
+    // Register configuration done callback
+    dap_server_register_command_callback(server, DAP_CMD_CONFIGURATION_DONE, cmd_configuration_done_bound);
+
+    // Register restart callback
+    dap_server_register_command_callback(server, DAP_CMD_RESTART, cmd_restart_bound);
+
+    // Disconnect request
+    dap_server_register_command_callback(server, DAP_CMD_DISCONNECT, cmd_disconnect_bound);
+
+    // Terminate request
+    dap_server_register_command_callback(server, DAP_CMD_TERMINATE, cmd_terminate_bound);
+
+    // Hook up commands for stopping and starting the debugger's access to the CPU
+    dap_server_register_command_callback(server, DAP_WAIT_FOR_DEBUGGER, cmd_wait_for_debugger_bound);
+    dap_server_register_command_callback(server, DAP_RELEASE_DEBUGGER, cmd_release_debugger_bound);
+    dap_server_register_command_callback(server, DAP_CHECK_CPU_EVENTS, cmd_check_cpu_events_bound);
+
+    // Set up stepping callbacks through command callbacks only
+    // Register command-specific implementations using the wrapper functions
+    dap_server_register_command_callback(server, DAP_CMD_NEXT, cmd_next_bound);
+    dap_server_register_command_callback(server, DAP_CMD_STEP_IN, cmd_step_in_bound);
+    dap_server_register_command_callback(server, DAP_CMD_STEP_OUT, cmd_step_out_bound);
+
+    // Register pause callback
+    dap_server_register_command_callback(server, DAP_CMD_PAUSE, cmd_pause_bound);
+
+    // Register continue callback
+    dap_server_register_command_callback(server, DAP_CMD_CONTINUE, cmd_continue_bound);
+
+    // Register exception breakpoint callback
+    dap_server_register_command_callback(server, DAP_CMD_SET_EXCEPTION_BREAKPOINTS, on_set_exception_breakpoints_bound);
+
+    // Register breakpoint callbacks
+    dap_server_register_command_callback(server, DAP_CMD_SET_BREAKPOINTS, cmd_set_breakpoints_bound);
+    dap_server_register_command_callback(server, DAP_CMD_SET_INSTRUCTION_BREAKPOINTS, cmd_set_instruction_breakpoints_bound);
+    dap_server_register_command_callback(server, DAP_CMD_DATA_BREAKPOINT_INFO, cmd_data_breakpoint_info_bound);
+    dap_server_register_command_callback(server, DAP_CMD_SET_DATA_BREAKPOINTS, cmd_set_data_breakpoints_bound);
+
+    // Register stack trace callback
+    dap_server_register_command_callback(server, DAP_CMD_STACK_TRACE, cmd_stack_trace_bound);
+
+    // Register scopes callback
+    dap_server_register_command_callback(server, DAP_CMD_SCOPES, cmd_scopes_bound);
+
+    // Register variables callback
+    dap_server_register_command_callback(server, DAP_CMD_VARIABLES, cmd_variables_bound);
+
+    // Register set variable callback
+    dap_server_register_command_callback(server, DAP_CMD_SET_VARIABLE, cmd_set_variable_bound);
+
+    // Expression evaluation
+    dap_server_register_command_callback(server, DAP_CMD_EVALUATE, cmd_evaluate_bound);
+
+    // Function breakpoints
+    dap_server_register_command_callback(server, DAP_CMD_SET_FUNCTION_BREAKPOINTS, cmd_set_function_breakpoints_bound);
+
+    // Register read memory callback
+    dap_server_register_command_callback(server, DAP_CMD_READ_MEMORY, cmd_read_memory_bound);
+
+    // Register write memory callback
+    dap_server_register_command_callback(server, DAP_CMD_WRITE_MEMORY, cmd_write_memory_bound);
+
+    // Register disassemble callback
+    dap_server_register_command_callback(server, DAP_CMD_DISASSEMBLE, cmd_disassemble_bound);
+
+    // Register source callback
+    dap_server_register_command_callback(server, DAP_CMD_SOURCE, cmd_source_bound);
+
+    // Console I/O
+    dap_server_register_command_callback(server, DAP_CMD_CONSOLE_ENABLE, cmd_console_enable_bound);
+    dap_server_register_command_callback(server, DAP_CMD_CONSOLE_WRITE, cmd_console_write_bound);
+
+    // Symbol listing
+    dap_server_register_command_callback(server, DAP_CMD_SYMBOL_LIST, cmd_symbol_list_bound);
+
+    // CPU trace ring (custom, shared with RetroCore)
+    dap_server_register_command_callback(server, DAP_CMD_SET_CPU_TRACING, cmd_set_cpu_tracing_bound);
+    dap_server_register_command_callback(server, DAP_CMD_GET_CPU_TRACE_RING, cmd_get_cpu_trace_ring_bound);
+    // The radix whole numbers are shown in (custom, ND emulators)
+    dap_server_register_command_callback(server, DAP_CMD_SET_RADIX, cmd_set_radix_bound);
+    server->format_number = radix_frame_number;
+
+    // Configure which capabilities are supported
+    set_default_dap_capabilities(server);
+    bkpt_set_log_hook(dbg_log_hook); // logpoints: their text to the client (dbg_log_hook)
+
+    return 0;
+}
+
+#endif /* __EMSCRIPTEN__ */
+
 /// @brief Initialize the DAP server
 /// @param port The port to listen on
 /// @return 0 if successful, -1 if error
@@ -6437,107 +7139,7 @@ int debugger_ndx_server_init(int port)
         return -1;
     }
 
-    // Hook up callbacks
-
-    // Register launch callback
-    dap_server_register_command_callback(g_dap_server, DAP_CMD_LAUNCH, cmd_launch_callback);
-    dap_server_register_command_callback(g_dap_server, DAP_CMD_ATTACH, cmd_attach_callback);
-
-    // Register configuration done callback
-    dap_server_register_command_callback(g_dap_server, DAP_CMD_CONFIGURATION_DONE,
-                                         cmd_configuration_done);
-
-    // Register restart callback
-    dap_server_register_command_callback(g_dap_server, DAP_CMD_RESTART, cmd_restart);
-
-    // Disconnect request
-    dap_server_register_command_callback(g_dap_server, DAP_CMD_DISCONNECT, cmd_disconnect);
-
-    // Terminate request
-    dap_server_register_command_callback(g_dap_server, DAP_CMD_TERMINATE, cmd_terminate);
-
-    // Hook up commands for stopping and starting the debugger's access to the CPU
-    dap_server_register_command_callback(g_dap_server, DAP_WAIT_FOR_DEBUGGER,
-                                         cmd_wait_for_debugger);
-    dap_server_register_command_callback(g_dap_server, DAP_RELEASE_DEBUGGER, cmd_release_debugger);
-    dap_server_register_command_callback(g_dap_server, DAP_CHECK_CPU_EVENTS, cmd_check_cpu_events);
-
-    // Set up stepping callbacks through command callbacks only
-    // Register command-specific implementations using the wrapper functions
-    dap_server_register_command_callback(g_dap_server, DAP_CMD_NEXT, cmd_next);
-    dap_server_register_command_callback(g_dap_server, DAP_CMD_STEP_IN, cmd_step_in);
-    dap_server_register_command_callback(g_dap_server, DAP_CMD_STEP_OUT, cmd_step_out);
-
-    // Register pause callback
-    dap_server_register_command_callback(g_dap_server, DAP_CMD_PAUSE, cmd_pause);
-
-    // Register continue callback
-    dap_server_register_command_callback(g_dap_server, DAP_CMD_CONTINUE, cmd_continue);
-
-    // Register exception breakpoint callback
-    dap_server_register_command_callback(g_dap_server, DAP_CMD_SET_EXCEPTION_BREAKPOINTS,
-                                         on_set_exception_breakpoints);
-
-    // Register breakpoint callbacks
-    dap_server_register_command_callback(g_dap_server, DAP_CMD_SET_BREAKPOINTS,
-                                         cmd_set_breakpoints);
-    dap_server_register_command_callback(g_dap_server, DAP_CMD_SET_INSTRUCTION_BREAKPOINTS,
-                                         cmd_set_instruction_breakpoints);
-    dap_server_register_command_callback(g_dap_server, DAP_CMD_DATA_BREAKPOINT_INFO,
-                                         cmd_data_breakpoint_info);
-    dap_server_register_command_callback(g_dap_server, DAP_CMD_SET_DATA_BREAKPOINTS,
-                                         cmd_set_data_breakpoints);
-
-    // Register stack trace callback
-    dap_server_register_command_callback(g_dap_server, DAP_CMD_STACK_TRACE, cmd_stack_trace);
-
-    // Register scopes callback
-    dap_server_register_command_callback(g_dap_server, DAP_CMD_SCOPES, cmd_scopes);
-
-    // Register variables callback
-    dap_server_register_command_callback(g_dap_server, DAP_CMD_VARIABLES, cmd_variables);
-
-    // Register set variable callback
-    dap_server_register_command_callback(g_dap_server, DAP_CMD_SET_VARIABLE, cmd_set_variable);
-
-    // Expression evaluation
-    dap_server_register_command_callback(g_dap_server, DAP_CMD_EVALUATE, cmd_evaluate);
-
-    // Function breakpoints
-    dap_server_register_command_callback(g_dap_server, DAP_CMD_SET_FUNCTION_BREAKPOINTS,
-                                         cmd_set_function_breakpoints);
-
-    // Register read memory callback
-    dap_server_register_command_callback(g_dap_server, DAP_CMD_READ_MEMORY, cmd_read_memory);
-
-    // Register write memory callback
-    dap_server_register_command_callback(g_dap_server, DAP_CMD_WRITE_MEMORY, cmd_write_memory);
-
-    // Register disassemble callback
-    dap_server_register_command_callback(g_dap_server, DAP_CMD_DISASSEMBLE, cmd_disassemble);
-
-    // Register source callback
-    dap_server_register_command_callback(g_dap_server, DAP_CMD_SOURCE, cmd_source);
-
-    // Console I/O
-    dap_server_register_command_callback(g_dap_server, DAP_CMD_CONSOLE_ENABLE, cmd_console_enable);
-    dap_server_register_command_callback(g_dap_server, DAP_CMD_CONSOLE_WRITE, cmd_console_write);
-
-    // Symbol listing
-    dap_server_register_command_callback(g_dap_server, DAP_CMD_SYMBOL_LIST, cmd_symbol_list);
-
-    // CPU trace ring (custom, shared with RetroCore)
-    dap_server_register_command_callback(g_dap_server, DAP_CMD_SET_CPU_TRACING,
-                                         cmd_set_cpu_tracing);
-    dap_server_register_command_callback(g_dap_server, DAP_CMD_GET_CPU_TRACE_RING,
-                                         cmd_get_cpu_trace_ring);
-    // The radix whole numbers are shown in (custom, ND emulators)
-    dap_server_register_command_callback(g_dap_server, DAP_CMD_SET_RADIX, cmd_set_radix);
-    g_dap_server->format_number = radix_frame_number;
-
-    // Configure which capabilities are supported
-    set_default_dap_capabilities(g_dap_server);
-    bkpt_set_log_hook(dbg_log_hook); // logpoints: their text to the client (dbg_log_hook)
+    (void)debugger_bind_server(g_dap_server);
 
     // Start server and transport layer
     int result = dap_server_start(g_dap_server);
@@ -7008,28 +7610,43 @@ static int set_default_dap_capabilities(DAPServer *server)
         return -1;
     }
 
+    // a dump is looked at only: what it refuses is not offered
+    bool run = true;
+#ifndef __EMSCRIPTEN__
+    int dumps = 0;
+    int live = 0;
+    pthread_mutex_lock(&s_programs_lock);
+    for (int i = 0; i < DEBUGGER_PROGRAMS_MAX; i++)
+    {
+        dumps += s_programs[i].cpu && s_programs[i].stop_text;
+        live += s_programs[i].cpu && !s_programs[i].stop_text;
+    }
+    pthread_mutex_unlock(&s_programs_lock);
+    run = dumps == 0 || live > 0;
+#endif
+
     return dap_server_set_capabilities(
         server,
         // Core session management
-        DAP_CAP_CONFIG_DONE_REQUEST, true, DAP_CAP_RESTART_REQUEST, true, DAP_CAP_TERMINATE_REQUEST,
+        DAP_CAP_CONFIG_DONE_REQUEST, true, DAP_CAP_RESTART_REQUEST, run, DAP_CAP_TERMINATE_REQUEST,
         true, DAP_CAP_TERMINATE_DEBUGGEE, true,
         // VS Code "View as hex" sends format {"hex": true} only when this is set (cmd_variables)
         DAP_CAP_VALUE_FORMATTING_OPTIONS, true,
 
         // Memory operations
-        DAP_CAP_READ_MEMORY_REQUEST, true, DAP_CAP_WRITE_MEMORY_REQUEST, true,
+        DAP_CAP_READ_MEMORY_REQUEST, true, DAP_CAP_WRITE_MEMORY_REQUEST, run,
         DAP_CAP_DISASSEMBLE_REQUEST, true,
 
         // Breakpoint features
-        DAP_CAP_LOG_POINTS, true,              // Already works!
-        DAP_CAP_STEPPING_GRANULARITY, true,    // Line/instruction stepping
-        DAP_CAP_INSTRUCTION_BREAKPOINTS, true, // Assembly breakpoints
-        DAP_CAP_DATA_BREAKPOINTS, true,        // Memory watchpoints
+        DAP_CAP_LOG_POINTS, run,              // Already works!
+        DAP_CAP_STEPPING_GRANULARITY, run,    // Line/instruction stepping
+        DAP_CAP_INSTRUCTION_BREAKPOINTS, run, // Assembly breakpoints
+        DAP_CAP_DATA_BREAKPOINTS, run,        // Memory watchpoints
 
         // Expression evaluation and variable modification
-        DAP_CAP_EVALUATE_FOR_HOVERS, true, DAP_CAP_SET_VARIABLE, true,
-        DAP_CAP_CONDITIONAL_BREAKPOINTS, true, DAP_CAP_HIT_CONDITIONAL_BREAKPOINTS, true,
-        DAP_CAP_FUNCTION_BREAKPOINTS, true,
+        DAP_CAP_EVALUATE_FOR_HOVERS, true, DAP_CAP_SET_VARIABLE, run,
+        DAP_CAP_CONDITIONAL_BREAKPOINTS, run, DAP_CAP_HIT_CONDITIONAL_BREAKPOINTS, run,
+        DAP_CAP_FUNCTION_BREAKPOINTS, run,
 
         DAP_CAP_COUNT // End of list
     );

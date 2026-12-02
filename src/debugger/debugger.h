@@ -10,6 +10,8 @@
 
 #include <stdint.h>
 
+#include "cpu_types.h"
+
 #ifdef WITH_DEBUGGER
 #include "symbols.h"
 #endif
@@ -191,6 +193,56 @@ char *debugger_get_page_table_memory_range(uint32_t);
  */
 void debugger_update_stack_frame(struct DAPServer *server, int frame_index, int frame_id,
                                  uint16_t memory_reference, uint16_t entry_point);
+
+/**
+ * @brief Start the DAP server on a port, for a host that names its programs (debugger_add_program,
+ *        debugger_add_dump) and for nd100x --dump. Another client can come when one has left. Ends with
+ *        debugger_stop_thread(). The booted machine's debugger is started by machine_init instead.
+ * @param port TCP port to listen on.
+ * @return 0, or -1 (the port, or a debugger runs already).
+ */
+int debugger_serve(int port);
+
+/**
+ * @brief A program a client can attach to. A host that runs several (ND100X_CPU_LOCAL, one Nd100Cpu
+ *        each) adds each one after its load and removes it at its end; the client names one by its
+ *        number in the attach argument "programContext". An attach without a number takes the program
+ *        it is on already, or the only one there is. The debugger touches that CPU only: the others run
+ *        on and have none of its breakpoints; one it has left has none any more and stays stopped when
+ *        it was. From any thread.
+ * @param cpu    The CPU, which stays until it is removed.
+ * @param number 0 or more.
+ * @param name   Copied.
+ * @return 0; -1 when the number or the CPU is there already, or the table (64) is full.
+ */
+int debugger_add_program(Nd100Cpu *cpu, int number, const char *name);
+
+/**
+ * @brief The same for the dump of a program that has ended (nd100_dump_load): the client can look and
+ *        nothing else.
+ * @param cpu       The CPU it is in.
+ * @param number    0 or more.
+ * @param name      Copied.
+ * @param stop_text What the client is told after its attach; stays until it is removed.
+ * @return As debugger_add_program.
+ */
+int debugger_add_dump(Nd100Cpu *cpu, int number, const char *name, const char *stop_text);
+
+/**
+ * @brief A program has ended: a client on it gets "exited", then "terminated". From the thread that ran
+ *        it, after the run and before cpu_free.
+ * @param cpu       Its CPU; nothing when it was not added.
+ * @param exit_code For the client.
+ */
+void debugger_remove_program(Nd100Cpu *cpu, int exit_code);
+
+/**
+ * @brief Register all callbacks on a server without a transport or a thread (unit tests drive them
+ *        through the server struct).
+ * @param server The server.
+ * @return 0, or -1 (NULL).
+ */
+int debugger_bind_server(struct DAPServer *server);
 
 /**
  * @brief Stop the DAP server and free it.

@@ -53,6 +53,8 @@ static struct option long_options[] = {
     {"debugger",   no_argument,       0, 'd'},
     {"debugger-no-pause", no_argument, 0, 0x190}, // the debugger on, the CPU NOT held until a client connects
     {"port",       required_argument, 0, 'p'},
+    {"dump",       required_argument, 0, 0x1B1}, // the dump of an ended program, served to a debugger
+    {"dap",        required_argument, 0, 0x1B2}, // with --dump: the port
     {"smd-debug",  no_argument,       0, 'S'},
     {"bsd-debug",  no_argument,       0, 'G'},
     {"trace",      no_argument,       0, 't'},
@@ -141,6 +143,8 @@ void config_init(Config *config)
     config->showHelp = false;
     config->debuggerEnabled = false;
     config->debuggerNoPause = false;
+    config->dumpFile = NULL;
+    config->dapGiven = false;
     config->debuggerPort = 4711;
     config->smdDebug = false;
     config->bsdDebug = false;
@@ -509,6 +513,13 @@ bool config_parse_command_line(Config *config, int argc, char *argv[])
             config->debuggerNoPause = true;
             break;
 
+        case 0x1B1:
+            config->dumpFile = optarg;
+            break;
+
+        case 0x1B2:
+            config->dapGiven = true;
+            /* fall through */
         case 'p':
             config->debuggerPort = (int)strtol(optarg, &endptr, 0);
             if (*endptr != '\0' || config->debuggerPort <= 0 || config->debuggerPort > 65535)
@@ -1164,10 +1175,16 @@ bool config_parse_command_line(Config *config, int argc, char *argv[])
         }
     }
 
+    if (config->dapGiven && !config->dumpFile)
+    {
+        fprintf(stderr, "--dap goes with --dump (the debugger of a machine that runs: --debugger --port)\n");
+        return false;
+    }
+
     // Check required arguments
     // Note: Shell mode doesn't require boot configuration since it loads programs explicitly
     if ((!config->showHelp && !config->showConfig && !config->writeConfig && !config->iniFile &&
-         !config->debuggerEnabled && !config->shellEnabled))
+         !config->debuggerEnabled && !config->shellEnabled && !config->dumpFile))
     {
         if (config->bootType == BOOT_NONE)
         {
@@ -1356,6 +1373,9 @@ void config_print_help(const char *prog_name)
     printf("  -a,      --disasm       Enable disassembly output\n");
     printf("  -d,      --debugger     Enable DAP debugger\n");
     printf("           --debugger-no-pause  Enable the DAP debugger, but run at once (attach later)\n");
+    printf("           --dump=FILE    Load the dump of an ended ND-100 program (NAME-001.DUMP) and serve it\n");
+    printf("                          to a debugger; nothing runs\n");
+    printf("           --dap=PORT     With --dump: the port (default 4711)\n");
     printf("  -p PORT, --port=PORT    Set debugger port (default: 4711)\n");
     printf("  -S,      --smd-debug    Enable SMD disk controller debug log (stderr)\n");
     printf("           --scsi-debug   Enable SCSI disk controller debug log (stderr)\n");

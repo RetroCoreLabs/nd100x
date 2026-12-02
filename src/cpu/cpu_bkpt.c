@@ -349,6 +349,10 @@ void bkpt_manager_remove(uint16_t address, int type)
 /// @note Clear all breakpoints
 void bkpt_manager_clear(void)
 {
+    if (!g_breakpoint_mgr)
+    {
+        return; // none were ever set
+    }
     for (int h = 0; h < HASH_SIZE; h++)
     {
         BreakpointEntry *curr = g_breakpoint_mgr->buckets[h];

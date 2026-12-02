@@ -54,7 +54,7 @@ int nd100_run_machine_start(const Nd100MachineSettings *s, char *why, size_t why
 #ifdef ND100X_CPU_LOCAL
     if (s->debugger_enabled)
     {
-        snprintf(why, whyn, "the debugger knows one CPU; this nd100x was built with ND100X_CPU_LOCAL");
+        snprintf(why, whyn, "with ND100X_CPU_LOCAL the debugger is started with debugger_serve() (debugger.h)");
         return -1;
     }
     if (cpu_count() != 0)

@@ -142,6 +142,19 @@ data breakpoint `dataId` prefixes:
 - `D:ADDR` — D-space only (data access / `UseAPT=true`)
 - optional `@PIL` suffix — fire only on a specific interrupt level, e.g. `I:135140@1`
 
+### The dump of an ended program
+
+```bash
+build/bin/nd100x --dump NAME-001.DUMP --dap 4711
+```
+
+loads the dump of an ND-100 program (`docs/RUN-PROGRAM-LIBRARY.md` item 12) and serves it: registers of every
+level, memory through the page tables as they were, disassembly, the stop text. Nothing runs. Continue, step, pause,
+restart, writes and breakpoints are refused with a sentence, and memory that is not in the dump cannot be read.
+The process serves one client after the other until it is stopped.
+
+### Reaching a deep hit
+
 Use `-W` to *reach* a deep hit at full speed, then attach DAP at the same
 address for source-level context once you know roughly where the problem is.
 

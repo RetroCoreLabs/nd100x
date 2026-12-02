@@ -164,6 +164,15 @@ void cpu_set_mon_handler_ctx(CpuMonHandlerCtx handler, void *context)
     (void)handler;
     (void)context;
 }
+void cpu_debugger_wait_begin(void)
+{
+}
+
+void cpu_debugger_wait_end(volatile int *stop_flag)
+{
+    (void)stop_flag;
+}
+
 CpuMonHandlerCtx cpu_get_mon_handler_ctx(void **context)
 {
     if (context)

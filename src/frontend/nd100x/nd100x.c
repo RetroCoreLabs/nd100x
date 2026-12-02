@@ -88,6 +88,12 @@ void debugger_install(void);
 #include "nd100x_shell.h"
 #include "nd100x_ndmon.h"
 #include "nd100_run.h"
+#ifdef ND100X_WITH_NDMON
+#include "nd100_dump_load.h" /* --dump */
+#ifdef WITH_DEBUGGER
+#include "../../debugger/debugger.h"
+#endif
+#endif
 
 #if !defined(__EMSCRIPTEN__)
 #include "../../ndlib/telnetserver.h"
@@ -1537,6 +1543,72 @@ static void host_tick(void *host)
     }
 }
 
+/* --dump: a machine of its own, filled from the dump, and the DAP server on it until the process is
+ * stopped. The exit code. */
+#if defined(WITH_DEBUGGER) && defined(ND100X_WITH_NDMON)
+static volatile sig_atomic_t s_dump_end;
+
+static void end_dump(int sig)
+{
+    (void)sig;
+    s_dump_end = 1;
+}
+
+static int serve_dump(const char *path, int port)
+{
+    static Nd100LoadedDump dump;
+    char why[400] = "";
+    Nd100MachineSettings ms;
+    nd100_run_machine_defaults(&ms);
+    ms.memory_mb = 16; /* every page a dump can have */
+    if (nd100_run_machine_start(&ms, why, sizeof why) != 0 || nd100_dump_load(path, &dump, why, sizeof why) != 0)
+    {
+        fprintf(stderr, "nd100x: %s: %s\n", path, why);
+        return EXIT_FAILURE;
+    }
+    const size_t n = strlen(dump.text);
+    printf("Dump of %s: %s%s", dump.program, dump.text + strspn(dump.text, "\r\n"),
+           n != 0 && dump.text[n - 1u] == '\n' ? "" : "\n");
+    if (dump.cut)
+    {
+        printf("Not all of its memory is in the dump (its size limit)\n");
+    }
+    (void)signal(SIGINT, end_dump);
+    (void)signal(SIGTERM, end_dump);
+#ifdef SIGHUP
+    (void)signal(SIGHUP, end_dump); /* a closed terminal */
+#endif
+    int r = EXIT_SUCCESS;
+    if (debugger_add_dump(dump.cpu, 1, dump.program, dump.text) != 0 || debugger_serve(port) != 0)
+    {
+        fprintf(stderr, "nd100x: the DAP server cannot be started on port %d\n", port);
+        r = EXIT_FAILURE;
+    }
+    else
+    {
+        printf("DAP server listening on port %d\n", port);
+        fflush(stdout);
+        while (!s_dump_end)
+        {
+            sleep_ms(100);
+        }
+        debugger_stop_thread();
+    }
+    debugger_remove_program(dump.cpu, 0);
+    nd100_dump_unload(&dump);
+    nd100_run_machine_stop();
+    return r;
+}
+#else
+static int serve_dump(const char *path, int port)
+{
+    (void)port;
+    fprintf(stderr, "nd100x: %s: a dump is opened by a build with the debugger and ndmonlib only\n", path);
+    return EXIT_FAILURE;
+}
+#endif
+
+
 int main(int argc, char *argv[])
 {
 
@@ -1563,6 +1635,11 @@ int main(int argc, char *argv[])
     {
         config_print_help(argv[0]);
         return EXIT_SUCCESS;
+    }
+
+    if (config.dumpFile)
+    {
+        return serve_dump(config.dumpFile, config.debuggerPort);
     }
 
     // Resolve and (optionally) print the machine configuration.

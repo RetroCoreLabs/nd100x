@@ -370,19 +370,20 @@ void machine_run(int ticks)
                 return;
             }
 #endif
-            if ((cpu_get_run_mode() == CPU_PAUSED) || (cpu_get_run_mode() == CPU_BREAKPOINT))
-            {
-#ifndef __EMSCRIPTEN__
-                sleep_ms(1); // idle politely while stopped in the debugger
-#endif
-                return; // exit back to main loop to handle keyboard input
-            }
-
             // Free-running with the debugger enabled: deliberately NO sleep.
             // The old unconditional sleep_ms(100) after every 5000-instruction
             // batch capped the whole --debugger session at 5000/0.1s = ~50k
             // instructions/s (the "DAP tax"): a debugger-attached TSS read its
             // 50 Hz KLOK at 4.9 Hz because 50000/10550 = 4.74.
+        }
+
+        // Without the debugger too: a program it has left stays stopped when it was
+        if ((cpu_get_run_mode() == CPU_PAUSED) || (cpu_get_run_mode() == CPU_BREAKPOINT))
+        {
+#ifndef __EMSCRIPTEN__
+            sleep_ms(1); // idle politely while stopped in the debugger
+#endif
+            return; // exit back to main loop to handle keyboard input
         }
 
         if (ticks == 0)

@@ -71,6 +71,8 @@ typedef struct {
     bool showHelp;
     bool debuggerEnabled;
     bool debuggerNoPause; /* --debugger-no-pause: the debugger listens, the CPU runs from the start */
+    const char *dumpFile; // --dump: the dump of an ended program, served to a debugger
+    bool dapGiven;        // --dap (its port is debuggerPort)
     int debuggerPort;
     bool smdDebug;
     bool bsdDebug;

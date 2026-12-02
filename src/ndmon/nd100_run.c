@@ -219,7 +219,9 @@ static void run_mon_call(void *context, uint16_t mon_number)
         MonWaitResult w = MON_WAIT_ABORTED;
         if (!stop_asked(r->req))
         {
+            cpu_debugger_wait_begin();
             w = mon_wait_make(&r->glue->call_wait);
+            cpu_debugger_wait_end(r->req->stop_flag);
         }
         if (stop_asked(r->req) || (w != MON_WAIT_WOKEN && w != MON_WAIT_TIMEOUT))
         {
@@ -233,7 +235,9 @@ static void run_mon_call(void *context, uint16_t mon_number)
     {
         return;
     }
+    cpu_debugger_wait_begin();
     const int got = r->glue->wait(r->glue->wait_context);
+    cpu_debugger_wait_end(r->req->stop_flag);
     r->glue->wait = NULL;
     if (stop_asked(r->req))
     {
