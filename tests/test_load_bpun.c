@@ -23,6 +23,7 @@
 #include <unistd.h>
 
 void mms_write_physical_memory(int physical_address, uint16_t value, bool privileged);
+void mms_dma_write_physical_memory(int physical_address, uint16_t value);
 void disasm_addword(uint16_t addr, uint16_t myword);
 
 static uint16_t g_mem[65536];
