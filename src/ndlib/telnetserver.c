@@ -393,15 +393,23 @@ void telnet_stop(TelnetServer *server)
         (void)send(ND_SOCK_NATIVE(server->shutdownPipe[1]), &dummy, 1, 0);
     }
 
-    // Close listening socket to unblock accept
+#ifndef _WIN32
+    // End a wait in accept; the descriptor stays until the thread that reads it has ended
+    if (server->listenFd != ND_INVALID_SOCKET)
+    {
+        (void)shutdown(ND_SOCK_NATIVE(server->listenFd), SHUT_RDWR);
+    }
+#endif
+
+    // Wait for accept thread
+    pthread_join(server->acceptThread, NULL);
+
+    // Close listening socket
     if (server->listenFd != ND_INVALID_SOCKET)
     {
         nd_socket_close(server->listenFd);
         server->listenFd = ND_INVALID_SOCKET;
     }
-
-    // Wait for accept thread
-    pthread_join(server->acceptThread, NULL);
 
     // Disconnect all clients
     for (int i = 0; i < server->terminalCount; i++)
@@ -1139,9 +1147,9 @@ static void *accept_thread_func(void *arg)
                                                         (struct sockaddr *)&client_addr, &addr_len);
             if (client_fd == ND_INVALID_SOCKET)
             {
-                // Transient accept failure; retry. This includes our own
-                // shutdown-triggered close of listenFd - the outer while loop
-                // condition will pick that up on the next iteration.
+                // Transient accept failure; retry. This includes our own shutdown
+                // of listenFd - the outer while loop condition will pick that up
+                // on the next iteration.
                 continue;
             }
 

@@ -73,6 +73,12 @@ int nd100x_shell_continue(void);
  */
 void nd100x_shell_set_typed_ahead(int (*next)(void *context), void *context);
 
+/**
+ * @brief The host's stop flag: when it is not zero the shell reads no further line, carries out
+ *        no half-typed one, and ends as at EXIT. A signal handler may set it.
+ */
+void nd100x_shell_set_stop(const volatile int *stop);
+
 /* A program the running one started (70B with a program name) waits to be loaded. */
 int nd100x_shell_next_pending(void);
 

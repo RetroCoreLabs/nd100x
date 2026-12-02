@@ -272,35 +272,6 @@ static bool pipe_control_feed(char ch)
 }
 #endif
 
-static void handle_sigint(int sig)
-{
-    printf("\nCaught signal %d (Ctrl-C). Cleaning up...\n", sig);
-
-#if !defined(__EMSCRIPTEN__)
-    if (telnet_server)
-    {
-        telnet_stop(telnet_server);
-        telnet_destroy(telnet_server);
-        telnet_server = NULL;
-    }
-#endif
-
-#ifdef WITH_DEBUGGER
-    // Stop the debugger server gracefully
-    debugger_stop_thread();
-#endif
-
-    // Stop the machine
-    machine_stop();
-
-    // Restore terminal settings before exit
-    ndlib_unsetcbreak();
-
-    // Exit the program
-    exit(0);
-}
-
-
 #ifndef _WIN32
 // SA_RESETHAND has put the default action back, so raising the signal again ends the run the
 // way the crash would have, after the terminal is restored.
@@ -311,9 +282,12 @@ static void handle_crash(int sig)
 }
 #endif
 
-// The terminal is gone (SIGHUP): the run loops end, and with them the session, in order. 1, not the
-// signal's number: ND100_RUN_STOP_DUMP is another value of a run's stop flag.
+// A signal asks for the end (the terminal is gone: SIGHUP; Ctrl-C: SIGINT; SIGTERM). The handlers
+// only set these; the run loops and the shell's read of its next line end, and with them the
+// session, in order, in main. 1, not the signal's number: ND100_RUN_STOP_DUMP is another value of
+// a run's stop flag.
 static volatile int s_hangup = 0;
+static volatile sig_atomic_t s_caught_signal = 0; // SIGINT or SIGTERM, for the message; 0: none
 
 #ifndef _WIN32
 static void handle_hangup(int sig)
@@ -322,6 +296,15 @@ static void handle_hangup(int sig)
     s_hangup = 1;
 }
 #endif
+
+static void handle_sigint(int sig)
+{
+    s_caught_signal = sig;
+    s_hangup = 1;
+#ifdef _WIN32
+    (void)signal(sig, handle_sigint); // the C runtime puts the default back at each signal
+#endif
+}
 
 static void register_signals(void)
 {
@@ -335,7 +318,7 @@ static void register_signals(void)
     memset(&sa, 0, sizeof(sa)); // Initialize the structure
     sa.sa_handler = handle_sigint;
     sigemptyset(&sa.sa_mask);
-    sa.sa_flags = SA_RESTART; // Restart interrupted system calls
+    // No SA_RESTART: the shell's read of its next line ends too, as for SIGHUP below.
 
     if (sigaction(SIGINT, &sa, NULL) == -1)
     {
@@ -345,11 +328,6 @@ static void register_signals(void)
     if (sigaction(SIGTERM, &sa, NULL) == -1)
     {
         perror("sigaction");
-        exit(1);
-    }
-    if (sigaction(SIGABRT, &sa, NULL) == -1)
-    {
-        perror("sigabrt");
         exit(1);
     }
     // A closed terminal. Not SA_RESTART: the shell's read of its next line ends too.
@@ -370,6 +348,7 @@ static void register_signals(void)
     (void)sigaction(SIGBUS, &crash, NULL);
     (void)sigaction(SIGFPE, &crash, NULL);
     (void)sigaction(SIGILL, &crash, NULL);
+    (void)sigaction(SIGABRT, &crash, NULL); // abort(): no ordered end, the heap may be broken
     (void)sigaction(SIGQUIT, &crash, NULL);
 #endif
 }
@@ -2217,6 +2196,7 @@ int main(int argc, char *argv[])
         // program would be gone; unbuffered, it takes its own line and nothing more.
         setvbuf(stdin, NULL, _IONBF, 0);
         nd100x_shell_set_typed_ahead(ndmon_shell_typed_ahead, terminal);
+        nd100x_shell_set_stop(&s_hangup);
         int shell_result = nd100x_shell_run(config.nd100Root, config.scriptPath);
         if (shell_result == SHELL_RESULT_RUN)
         {
@@ -2237,7 +2217,11 @@ int main(int argc, char *argv[])
                 fprintf(stderr, "Shell exited with error\n");
             }
             // EXIT / EOF: leave the terminal in cooked mode on the way out.
-            return EXIT_SUCCESS;
+            if (!s_caught_signal)
+            {
+                return EXIT_SUCCESS;
+            }
+            // SIGINT or SIGTERM: the ordered end below (telnet, debugger, machine).
         }
     }
 
@@ -2252,7 +2236,11 @@ int main(int argc, char *argv[])
     // Run the machine until it stops
     CPURunMode run_mode = cpu_get_run_mode();
 
-    if (config.shellEnabled)
+    if (config.shellEnabled && s_hangup)
+    {
+        // The end was asked for at the shell's prompt, or before a program began: nothing runs.
+    }
+    else if (config.shellEnabled)
     {
         // Shell mode: the program runs through the run library, with this front end's work
         // between slices (host_tick). A stop notice of a monitor call comes back in the result
@@ -2328,6 +2316,12 @@ int main(int argc, char *argv[])
     }
 
     boot_status_done();
+
+    if (s_caught_signal)
+    {
+        printf("\nCaught signal %d (Ctrl-C). Cleaning up...\n", (int)s_caught_signal);
+        machine_stop();
+    }
 
     // Flush any pending output before shutdown
     if (print_job)

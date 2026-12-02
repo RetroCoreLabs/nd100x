@@ -37,6 +37,8 @@
 #ifdef _WIN32
 #include <windows.h>
 #else
+#include <errno.h>
+#include <poll.h>
 #include <termios.h>
 #include <unistd.h>
 #endif
@@ -759,6 +761,62 @@ void nd100x_shell_set_typed_ahead(int (*next)(void *context), void *context)
     s_typed_ahead_context = context;
 }
 
+/* The host's stop flag (a signal); NULL: none. */
+static const volatile int *s_stop;
+
+void nd100x_shell_set_stop(const volatile int *stop)
+{
+    s_stop = stop;
+}
+
+static bool stop_asked(void)
+{
+    return s_stop && *s_stop;
+}
+
+/* Waits until standard input can be read, or the host's stop flag is set (false). Looked at ten
+ * times a second: the signal may have come just before the wait, or to another thread. */
+static bool wait_for_input(void)
+{
+#ifndef _WIN32
+    struct pollfd pfd = {.fd = STDIN_FILENO, .events = POLLIN};
+    while (!stop_asked())
+    {
+        const int got = poll(&pfd, 1, 100);
+        if (got > 0 || (got < 0 && errno != EINTR))
+        {
+            break;
+        }
+#if defined(HAVE_READLINE) && defined(RL_READLINE_VERSION) && RL_READLINE_VERSION >= 0x0700
+        /* readline's own handlers only note a signal; this makes them pass it on */
+        rl_check_signals();
+#endif
+    }
+#endif
+    return !stop_asked();
+}
+
+#ifdef HAVE_READLINE
+/* readline's next key; EOF at the end of the input and when the host asks for the end. */
+static int next_key(FILE *in)
+{
+    while (wait_for_input())
+    {
+        unsigned char c;
+        const ssize_t got = read(fileno(in), &c, 1);
+        if (got == 1)
+        {
+            return c;
+        }
+        if (got == 0 || errno != EINTR)
+        {
+            break;
+        }
+    }
+    return EOF;
+}
+#endif
+
 /* The start of the next command line, from the keys typed ahead. They stay in the terminal's
  * input buffer when a program ends, and the command processor reads them (SINTRAN III VSX/500 L
  * on nd100x, lane 2, 2026-12-02: PTWOA CR DATCL CR TIME-USED CR typed at once ran all three;
@@ -814,7 +872,14 @@ static char *read_line(const char *prompt)
         s_line_start = ahead;
         rl_startup_hook = insert_line_start;
     }
-    return readline(prompt);
+    rl_getc_function = next_key;
+    char *const line = readline(prompt);
+    if (line && stop_asked())
+    {
+        free(line); /* half typed */
+        return NULL;
+    }
+    return line;
 #else
     static char buffer[MAX_CMD_LEN];
     const bool whole = take_typed_ahead(buffer, sizeof buffer);
@@ -825,6 +890,10 @@ static char *read_line(const char *prompt)
     {
         return buffer;
     }
+    if (!wait_for_input())
+    {
+        return NULL;
+    }
     if (fgets(buffer + start, (int)(sizeof(buffer) - start), stdin))
     {
         size_t len = strlen(buffer);
@@ -834,7 +903,7 @@ static char *read_line(const char *prompt)
         }
         return buffer;
     }
-    return start > 0 ? buffer : NULL;
+    return start > 0 && !stop_asked() ? buffer : NULL;
 #endif
 }
 
@@ -867,7 +936,8 @@ static char *read_secret(const char *prompt)
         (void)tcsetattr(STDIN_FILENO, TCSANOW, &off);
     }
 #endif
-    char *const got = fgets(line, sizeof line, stdin);
+    fflush(stdout);
+    char *const got = wait_for_input() ? fgets(line, sizeof line, stdin) : NULL;
 #ifdef _WIN32
     if (tty)
     {
@@ -935,7 +1005,7 @@ static int execute_script(const char *nd100_root, const char *script_path)
     FILE *f = s_script;
 
     char line[MAX_CMD_LEN];
-    while (fgets(line, sizeof(line), f))
+    while (!stop_asked() && fgets(line, sizeof(line), f))
     {
         s_script_line++;
 
@@ -1027,7 +1097,7 @@ static int shell_loop(const char *nd100_root, const char *script_path)
     /* Main REPL loop */
     while (1)
     {
-        char *line = read_line(SHELL_PROMPT " ");
+        char *line = stop_asked() ? NULL : read_line(SHELL_PROMPT " ");
         if (!line)
         {
             printf("\n");

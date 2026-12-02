@@ -921,6 +921,16 @@ if(ND100X_WITH_NDMON)
                 LABELS "unit"
                 ENVIRONMENT "ND100X_EXE=$<TARGET_FILE:nd100x>"
             )
+            # SIGINT, SIGTERM and SIGABRT, with a pseudo-terminal as the controlling one.
+            add_test(
+                NAME shell_signal
+                COMMAND ${PYTHON_EXECUTABLE} ${ND100X_SOURCE_DIR}/tests/test_shell_signal.py
+            )
+            set_tests_properties(shell_signal PROPERTIES
+                TIMEOUT 300
+                LABELS "unit"
+                ENVIRONMENT "ND100X_EXE=$<TARGET_FILE:nd100x>"
+            )
         endif()
     endif()
 endif()

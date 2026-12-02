@@ -784,12 +784,21 @@ static void radix_send_invalidated(DAPServer *server)
 
 
 #ifndef __EMSCRIPTEN__
+// The handler SIGINT had before the debugger thread set its own; called from it, so that the host
+// learns of the signal too. NULL: none that can be called.
+static void (*volatile s_sigint_before)(int);
+
 // Signal handler for the debugger thread
 static void debugger_signal_handler(int sig)
 {
     if (sig == SIGINT)
     {
         atomic_store(&debugger_thread_should_exit, true);
+        void (*const before)(int) = s_sigint_before;
+        if (before)
+        {
+            before(sig);
+        }
     }
 }
 
@@ -798,7 +807,11 @@ static void *debugger_thread(void *arg)
     (void)arg;
 #ifdef _WIN32
     // Windows: plain signal() - no sigaction on MinGW CRT.
-    signal(SIGINT, debugger_signal_handler);
+    void (*const was)(int) = signal(SIGINT, debugger_signal_handler);
+    if (was != SIG_DFL && was != SIG_IGN && was != SIG_ERR)
+    {
+        s_sigint_before = was;
+    }
 #else
     // POSIX: sigaction for per-thread handling.
     struct sigaction sa;
@@ -807,6 +820,12 @@ static void *debugger_thread(void *arg)
     sa.sa_flags = 0;
     if (s_serve_port == 0) // the signals of a process with several programs are its own
     {
+        struct sigaction was;
+        if (sigaction(SIGINT, NULL, &was) == 0 && was.sa_handler != SIG_DFL &&
+            was.sa_handler != SIG_IGN && was.sa_handler != debugger_signal_handler)
+        {
+            s_sigint_before = was.sa_handler;
+        }
         sigaction(SIGINT, &sa, NULL);
     }
 #endif
