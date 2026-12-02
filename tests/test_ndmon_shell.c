@@ -817,9 +817,33 @@ static void test_shell_parity(void)
     rmdir(root);
 }
 
+/* The test's own folder: the SINTRAN root is the working directory, and ndmonlib makes SCRATCH in it. */
+static char s_dir[] = "/tmp/nd100x-ndmon-XXXXXX";
+
+static void remove_dir(void)
+{
+    char cmd[100];
+    snprintf(cmd, sizeof cmd, "rm -rf '%s'", s_dir);
+    if (chdir("/") != 0 || system(cmd) != 0)
+    {
+        fprintf(stderr, "could not remove %s\n", s_dir);
+    }
+}
+
 int main(void)
 {
     printf("=== MON through ndmonlib in shell mode ===\n");
+    if (!mkdtemp(s_dir))
+    {
+        perror("mkdtemp");
+        return 1;
+    }
+    atexit(remove_dir);
+    if (chdir(s_dir) != 0)
+    {
+        perror(s_dir);
+        return 1;
+    }
     fixture();
 
     if (!nd100x_ndmon_available())

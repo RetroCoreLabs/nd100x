@@ -64,16 +64,29 @@ static int s_checks = 0;
 #define TEST_POOL_BYTES  (1u * 1024u * 1024u)
 
 
+/* The test's own folder, removed at exit, whatever main() returns. */
+static char s_dir[] = "/tmp/nd100x_mfbus_testXXXXXX";
+
+static void remove_dir(void)
+{
+    char cmd[100];
+    snprintf(cmd, sizeof cmd, "rm -rf '%s'", s_dir);
+    if (system(cmd) != 0)
+    {
+        fprintf(stderr, "could not remove %s\n", s_dir);
+    }
+}
+
 int main(void)
 {
     /* A scratch directory for the load test's image. */
-    char dir_tmpl[] = "/tmp/nd100x_mfbus_testXXXXXX";
-    char *dir = mkdtemp(dir_tmpl);
+    char *dir = mkdtemp(s_dir);
     if (dir == NULL)
     {
         printf("mkdtemp failed\n");
         return 1;
     }
+    atexit(remove_dir);
 
     printf("MFbus bridge tests - the ND-100 / ND-5000 join\n");
     printf("==============================================\n\n");

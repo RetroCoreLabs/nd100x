@@ -97,12 +97,24 @@ static void mc_check_bool(const char *name, int cond)
     }
 }
 
+/* The test's own folder, removed at exit, whatever main() returns. */
+static char s_dir[] = "/tmp/nd100x_mc_testXXXXXX";
+
+static void remove_dir(void)
+{
+    char cmd[100];
+    snprintf(cmd, sizeof cmd, "rm -rf '%s'", s_dir);
+    if (system(cmd) != 0)
+    {
+        fprintf(stderr, "could not remove %s\n", s_dir);
+    }
+}
+
 int main(void)
 {
     MachineConfig cfg;
     char err[MC_ERR_LEN];
-    char dir_tmpl[] = "/tmp/nd100x_mc_testXXXXXX";
-    char *dir = mkdtemp(dir_tmpl);
+    char *dir = mkdtemp(s_dir);
     char path[300];
 
     if (!dir)
@@ -110,6 +122,7 @@ int main(void)
         printf("mkdtemp failed\n");
         return 1;
     }
+    atexit(remove_dir);
 
     /* Default is the standard 48-bit FPP. */
     mc_set_defaults(&cfg);
