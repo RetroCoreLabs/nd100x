@@ -304,6 +304,9 @@
  * would need these per machine, and that is phase 5's problem, not this file's.
  */
 static NdbusPool   s_pool;
+/* What the ND-5000 CPUs on the pool share (nd500x nd500_tlb.h): which pages hold translation structures and
+ * the list of their translation caches. Made with the first CPU, given back with the pool. */
+static Nd500MemoryShare *s_share;
 static NdbusWindow s_window;
 static bool        s_attached = false;
 static uint32_t    s_base_word = 0;
@@ -522,11 +525,6 @@ typedef struct
      * trap_captured says the number is a real reading, not a leftover one. */
     uint16_t      trap_number_at_raise;
     bool          trap_captured;
-    /* THIS CPU'S OWN TRAP STORE. The ND-500 core keeps one trap_occurred flag
-     * per process unless told otherwise; with several CPUs on their own host
-     * threads that flag would be shared. Bound to the stepping thread at the top
-     * of mfbus_cpu_step(). */
-    Nd500TrapState  trap_state;
     /* Yields the host thread when the guest spins on one TSET - see
      * mfbus_tset_result(). Touched only by the thread stepping this CPU. */
     NdbusSpinDamper spin_damper;
@@ -1041,7 +1039,7 @@ static bool mfbus_cpu_step(void *ctx)
     /* Every step, not once per thread: a build with no host threads pumps
      * several CPUs from one thread, and each must see its own trap store. */
     t_stepping_slot = slot;
-    nd500_trap_bind_thread_state(&slot->trap_state);
+    nd500_trap_bind_thread_state(&slot->cpu.trap);
 
     if (mfbus_cpu_step_inner(slot))
     {
@@ -4151,7 +4149,7 @@ static void mfbus_reset_cpu_to_idle(void *ctx)
     nd500_cpu_reset(&c->cpu);
     /* This CPU's own store, directly: this is the ND-100 thread, and
      * nd500_trap_clear() would clear whatever store this thread is bound to. */
-    memset(&c->trap_state, 0, sizeof(c->trap_state));
+    memset(&c->cpu.trap, 0, sizeof(c->cpu.trap));
     ndbus_spin_damper_reset(&c->spin_damper);
     c->deferred_count = 0;   /* a reset CPU owes no message a start */
     c->parked = false;
@@ -4716,7 +4714,15 @@ bool mfbus_attach_cpu(uint8_t station_number)
     /* THE POOL IS THE MEMORY. Not a copy of it, not a window onto it - the same
      * bytes the ND-100 reaches through its MPM-5 bank and every other ND-5000
      * runs out of. ND-500 physical address 0 is pool offset 0. */
-    nd500_machine_init_shared(&c->machine, s_pool.bytes, s_pool.size);
+    if (s_share == NULL)
+    {
+        s_share = nd500_memory_share_new();
+        if (s_share == NULL)
+        {
+            return false;
+        }
+    }
+    nd500_machine_init_shared(&c->machine, s_pool.bytes, s_pool.size, s_share);
     nd500_cpu_init(&c->cpu, &c->machine);
     nd500_cpu_reset(&c->cpu);
 
@@ -4911,7 +4917,7 @@ bool mfbus_load_context(uint8_t station_number)
      * The real machine clears the TSB on a process switch - the X5CLR mask is
      * documented "Clear data tsb+cache+dump+forget process" - so this is a port of
      * that step, not a workaround for the tag. */
-    nd500_mmu_tlb_flush();
+    nd500_mmu_tlb_flush(s_share, c->cpu.tlb);
 
     /* NEWCNTXT, over s_ctx_fields - the SAME rows the save writes, which is the
      * whole point of the table: a register cannot be restored here and dropped
@@ -5316,6 +5322,8 @@ void mfbus_detach(void)
     nd500_set_tset_lock(NULL, NULL);
     nd500_set_tset_result_hook(NULL);
     nd500_set_ext_device_hooks(NULL, NULL);
+    nd500_memory_share_release(s_share);
+    s_share = NULL;
     ndbus_pool_destroy(&s_pool);
     memset(&s_window, 0, sizeof(s_window));
     s_attached = false;

@@ -342,6 +342,7 @@ Nd100RunEnd nd100_run_execute(const Nd100RunRequest *req, Nd100RunResult *res)
     {
         memset(&run_mon.glue->call_wait, 0, sizeof run_mon.glue->call_wait);
         run_mon.glue->call_wait.makes_waits = 1;
+        run_mon.glue->call_wait.stop = req->stop_flag;
     }
 #endif
 
