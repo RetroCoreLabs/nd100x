@@ -224,19 +224,57 @@ void nd100_mon_glue_call(void *context, uint16_t mon_number)
          * call is not committed (ndmonlib wrote no register back) and P goes back to the MON,
          * so the CPU makes the call again; between the tries the machine loop goes on, and the
          * keyboard and telnet bytes reach the terminal card, where the next try finds them.
-         * With no input side, or when no byte can come any more, the run stops by name. */
-        if (s_console.read_char == NULL)
+         * With no input side, or when no byte can come any more, the run stops by name.
+         *
+         * The console asked is the one of the session the call was made for (ctx.session, or
+         * the console session when that is NULL), the one ndmonlib's 1B read from - not the
+         * shell's own s_console. sintranx runs each program in a MonSession of its own whose
+         * console is its terminal window; asking s_console there stopped every interactive
+         * ND-100 program at its first 1B (sintranx BUGS S11). nd500x decides the same way,
+         * through mon_console_wait_for_input on the served session (nd500_run.c). */
+        MonSession *const served = ctx.session ? ctx.session : mon_session();
+        ConsoleIO *const con = served ? served->console : NULL;
+        if (con == NULL || con->read_char == NULL)
         {
             ndmon_stop(glue, mon_number, "the call waits for input; this shell has no terminal input", false);
             return;
         }
-        if (s_input_ended && s_input_ended(s_console.context))
+        char ended_why[96];
+        snprintf(ended_why, sizeof ended_why,
+                 "the program waits for input on device %oB and the input has ended",
+                 (unsigned)ctx.wait_device);
+        if (con == &s_console)
         {
-            char why[96];
-            snprintf(why, sizeof why, "the program waits for input on device %oB and the input has ended",
-                     (unsigned)ctx.wait_device);
-            ndmon_stop(glue, mon_number, why, false);
-            return;
+            /* The nd100x shell's own terminal: its host tells when the input has ended. */
+            if (s_input_ended && s_input_ended(s_console.context))
+            {
+                ndmon_stop(glue, mon_number, ended_why, false);
+                return;
+            }
+        }
+        else
+        {
+            /* A session with a console of its own: that console tells. line_gone: the line
+             * is gone for good. wait_for_input: block until a byte comes, 0 when none can
+             * come any more (as nd500x's run loop does); served while it waits, so the wait
+             * is on this session's console. With neither, the MON is tried again after the
+             * host's work between slices, as for the shell. */
+            if (con->line_gone && con->line_gone(con->context))
+            {
+                ndmon_stop(glue, mon_number, ended_why, false);
+                return;
+            }
+            if (con->wait_for_input)
+            {
+                MonSession *const before = mon_session_serve(served);
+                const int resume = mon_console_wait_for_input();
+                (void)mon_session_serve(before);
+                if (!resume)
+                {
+                    ndmon_stop(glue, mon_number, ended_why, false);
+                    return;
+                }
+            }
         }
         gPC = (uint16_t)ctx.instruction_address; /* the MON again */
         return;

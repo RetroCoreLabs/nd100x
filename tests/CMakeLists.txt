@@ -457,6 +457,11 @@ if(ND100X_WITH_NDMON AND TARGET nd100_run AND NOT PLATFORM_WINDOWS)
     add_executable(test_run_end test_run_end.c)
     target_link_libraries(test_run_end PRIVATE nd100_run Threads::Threads)
     add_test(NAME run_end_tests COMMAND test_run_end)
+    # A program in a session of its own reads its terminal input from that session's
+    # console, not the shell's (the input wait in src/ndmon/nd100x_ndmon.c; sintranx S11).
+    add_executable(test_run_console test_run_console.c)
+    target_link_libraries(test_run_console PRIVATE nd100_run)
+    add_test(NAME run_console_tests COMMAND test_run_console)
 endif()
 
 
