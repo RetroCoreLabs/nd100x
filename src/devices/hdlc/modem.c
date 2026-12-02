@@ -105,8 +105,8 @@ static bool nd_connect_in_progress(void)
 
 static void queue_init(ModemQueue *q)
 {
-    q->head = 0;
-    q->tail = 0;
+    atomic_init(&q->head, 0);
+    atomic_init(&q->tail, 0);
     pthread_mutex_init(&q->mtx, NULL);
 }
 
@@ -188,10 +188,12 @@ static int queue_read(ModemQueue *q, uint8_t *dst, int maxlen)
     return count;
 }
 
-// Check if queue has data (lock-free peek for hot path)
+// Check if queue has data (peek without the lock, for the hot path). head and tail are atomic; an
+// answer that is out of date is right at the next look. The bytes are read with the lock held.
 static bool queue_has_data(ModemQueue *q)
 {
-    return q->head != q->tail;
+    return atomic_load_explicit(&q->head, memory_order_relaxed) !=
+           atomic_load_explicit(&q->tail, memory_order_relaxed);
 }
 
 #endif /* MODEM_HAS_NETWORKING */

@@ -50,8 +50,8 @@ typedef struct Device Device;
 // clang-format off
 typedef struct {
     uint8_t buf[MODEM_QUEUE_SIZE];
-    int head;           // written by producer
-    int tail;           // read by consumer
+    atomic_int head;    // written by producer, with mtx held
+    atomic_int tail;    // written by consumer, with mtx held
     pthread_mutex_t mtx;
 } ModemQueue;
 // clang-format on

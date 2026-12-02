@@ -233,7 +233,7 @@ void disasm_op_to_str(char *return_string, uint16_t max_len,
         if ((g_current_cpu_type == ND100) || (g_current_cpu_type == ND100CE) ||
             (g_current_cpu_type == ND100CX)) /* We are ND100 */
         {
-            break;
+            (void)snprintf(opstr, BUFSTRSIZE, "UNDEF"); /* no such instruction there */
         }
         else /* We are a ND110, print instruction */
         {

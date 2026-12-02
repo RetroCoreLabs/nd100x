@@ -796,6 +796,28 @@ add_dependencies(test_rdiv cpu devices)
 
 add_test(NAME rdiv_tests COMMAND test_rdiv)
 
+add_executable(test_disasm
+    test_disasm.c
+)
+
+target_include_directories(test_disasm PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${ND100X_SOURCE_DIR}/src
+    ${ND100X_SOURCE_DIR}/src/cpu
+    ${ND100X_SOURCE_DIR}/src/machine
+    ${ND100X_SOURCE_DIR}/src/devices
+    ${ND100X_SOURCE_DIR}/src/ndlib
+)
+
+target_link_libraries(test_disasm PRIVATE
+    ${ND_LINK_GROUP_BEGIN} cpu machine devices debugger ndlib ${ND_LINK_GROUP_END} m)
+
+# cpu_types.h #includes the generated cpu_protos.h; force the cpu target (which
+# runs mkptypes to emit it) to build first.
+add_dependencies(test_disasm cpu devices)
+
+add_test(NAME disasm_tests COMMAND test_disasm)
+
 add_executable(test_iot_mon
     test_iot_mon.c
 )
