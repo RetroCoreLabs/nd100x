@@ -35,6 +35,12 @@ static char g_prog_load_path[512];
 static int g_prog_load_return = 0100; /* fake entry point (octal 100) */
 
 /* Pull in the real shell implementation (gives access to the statics). */
+#ifdef _WIN32
+#include <io.h>
+/* Windows has no pipe(); _pipe is its own form of the same call (size of the buffer, mode). */
+#define pipe(fds) _pipe((fds), 4096, _O_BINARY)
+#endif
+
 #include "../src/frontend/nd100x/nd100x_shell.c"
 
 /* Real register file the shell's SHOW-REGISTERS path dereferences. */
