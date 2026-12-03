@@ -42,12 +42,21 @@
 #include "../devices_protos.h"
 
 
-#define TICKS_20MS 10550 // Ticks for 20ms timer (real-time at 0.5275 MIPS, the --throttle default)
+// The CPU's speed setting (src/cpu/cpu.c: 0.5275 MHz, or -Z). In ticks mode 20 ms are that many
+// instructions: 10550 at 0.5275 MHz. One source: the throttle (the original speed) and this clock
+// agree whatever the setting.
+extern double cpu_throttle_get_mhz(void);
+
+static int rtc_period_ticks(void)
+{
+    const double ticks = cpu_throttle_get_mhz() * 20000.0;
+    return ticks < 1.0 ? 1 : (int)(ticks + 0.5);
+}
 
 // RTC time base. Default (true, since 2026-10-08) is wall-clock: the pulse
 // fires every 20 ms of host monotonic time, a real-time 50 Hz clock regardless
 // of emulation speed. The alternative, [machine] rtc = ticks or --rtc=ticks,
-// counts instruction ticks: one clock pulse per TICKS_20MS calls to rtc_tick,
+// counts instruction ticks: one clock pulse per rtc_period_ticks() calls to rtc_tick,
 // so the clock runs in emulated instruction time and its wall rate follows the
 // effective instruction rate (deterministic; the unit tests select it
 // explicitly). Default changed because an unthrottled host ran guest clocks
@@ -98,7 +107,7 @@ static void rtc_reset(Device *self)
 
     // Clear all registers and status
     data->rtcCounter = 0;
-    data->divisionNumberN = TICKS_20MS;
+    data->divisionNumberN = rtc_period_ticks();
     data->register1 = 0;
 
     data->statusRegister.raw = 0;
@@ -117,6 +126,7 @@ static void rtc_clear_clock_ticks(Device *self)
         return;
     }
 
+    data->divisionNumberN = rtc_period_ticks(); /* -Z given after the start counts from here */
     data->rtcCounter = data->divisionNumberN;
     /* Wall-clock mode: deliberately do NOT touch nextPulseNs here. This is
      * called on IDENT and on the IOX clear-counter/restart writes the guest's

@@ -807,6 +807,24 @@ reported it as PASS until then; it reports it as FAIL. No ctest or CI job runs t
 Not fixed: the CPU speed and the clock agree only with `--rtc=ticks` or `--throttle`; wall clock and full speed
 together were chosen as the default (e3e93ee). Open: which of them a stand-alone program should get.
 
+Owner's decision, 2026-12-03: programs run at full speed; the throttle is the "original speed" option
+(`--original-speed`, the same as `-Z` / `--throttle`); a program's clock counts from instructions at the speed
+setting, not from the PC's clock. Done: the instruction clock (`--rtc=ticks`) now pulses every 20 ms of instructions
+at the speed setting (`cpu_throttle_get_mhz`, 10550 at 0.5275 MHz), not at a constant of its own (test_rtc).
+Measured at INSTRUCTION-C03, ND-110/CX, 2026-12-03: the wall clock failed 3 of 3 runs (`NO CLOCK INTERRUPT DURING
+CPU-CYCLE MEASUREMENT`), `--rtc=ticks` passed 3 of 3 (`tools/tpe_autorun.py --nd100x-arg=--rtc=ticks`).
+Still open: the default clock of a booted machine is the wall clock. A TPE floppy and a SINTRAN disc boot the same
+way, and nd100x cannot tell a stand-alone program from SINTRAN; with the instruction clock at full speed SINTRAN's
+own clock runs as many times too fast as the CPU does. Which clock a booted machine gets by default is the owner's to
+decide.
+
+### I4. `mfbus_bridge_tests` failed once, cause unknown
+
+Seen once, in a full ctest at `-j6` on 2026-12-03 (working tree on 56f0dcf with the clock change of I2); which check
+failed was not kept. The test does not build the clock card in (`tests/CMakeLists.txt`, `test_mfbus_bridge`) and
+waits on threads with `usleep`. Not seen again: 21 runs alone and 10 full ctests at `-j6`. If it fails again, keep
+`Testing/Temporary/LastTest.log` before another ctest.
+
 ## Command line (`src/frontend/nd100x/nd100x.c`)
 
 ### L1. With `--config`, a `--scsiN` given on the command line is dropped without a word (fixed)

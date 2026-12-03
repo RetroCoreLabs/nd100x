@@ -71,6 +71,7 @@ static struct option long_options[] = {
     {"charset",    required_argument, 0, 'L'},
     {"hdlc",       required_argument, 0, 'H'},
     {"throttle",   optional_argument, 0, 'Z'},
+    {"original-speed", optional_argument, 0, 'Z'}, // the same: hold the CPU to an ND-100's speed
     {"idle-count", required_argument, 0, 0x164}, // --idle-count=N : see cpu_idle_set_count()
     {"host-cpu",   required_argument, 0, 0x165}, // --host-cpu=low|full : see cpu_idle_set_host_cpu_full()
     {"ring-dump",  optional_argument, 0, 'R'},
@@ -1405,9 +1406,10 @@ void config_print_help(const char *prog_name)
     printf("                          NLZ/DNZ leave T untouched).\n");
     printf("                          Also settable via the .ini '[machine] fpp = BITS' key.\n");
     printf("           --rtc=MODE     RTC time base: ticks or wall (default: wall).\n");
-    printf("                          ticks = one clock pulse per 10550 executed instructions\n");
+    printf("                          ticks = one clock pulse per 20 ms of instructions at the\n");
+    printf("                          speed setting (10550 at 0.5275 MHz; -Z MHZ changes it):\n");
     printf(
-        "                          (deterministic, follows emulation speed). wall = one pulse\n");
+        "                          deterministic, follows emulation speed. wall = one pulse\n");
     printf("                          per 20 ms of host time (real-time 50 Hz clock).\n");
     printf("                          Also settable via the .ini '[machine] rtc = MODE' key.\n");
     printf("           --mms=1|2      MMU paging system: 1 = Paging System I (4 page tables,\n");
@@ -1468,6 +1470,10 @@ void config_print_help(const char *prog_name)
     printf("  -R[N],   --ring-dump[=N]  Dump last N instructions on halt/crash (default: 50, max: "
            "65536)\n");
     printf("  -Z[MHZ], --throttle[=MHZ] Throttle CPU to real-time speed (default: 0.5275 MHz)\n");
+    printf("           --original-speed[=MHZ] The same, by its use: programs run at full speed;\n");
+    printf("                          this runs them at the original speed of an ND-100 (for\n");
+    printf("                          games). The MHZ is also the speed the instruction clock\n");
+    printf("                          (--rtc=ticks) and a program's CPU time (MON 114B) count at.\n");
     printf("           --host-cpu=low|full low (default): sleep when the machine is idle,\n");
     printf("                          little host CPU. full: never sleep - full speed, one\n");
     printf("                          host core always busy. Also [runtime] host_cpu\n");

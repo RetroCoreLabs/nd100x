@@ -60,13 +60,14 @@ REFUSE = [
 FAIL = ["** ERROR", "TPE initialization error", "The clock does not work", "No interrupt generated", "FATAL", "FAILED", "MISMATCH"]
 
 
-def drive(image, cputype, program, setparams, run_cmd, timebox, post_replies):
-    """Boot, load `program`, optional setparams, run_cmd, answer post prompts, capture."""
+def drive(image, cputype, program, setparams, run_cmd, timebox, post_replies, extra=()):
+    """Boot, load `program`, optional setparams, run_cmd, answer post prompts, capture.
+    extra: more nd100x options (--nd100x-arg), e.g. --rtc=ticks or -Z."""
     pid, fd = pty.fork()
     if pid == 0:
         os.environ["TERM"] = "vt100"
         os.execvp(BIN, [BIN, "--boot=floppy", f"--image={image}",
-                        "--pipe", f"--cputype={cputype}"])
+                        "--pipe", f"--cputype={cputype}"] + list(extra))
         os._exit(1)
 
     out = bytearray()
@@ -154,6 +155,8 @@ def main():
     ap.add_argument("--cputype", default="ND110CX")
     ap.add_argument("--outdir", default="/tmp/tpe_logs")
     ap.add_argument("--only", default="", help="comma list of program names")
+    ap.add_argument("--nd100x-arg", action="append", default=[],
+                    help="one more nd100x option, e.g. --nd100x-arg=--rtc=ticks (repeatable)")
     args = ap.parse_args()
 
     os.chdir(REPO)
@@ -168,7 +171,7 @@ def main():
     for name in names:
         setp, runc, tb, post = RECIPES.get(name, (None, "run", 40, []))
         print(f"\n=== {name} (set-para={setp!r}) ===", flush=True)
-        text = drive(args.image, args.cputype, name, setp, runc, tb, post)
+        text = drive(args.image, args.cputype, name, setp, runc, tb, post, args.nd100x_arg)
         verdict, why = classify(text)
         logf = os.path.join(args.outdir, f"{name}.log")
         with open(logf, "w") as fh:

@@ -51,6 +51,14 @@ void dev_init(Device *dev, uint8_t thumbwheel, DeviceClass device_class, size_t 
     (void)block_size;
 }
 
+/* The CPU's speed setting (src/cpu/cpu.c), which the ticks mode follows. */
+static double s_mhz = 0.5275;
+double cpu_throttle_get_mhz(void);
+double cpu_throttle_get_mhz(void)
+{
+    return s_mhz;
+}
+
 /* The device manager is not in this test, so nothing reads the mark. */
 void dev_irq_changed(void);
 void dev_irq_changed(void)
@@ -239,6 +247,18 @@ int main(void)
     rtc->Reset(rtc);
     rtc_check("ticks again: 5 pulses in 52750 calls", 5,
               pulses_over_ticks(rtc, data, 5L * TICKS_20MS));
+
+    /* Ticks mode follows the CPU's speed setting (cpu_throttle_get_mhz, -Z): 20 ms are
+     * mhz * 20000 instructions, 20000 at 1 MHz; set after the clock started, it counts from the
+     * next period. */
+    s_mhz = 1.0;
+    rtc->Reset(rtc);
+    rtc_check("ticks at 1 MHz: immediate pulse on first call", 1, pulses_over_ticks(rtc, data, 1));
+    rtc_check("ticks at 1 MHz: no pulse for the next 19999 calls", 0, pulses_over_ticks(rtc, data, 19999));
+    rtc_check("ticks at 1 MHz: pulse on the 20000th", 1, pulses_over_ticks(rtc, data, 1));
+    s_mhz = 0.5275;
+    (void)pulses_over_ticks(rtc, data, 20000);
+    rtc_check("back at 0.5275 MHz: 5 pulses in 52750 calls", 5, pulses_over_ticks(rtc, data, 5L * TICKS_20MS));
 
     if (rtc->Destroy)
     {

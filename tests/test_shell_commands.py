@@ -77,6 +77,14 @@ class ShellCommands(unittest.TestCase):
         out = self.shell("SET-AVAILABLE\nEXIT\n")
         self.assertIn("SET-AVAILABLE: not carried out", out)
 
+    def test_original_speed(self):
+        # Programs run at full speed; --original-speed (the same as -Z / --throttle) holds the CPU
+        # to an ND-100's speed, 0.5275 MHz or the value given
+        out = self.shell("EXIT\n", "--original-speed=1")
+        self.assertIn("CPU throttle: target 1.000 MHz", out)
+        r = subprocess.run([EXE, "--help"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+        self.assertIn("--original-speed[=MHZ]", r.stdout.decode("latin-1"))
+
     def test_time_used(self):
         # TIME-USED is an ndmonlib command (from a87d4bb); with no program run, no CPU time
         out = self.shell("TIME-USED\nEXIT\n")
