@@ -660,6 +660,12 @@ uint8_t nd100x_ndmon_typed_byte(uint8_t byte)
     return (uint8_t)(mon_terminal_in_byte(NULL, byte) & 0177u);
 }
 
+uint8_t nd100x_ndmon_received_byte(uint8_t byte)
+{
+    /* the card's own parity bit off: mon_terminal_in_byte adds the even one of the byte it gives */
+    return mon_terminal_in_byte(NULL, (uint8_t)(byte & 0177u));
+}
+
 #else /* no ndmonlib in this build */
 
 void nd100x_ndmon_drop_other_terminals(void)
@@ -667,6 +673,11 @@ void nd100x_ndmon_drop_other_terminals(void)
 }
 
 uint8_t nd100x_ndmon_typed_byte(uint8_t byte)
+{
+    return byte;
+}
+
+uint8_t nd100x_ndmon_received_byte(uint8_t byte)
 {
     return byte;
 }

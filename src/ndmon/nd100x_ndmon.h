@@ -191,6 +191,12 @@ void nd100x_ndmon_drop_other_terminals(void);
  * when 52B has set capital letters. Without ndmonlib the byte itself. */
 uint8_t nd100x_ndmon_typed_byte(uint8_t byte);
 
+/* A byte the terminal card has just received, for a program's 1B: the capital letter when 52B has
+ * set capital letters, with the even parity bit (ndmonlib mon_terminal_in_byte; lane 2, MONOV: an a
+ * typed after 52B mode 1 gave 101B, after mode 0 341B). Taken when the byte lands, so a byte typed
+ * before 52B stays as typed (lane 2, GTOX). Without ndmonlib the byte itself. */
+uint8_t nd100x_ndmon_received_byte(uint8_t byte);
+
 /* The starter ndmonlib calls when a program names another program in 70B (mon_set_start_program):
  * 0 it will start once the caller has ended, 1 no such program, other values: cannot tell. */
 typedef int (*Nd100xNdmonStartProgram)(const char *name, const char *args);

@@ -28,6 +28,19 @@ COUNTS = [0o170760, 0o004014, 0o170400, 0o004013, 0o040012, 0o124377, 0o040007, 
           0o171001, 0o170501, 0o153002, 0o124001, 0o153000, 0, 0]
 # MON 377B: not carried out, the shell stops the program by name.
 STOPS = [0o153377, 0o153000]
+# The calls of lane-2 probe MONOV (nd-lang docs/measurements/terminal-numbers-2026-12-02.md,
+# section 9) in their ND-100 form: A the address of the list of the parameters' addresses, back
+# at P+1, the status in A. 52B of 1, mode 1 (A 0 on lane 2): writes A+101B. 122B of 1, output
+# part, wait flag 1, from a program at the console, the shell's only terminal (A 0 on lane 2,
+# section 5: 177777B came only at another terminal): writes A+102B. So "AB" when both answer as
+# measured. Then reads one byte (1B) and writes it: on lane 2 an a typed after 52B mode 1 gave
+# 101B.
+CAPITALS = [0o170440, 0o153052, 0o172501, 0o171001, 0o153002, 0o124001,
+            0o170450, 0o153122, 0o172502, 0o171001, 0o153002, 0o124001,
+            0o171001, 0o153001, 0o124001, 0o171001, 0o153002, 0o124001, 0o153000]
+CAPITALS += [0] * (0o40 - len(CAPITALS))
+CAPITALS += [0o42, 0o43, 1, 1, 0, 0, 0, 0]   # 40B: list of 52B; device 1, mode 1
+CAPITALS += [0o53, 0o54, 0o55, 1, 1, 1]      # 50B: list of 122B; device 1, output part, wait flag 1
 
 
 def prog(words):
@@ -40,7 +53,8 @@ class ShellTwoPrograms(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
         os.mkdir(os.path.join(self.dir.name, "SYSTEM"))
-        for name, words in (("READS", READS_ONE), ("COUNTS", COUNTS), ("STOPS", STOPS)):
+        for name, words in (("READS", READS_ONE), ("COUNTS", COUNTS), ("STOPS", STOPS),
+                            ("CAPS", CAPITALS)):
             with open(os.path.join(self.dir.name, name + ".PROG"), "wb") as f:
                 f.write(prog(words))
 
@@ -88,6 +102,11 @@ class ShellTwoPrograms(unittest.TestCase):
         self.assertIn("XX\n", out)
         self.assertIn("YY\n", out)
         self.assertIn("Radix: octal", out)
+
+    def test_52B_mode_1_from_a_program_makes_the_typed_byte_a_capital(self):
+        out = self.run_shell("RUN-PROGRAM CAPS\nqEXIT\n")
+        self.assertIn("ABQ", out)
+        self.assertNotIn("q", out.split("ABQ", 1)[1].split("@", 1)[0])
 
 
 if __name__ == "__main__":

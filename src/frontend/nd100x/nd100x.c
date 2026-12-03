@@ -844,10 +844,20 @@ static void ndmon_console_take_from_card(Device *dev)
     while (dev && s_ndmon_in_count < NDMON_INPUT_BUFFER &&
            (dev_read(dev, NDMON_TERMINAL_INPUT_STATUS) & NDMON_TERMINAL_DATA_AVAILABLE) != 0u)
     {
+        /* As SINTRAN's terminal driver takes it: a capital letter when 52B has set them */
         s_ndmon_in[(s_ndmon_in_head + s_ndmon_in_count) % NDMON_INPUT_BUFFER] =
-            (uint8_t)(dev_read(dev, NDMON_TERMINAL_INPUT_DATA) & 0xFFu);
+            nd100x_ndmon_received_byte((uint8_t)(dev_read(dev, NDMON_TERMINAL_INPUT_DATA) & 0xFFu));
         s_ndmon_in_count++;
     }
+}
+
+/* The card has a byte in its input data register: taken now, at the moment SINTRAN's input
+ * interrupt would take it, so the capital letters of 52B apply to the bytes that land after the
+ * call and not to one typed before it (lane 2, nd-lang probe GTOX). */
+static void ndmon_console_byte_landed(Device *dev, void *context)
+{
+    (void)context;
+    ndmon_console_take_from_card(dev);
 }
 
 static bool ndmon_console_char_available(void *ctx)
@@ -2190,6 +2200,7 @@ int main(int argc, char *argv[])
         }
         nd100x_ndmon_set_input(ndmon_console_read, ndmon_console_char_available, ndmon_console_input_ended,
                                ndmon_console_peek);
+        terminal_set_input_listener(terminal, ndmon_console_byte_landed, NULL);
         // The shell reads its command lines from stdin with fgets, and the program it starts reads
         // the same stdin through the keyboard (read() on the file descriptor). A buffered fgets
         // would take a whole block of a piped or redirected stdin, and the lines meant for the

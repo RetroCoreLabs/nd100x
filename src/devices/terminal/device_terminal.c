@@ -239,6 +239,10 @@ static uint16_t terminal_tick(Device *self)
                                      data->inputStatus.bits.interruptEnabled &&
                                          data->inputStatus.bits.deviceReadyForTransfer,
                                      12);
+            if (data->inputListener)
+            {
+                data->inputListener(self, data->inputListenerContext);
+            }
         }
     }
 
@@ -538,6 +542,16 @@ size_t terminal_input_room(Device *self)
     TerminalData *data = (TerminalData *)self->deviceData;
     size_t count = data->inputQueue.count;
     return (count >= TERMINAL_QUEUE_SIZE) ? 0 : (TERMINAL_QUEUE_SIZE - count);
+}
+
+void terminal_set_input_listener(Device *self, void (*fn)(Device *self, void *context), void *context)
+{
+    TerminalData *data = self ? (TerminalData *)self->deviceData : NULL;
+    if (data)
+    {
+        data->inputListener = fn;
+        data->inputListenerContext = context;
+    }
 }
 
 int terminal_take_queued_key(Device *self)

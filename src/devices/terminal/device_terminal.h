@@ -170,7 +170,20 @@ typedef struct
     InputControlRegister inputControl;
     OutputStatusRegister outputStatus;
     OutputControlRegister outputControl;
+
+    /* Called when a byte has landed in the input data register (input status bit 3, the moment
+     * the card asks for its level-12 interrupt). NULL: nobody listens. */
+    void (*inputListener)(Device *self, void *context);
+    void *inputListenerContext;
 } TerminalData;
+
+/**
+ * @brief The listener called when a byte lands in the input data register, at the moment the
+ *        card asks for its input interrupt. nd100x's shell has no SINTRAN driver to answer that
+ *        interrupt and takes the byte in the listener instead, at the same moment.
+ * @param self The terminal device. @param fn The listener, NULL for none. @param context Its context.
+ */
+void terminal_set_input_listener(Device *self, void (*fn)(Device *self, void *context), void *context);
 
 // Function declarations
 /**
