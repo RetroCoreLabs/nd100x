@@ -391,13 +391,16 @@ void nd100_mon_glue_call(void *context, uint16_t mon_number)
 bool nd100x_ndmon_enable(Nd100xNdmonWriteChar write_char, void *ctx, const char *files_root,
                          const char *user)
 {
-    mon_init();
-    mon_file_table_init();
+    /* The root and the user first: mon_init opens the terminal's scratch file (100B,
+     * (SCRATCH)SCRATCH01:DATA) under the root it knows, the working folder when none is set yet.
+     * nd500x sets them before its mon_init too. */
     if (files_root && files_root[0])
     {
         mon_config_set_sintran_root(files_root);
     }
     mon_config_set_current_user((user && user[0]) ? user : "SYSTEM");
+    mon_init();
+    mon_file_table_init();
     mon_vtm_invalidate(); /* the VTM file is looked for under this root and user */
     if (write_char)
     {

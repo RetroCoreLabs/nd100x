@@ -103,6 +103,18 @@ class ShellTwoPrograms(unittest.TestCase):
         self.assertIn("YY\n", out)
         self.assertIn("Radix: octal", out)
 
+    def test_the_scratch_file_is_under_the_root_and_not_in_the_working_folder(self):
+        # The terminal's scratch file, (SCRATCH)SCRATCH01:DATA, opened as 100B (ndmonlib
+        # mon_open_terminal_scratch_file), is a file of the SINTRAN root given by --nd100-root.
+        # Run from another working folder: nothing may land there.
+        with tempfile.TemporaryDirectory() as work:
+            r = subprocess.run([EXE, "--shell", "--nd100-root=" + self.dir.name],
+                               input=b"RUN-PROGRAM READS\nXEXIT\n", stdout=subprocess.PIPE,
+                               stderr=subprocess.DEVNULL, timeout=60, cwd=work)
+            self.assertEqual(r.returncode, 0)
+            self.assertEqual(os.listdir(work), [])
+        self.assertTrue(os.path.isfile(os.path.join(self.dir.name, "SCRATCH", "SCRATCH01.DATA")))
+
     def test_52B_mode_1_from_a_program_makes_the_typed_byte_a_capital(self):
         out = self.run_shell("RUN-PROGRAM CAPS\nqEXIT\n")
         self.assertIn("ABQ", out)
