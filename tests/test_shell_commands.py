@@ -74,8 +74,13 @@ class ShellCommands(unittest.TestCase):
         self.assertIn("Radix: decimal", out)
 
     def test_not_carried_out_by_name(self):
+        out = self.shell("SET-AVAILABLE\nEXIT\n")
+        self.assertIn("SET-AVAILABLE: not carried out", out)
+
+    def test_time_used(self):
+        # TIME-USED is an ndmonlib command (from a87d4bb); with no program run, no CPU time
         out = self.shell("TIME-USED\nEXIT\n")
-        self.assertIn("TIME-USED: not carried out", out)
+        self.assertIn(" ND-100 CPU TIME USED IS    0 SECS\n", out)
 
     def test_terminal_type(self):
         out = self.shell("SET-TERMINAL-TYPE ,53\nGET-TERMINAL-TYPE ,\nEXIT\n")

@@ -28,6 +28,7 @@
 #include <sys/stat.h>
 #include <ndmon/mon_config.h>
 #include <ndmon/mon_dump.h>
+#include <ndmon/mon_session.h>
 
 #include "nd100_run.h"
 #include "cpu_protos.h"
@@ -466,6 +467,29 @@ int main(void)
         alarm(0);
         printf("  %d %s  dump %s%s\n", (int)res.end, res.text, res.dump.name, res.dump.why);
         check(res.dump.name[0] != '\0', "and a dump");
+    }
+
+    {
+        /* CPU time (ndmonlib mon_cpu_executed, mon_cpu_rate_set): ten SAA 1 and MON 0B are eleven
+         * instructions for the user, and the rate is the CPU's speed setting (cpu_throttle_get_mhz,
+         * -Z), 0.5275 MHz unless changed */
+        static const uint16_t words[] = {0170401, 0170401, 0170401, 0170401, 0170401, 0170401,
+                                         0170401, 0170401, 0170401, 0170401, 0153000};
+        char path[600];
+        Nd100RunResult res;
+        snprintf(path, sizeof path, "%s/TEN.BPUN", root);
+        make_bpun_words(path, words, 11);
+        const uint64_t before = mon_session()->cpu_instructions[MON_CPU_ND100];
+        check(run(path, NO_HANDLER, &res) == ND100_RUN_ENDED &&
+                  mon_session()->cpu_instructions[MON_CPU_ND100] - before == 11u,
+              "ten instructions and MON 0B: 11 instructions reported");
+        check(mon_system()->cpu_per_second[MON_CPU_ND100] == 527500u, "the rate: 527500 a second");
+        const double mhz = cpu_throttle_get_mhz();
+        cpu_throttle_set_mhz(1.0);
+        check(run(path, NO_HANDLER, &res) == ND100_RUN_ENDED &&
+                  mon_system()->cpu_per_second[MON_CPU_ND100] == 1000000u,
+              "-Z 1: the rate follows the speed setting");
+        cpu_throttle_set_mhz(mhz);
     }
 
     /* A FIFO named as a program: refused, not waited for */

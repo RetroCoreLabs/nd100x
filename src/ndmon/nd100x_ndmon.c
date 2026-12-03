@@ -160,6 +160,22 @@ static void glue_call(Nd100MonGlue *glue, uint16_t mon_number)
     {
         glue->wait = NULL;
     }
+    /* CPU time (ndmonlib mon_cpu_executed): the instructions this CPU executed since the last
+     * monitor call, the MON itself included (instr_counter goes up before an instruction is
+     * carried out), for the program of the session the call is made for. The rate is the CPU's
+     * speed setting (cpu_throttle_get_mhz: 0.5275 MHz, or -Z), the one the clock's 10550
+     * instructions a 20 ms tick rest on: one source, read at every call so -Z is followed. */
+    {
+        Nd100Cpu *const cpu = ND100_CPU;
+        MonSession *const before = (glue && glue->session) ? mon_session_serve(glue->session) : NULL;
+        mon_cpu_rate_set(MON_CPU_ND100, (uint64_t)(cpu_throttle_get_mhz() * 1000000.0 + 0.5));
+        mon_cpu_executed(MON_CPU_ND100, cpu->instr_counter - cpu->mon_cpu_reported);
+        cpu->mon_cpu_reported = cpu->instr_counter;
+        if (glue && glue->session)
+        {
+            (void)mon_session_serve(before);
+        }
+    }
     /* MON 33B and 34B change the CPU's page-table registers, which only the machine holds;
      * they are done there (mms_alt_page_table, src/cpu/cpu_mms.c, with the manual text). */
     if (mon_number == 033u || mon_number == 034u)
@@ -356,6 +372,9 @@ static void glue_call(Nd100MonGlue *glue, uint16_t mon_number)
             }
         }
         gPC = (uint16_t)ctx.instruction_address; /* the MON again */
+        /* The next try of the MON is the same call, not an instruction of the program: SINTRAN
+         * suspends a program that waits, and it uses no CPU time. Not counted. */
+        ND100_CPU->mon_cpu_reported++;
         return;
     }
     if (ctx.break_requested)

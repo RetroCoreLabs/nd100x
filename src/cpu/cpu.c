@@ -1423,6 +1423,7 @@ static void init_one(void)
     /* Set cpu as running for now. Probably should depend on settings */
     cpu_set_run_mode(CPU_RUNNING);
     g_instr_counter = 0;
+    ND100_CPU->mon_cpu_reported = 0;
 
     // Allocate ShadowMemory for pagetables
     mms_create_paging_tables();
@@ -1584,6 +1585,7 @@ void cpu_reset(void)
 
     cpu_set_run_mode(CPU_RUNNING);
     g_instr_counter = 0;
+    ND100_CPU->mon_cpu_reported = 0;
 }
 
 /// @brief Cleanup the CPU

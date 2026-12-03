@@ -15,6 +15,7 @@ import os
 import struct
 import subprocess
 import tempfile
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -102,6 +103,20 @@ class ShellTwoPrograms(unittest.TestCase):
         self.assertIn("XX\n", out)
         self.assertIn("YY\n", out)
         self.assertIn("Radix: octal", out)
+
+    def test_a_program_that_waits_for_a_key_uses_no_cpu_time(self):
+        # 1B with nothing typed: SINTRAN suspends the program; here the MON is tried again until
+        # the key comes, and those tries are not CPU time (seven instructions are 0 seconds).
+        p = subprocess.Popen([EXE, "--shell", "--nd100-root=" + self.dir.name],
+                             stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL, cwd=self.dir.name)
+        p.stdin.write(b"RUN-PROGRAM READS\n")
+        p.stdin.flush()
+        time.sleep(0.5)   # the key comes half a second later
+        out, _ = p.communicate(b"XTIME-USED\nEXIT\n", timeout=60)
+        out = out.decode("latin-1").replace("\r", "")
+        self.assertIn("XX\n@ ", out)
+        self.assertIn(" ND-100 CPU TIME USED IS    0 SECS\n", out)
 
     def test_the_scratch_file_is_under_the_root_and_not_in_the_working_folder(self):
         # The terminal's scratch file, (SCRATCH)SCRATCH01:DATA, opened as 100B (ndmonlib

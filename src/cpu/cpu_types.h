@@ -2530,6 +2530,8 @@ typedef struct Nd100Cpu
                                 * shadow-RAM check in cpu_mms.c is skipped: DMA is a physical bus access */
     uint16_t       last_device_irq_bits;
     uint64_t       instr_counter;
+    uint64_t       mon_cpu_reported; /* instr_counter as far as given to ndmonlib as CPU time
+                                      * (mon_cpu_executed, src/ndmon/nd100x_ndmon.c); 0 with it */
     NdAtomicInt    run_mode;    /* CPURunMode; the DAP server thread reads and writes it */
     int            run_mode_plain; /* the same in a build without the debugger (no other thread) */
     NdAtomicInt    stop_reason; /* CpuStopReason */
