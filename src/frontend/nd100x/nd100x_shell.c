@@ -774,6 +774,16 @@ static bool stop_asked(void)
     return s_stop && *s_stop;
 }
 
+/* The 7-bit bytes of a typed line as the terminal driver takes them (52B, capital letters). */
+static void typed_line(char *line)
+{
+    for (; *line; line++)
+    {
+        const uint8_t c = (uint8_t)*line;
+        *line = (char)(c < 0200 ? nd100x_ndmon_typed_byte(c) : c);
+    }
+}
+
 /* Waits until standard input can be read, or the host's stop flag is set (false). Looked at ten
  * times a second: the signal may have come just before the wait, or to another thread. */
 static bool wait_for_input(void)
@@ -806,7 +816,7 @@ static int next_key(FILE *in)
         const ssize_t got = read(fileno(in), &c, 1);
         if (got == 1)
         {
-            return c;
+            return c < 0200 ? nd100x_ndmon_typed_byte(c) : c;
         }
         if (got == 0 || errno != EINTR)
         {
@@ -838,7 +848,7 @@ static bool take_typed_ahead(char *buf, size_t cap)
             whole = true;
             break;
         }
-        buf[n++] = (char)ch;
+        buf[n++] = (char)nd100x_ndmon_typed_byte((uint8_t)ch);
     }
     buf[n] = '\0';
     return whole;
@@ -901,6 +911,7 @@ static char *read_line(const char *prompt)
         {
             buffer[len - 1] = '\0';
         }
+        typed_line(buffer);
         return buffer;
     }
     return start > 0 && !stop_asked() ? buffer : NULL;
@@ -955,6 +966,7 @@ static char *read_secret(const char *prompt)
         return NULL;
     }
     line[strcspn(line, "\r\n")] = '\0';
+    typed_line(line);
     char *const answer = strdup(line);
     memset(line, 0, sizeof line);
     return answer;
@@ -1064,6 +1076,7 @@ int nd100x_shell_run(const char *nd100_root, const char *script_path)
 
     snprintf(s_root, sizeof s_root, "%s", nd100_root ? nd100_root : ".");
     nd100x_ndmon_set_starter(shell_start_program);
+    nd100x_ndmon_drop_other_terminals();
 
     if (script_path)
     {

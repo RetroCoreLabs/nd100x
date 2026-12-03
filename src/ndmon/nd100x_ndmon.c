@@ -41,6 +41,7 @@
 #include <ndmon/mon_config.h>
 #include <ndmon/mon_file_table.h>
 #include <ndmon/mon_xat.h>
+#include <ndmon/mon_terminal_state.h>
 #include <ndmon/mon_terminal_types.h>
 #include <ndmon/mon_parity.h>
 #include <ndmon/mon_password.h>
@@ -432,6 +433,8 @@ void nd100x_ndmon_set_input(Nd100xNdmonReadChar read_char, Nd100xNdmonCharAvaila
     s_console.read_char = read_char;
     s_console.char_available = char_available;
     s_console.peek_waiting = peek_input;
+    s_console.even_parity = true;
+    s_console.converts_when_typed = true;   /* capitals are made in nd100x_ndmon_typed_byte, when typed */
     s_input_ended = input_ended;
 }
 
@@ -639,7 +642,34 @@ void nd100x_ndmon_set_starter(Nd100xNdmonStartProgram fn)
     mon_set_start_program(fn ? ndmon_start_program : NULL);
 }
 
+static void drop_output(void *host, uint16_t terminal_no, const uint8_t *bytes, size_t count)
+{
+    (void)host;
+    (void)terminal_no;
+    (void)bytes;
+    (void)count;
+}
+
+void nd100x_ndmon_drop_other_terminals(void)
+{
+    mon_set_terminal_output(drop_output, NULL);
+}
+
+uint8_t nd100x_ndmon_typed_byte(uint8_t byte)
+{
+    return (uint8_t)(mon_terminal_in_byte(NULL, byte) & 0177u);
+}
+
 #else /* no ndmonlib in this build */
+
+void nd100x_ndmon_drop_other_terminals(void)
+{
+}
+
+uint8_t nd100x_ndmon_typed_byte(uint8_t byte)
+{
+    return byte;
+}
 
 void nd100x_ndmon_set_command_text(const char *text)
 {

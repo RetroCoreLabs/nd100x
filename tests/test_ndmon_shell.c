@@ -39,6 +39,7 @@
 #include "nd100x_ndmon.h"
 #include <ndmon/mon_terminal_state.h>
 #include <ndmon/mon_config.h>
+#include <ndmon/mon_session.h>
 
 static int s_failed = 0;
 static int s_passed = 0;
@@ -194,6 +195,32 @@ static void test_2b(void)
     case_2b("05 device 0", 0, 0105, 'S', 0105, "");
     case_2b("06 device 177777B", 0177777, 0106, 'N', 0123, "");
     case_2b("07 A=1102B, the right byte", 1, 01102, 'S', 01102, "B");
+}
+
+/* Device 2 away from the console is the console's window (nd-lang probe GTOT): without the shell's
+ * way to other terminals the call stops by name, with it the byte goes nowhere. */
+static void test_other_terminal(void)
+{
+    printf("2B of another terminal (ndmonlib mon_set_terminal_output)\n");
+    const uint16_t own = mon_session()->terminal_no;
+    mon_session()->terminal_no = 044;
+    nd100x_ndmon_drop_other_terminals();
+    case_2b("08 device 2 from 44B", 2, 0101, 'S', 0101, "");
+    case_2b("09 the own terminal after it", 1, 0102, 'S', 0102, "B");
+    mon_session()->terminal_no = own;
+}
+
+/* 52B mode 1: the bytes of the shell's prompt, and the parity bit of a byte read from the card. */
+static void test_typed_byte(void)
+{
+    printf("Capital letters (52B bit 0) of a typed byte\n");
+    nd100x_ndmon_set_input(NULL, NULL, NULL, NULL);
+    CHECK(nd100x_ndmon_typed_byte('q') == 'q', "off: as typed");
+    mon_set_terminal_mode(1, 1);
+    CHECK(nd100x_ndmon_typed_byte('q') == 'Q', "on: a capital, 7 bits");
+    CHECK(nd100x_ndmon_typed_byte('1') == '1' && nd100x_ndmon_typed_byte(033) == 033, "on: others as typed");
+    CHECK(mon_terminal_in_byte(NULL, 'q') == 0321, "on, read by a program: Q with its even parity bit");
+    mon_set_terminal_mode(1, 0);
 }
 
 static void test_22b(void)
@@ -866,6 +893,8 @@ int main(void)
 
     nd100x_ndmon_enable(capture_char, NULL, NULL, NULL);
     test_2b();
+    test_other_terminal();
+    test_typed_byte();
     test_22b();
     test_162b();
     test_no_form_stops();

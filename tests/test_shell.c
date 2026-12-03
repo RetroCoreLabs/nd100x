@@ -144,6 +144,15 @@ void nd100x_ndmon_set_starter(Nd100xNdmonStartProgram fn)
 {
     (void)fn;
 }
+/* The shell gives each typed byte to ndmonlib (52B, capital letters); recorded here. */
+static bool g_capitals = false;
+uint8_t nd100x_ndmon_typed_byte(uint8_t byte)
+{
+    return g_capitals && byte >= 'a' && byte <= 'z' ? (uint8_t)(byte - 040) : byte;
+}
+void nd100x_ndmon_drop_other_terminals(void)
+{
+}
 void nd100x_ndmon_program_loaded(const char *path, uint16_t start)
 {
     (void)path;
@@ -878,6 +887,44 @@ static void test_radix(void)
     CHECK(strstr(out, "  A:     177773B\n") != NULL, "nd100x_shell_set_radix (--radix) switches back");
 }
 
+static const char *s_ahead_text;
+static int ahead_next(void *context)
+{
+    (void)context;
+    return *s_ahead_text ? (unsigned char)*s_ahead_text++ : -1;
+}
+
+/* Capital letters (52B) at the prompt: a line typed ahead, a line read, a secret answer. */
+static void test_capital_letters(void)
+{
+    printf("TEST: capital letters (52B) at the prompt\n");
+    int fds[2];
+    CHECK(pipe(fds) == 0, "pipe");
+    const int keep = dup(STDIN_FILENO);
+    (void)dup2(fds[0], STDIN_FILENO);
+    setvbuf(stdin, NULL, _IONBF, 0);
+    char buf[MAX_CMD_LEN];
+    g_capitals = true;
+    s_ahead_text = "ab1\r";
+    nd100x_shell_set_typed_ahead(ahead_next, NULL);
+    CHECK(take_typed_ahead(buf, sizeof buf) && strcmp(buf, "AB1") == 0, "typed ahead; got %s", buf);
+    s_ahead_text = "";
+    CHECK(write(fds[1], "list zq\nsecret\nlow\n", 19) == 19, "write");
+    char *line = read_line("");
+    CHECK(line && strcmp(line, "LIST ZQ") == 0, "a line read; got %s", line ? line : "(none)");
+    char *secret = read_secret("");
+    CHECK(secret && strcmp(secret, "SECRET") == 0, "a secret answer; got %s", secret ? secret : "(none)");
+    free(secret);
+    g_capitals = false;
+    line = read_line("");
+    CHECK(line && strcmp(line, "low") == 0, "off: as typed; got %s", line ? line : "(none)");
+    nd100x_shell_set_typed_ahead(NULL, NULL);
+    (void)dup2(keep, STDIN_FILENO);
+    close(keep);
+    close(fds[0]);
+    close(fds[1]);
+}
+
 int main(void)
 {
     printf("\n========================================\n");
@@ -893,6 +940,7 @@ int main(void)
     test_list_files();
     test_exit();
     test_radix();
+    test_capital_letters();
 
     printf("\n========================================\n");
     printf("Checks: %d   Failures: %d\n", g_checks, g_fails);

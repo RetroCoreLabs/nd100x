@@ -84,7 +84,8 @@ typedef size_t (*Nd100xNdmonPeekInput)(void *ctx, uint8_t *out, size_t max);
  * (1B) with nothing typed waits: the MON is made again until a byte has come; when input_ended
  * says none can come, the run stops by name. With no input set, a wait stops the run by name.
  * peek_input lets a call that waits for a whole line (310B, 1B after an empty wait) look at the
- * bytes typed without taking them; NULL: those calls read what has come, as before. */
+ * bytes typed without taking them; NULL: those calls read what has come, as before. read_char gives
+ * the byte as the terminal card does, with its even parity bit. */
 void nd100x_ndmon_set_input(Nd100xNdmonReadChar read_char, Nd100xNdmonCharAvailable char_available,
                             Nd100xNdmonInputEnded input_ended, Nd100xNdmonPeekInput peek_input);
 
@@ -180,6 +181,15 @@ void nd100x_ndmon_set_command_text(const char *text);
 /* The loader has loaded a program and starts it at `start`: ndmonlib's record of the running
  * program (mon_program_load, ndmonlib mon_session.h) is filled from it. */
 void nd100x_ndmon_program_loaded(const char *path, uint16_t start);
+
+/* A program's output to another terminal than its own (ndmonlib mon_set_terminal_output): the shell has
+ * one terminal, no other has a window, and the bytes go nowhere, as on lane 2 at a terminal nobody is
+ * connected to (nd-lang probe GTOT). Without it such a call stops by name. */
+void nd100x_ndmon_drop_other_terminals(void);
+
+/* A byte typed at the shell's own prompt, 7 bits, as the terminal driver takes it: a capital letter
+ * when 52B has set capital letters. Without ndmonlib the byte itself. */
+uint8_t nd100x_ndmon_typed_byte(uint8_t byte);
 
 /* The starter ndmonlib calls when a program names another program in 70B (mon_set_start_program):
  * 0 it will start once the caller has ended, 1 no such program, other values: cannot tell. */
