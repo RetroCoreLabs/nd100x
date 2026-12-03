@@ -259,8 +259,8 @@ int main(void)
         printf("machine start failed: %s\n", why);
         return 1;
     }
-    /* mon_init (in nd100x_ndmon_enable) opens the scratch file before the root is set, under
-     * the working folder: work in the temporary folder so nothing is left behind. */
+    /* Work in the temporary folder, so a file made under the working folder is not left behind
+     * (mon_init opens the scratch file under the root nd100x_ndmon_enable gives it). */
     char cwd[600];
     if (!getcwd(cwd, sizeof cwd) || chdir(root) != 0)
     {

@@ -778,6 +778,16 @@ slowed to the line speed.
 
 ## Interrupt system
 
+### I3. `run_end_tests` failed once, cause unknown
+
+Seen once, in a full ctest at `-j4` on 4bdcf3f (2026-12-02); which check failed was not kept. Not seen again: 200 runs
+one at a time, 4 full ctests, 1,200 runs 24 at a time, and ThreadSanitizer reports nothing in it. On 2026-12-03 (at
+0324f1e): 400 runs 16 at a time while two full ctests with AddressSanitizer ran beside them, and 15 full ctests at
+`-j4`, all passed. strace of one run: every file it writes is under its own `mkdtemp` folder, so no file is shared with
+another test. Not ruled out: the run library's machine has the wall clock on (`rtc_wall`), and the test has two
+10-second `alarm` limits (memory faults, FIFO). If it fails again, keep its output
+(`Testing/Temporary/LastTest.log`) before another ctest.
+
 ### I2. TPE-MON B01 stops with "TPE42 The clock does not work" on a fast host (nd-lang BUGS.md P27)
 
 `nd120_tpe_pipe` and every boot of the TPE floppy on the default clock. **Cause, measured 2026-12-02:**
