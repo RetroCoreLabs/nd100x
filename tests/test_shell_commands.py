@@ -77,6 +77,49 @@ class ShellCommands(unittest.TestCase):
         out = self.shell("SET-AVAILABLE\nEXIT\n")
         self.assertIn("SET-AVAILABLE: not carried out", out)
 
+    def mode_file(self, name, text):
+        with open(os.path.join(self.dir.name, "SYSTEM", name + ".MODE"), "w", newline="") as f:
+            f.write(text)
+
+    def test_mode_runs_a_job_as_sintran_does(self):
+        # MODE is ndmonlib's (mon_mode.h), as SINTRAN III runs it on lane 2 (nd-lang
+        # docs/measurements/sintran-command-lines-2026-12-02.md section 3); the cases of nd500x's
+        # test shell_mode_answer. The lines have their @ and end in CR, or CR LF.
+        for eol in ("\r", "\r\n"):
+            # the command on the line, the output file on the next; then a command
+            self.mode_file("M1", "@HELP DATCL" + eol + "TERMINAL" + eol + "@LIST-USERS ,TERMINAL" + eol)
+            out = self.shell("MODE M1,TERMINAL\nEXIT\n")
+            self.assertIn("OUTPUT FILE: TERMINAL", out)
+            self.assertIn("          DATCL", out)
+            self.assertIn("@LIST-USERS ,TERMINAL", out)
+            # the file ends before the answer: not carried out, said by name; EXIT is the keyboard's
+            self.mode_file("M2", "@HELP DATCL" + eol)
+            out = self.shell("MODE M2,TERMINAL\nEXIT\n")
+            self.assertNotIn("          DATCL", out)
+            self.assertIn("not carried out", out)
+            # a line without @ aborts the job; the output goes to the file, the lines echoed there
+            self.mode_file("M3", "@CC X" + eol + "@LIST-USERS ,TERMINAL" + eol + "LIST-USERS" + eol
+                           + "@CC NOT RUN" + eol)
+            out = self.shell("MODE M3,\"OUT3\"\nEXIT\n")
+            with open(os.path.join(self.dir.name, "SYSTEM", "OUT3.SYMB"), "rb") as f:
+                job = f.read().decode("latin-1")
+            self.assertIn("@LIST-USERS ,TERMINAL", job)
+            self.assertIn("ILLEGAL COMMAND", job)
+            self.assertIn("BATCH JOB ABORTED", job)
+            self.assertNotIn("NOT RUN", job)
+            self.assertNotIn("PACK-ONE:SYSTEM", out)
+        # a program started from the job reads the job's next line (1B of the terminal). CR line ends
+        # only: with CR LF, ndmonlib ef060a9 gives the program the LF after the CR of the line that
+        # started it (A 12B), and what SINTRAN III gives a program there was not measured; told to
+        # the ndmonlib side.
+        with open(os.path.join(self.dir.name, "SYSTEM", "READS.PROG"), "wb") as f:
+            f.write(prog([0o171001, 0o153001, 0o124001, 0o171001, 0o153002, 0o124001, 0o153000]))
+        self.mode_file("M4", "@READS\rQ\r@CC DONE\r")
+        out = self.shell("MODE M4,TERMINAL\nEXIT\n")
+        self.assertRegex(out, r"(?s)@READS.*Q.*@CC DONE")
+        self.assertNotIn("not carried out", out)
+        self.assertNotIn("BATCH JOB ABORTED", out)
+
     def test_original_speed(self):
         # Programs run at full speed; --original-speed (the same as -Z / --throttle) holds the CPU
         # to an ND-100's speed, 0.5275 MHz or the value given

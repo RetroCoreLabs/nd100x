@@ -670,6 +670,26 @@ static int cmd_exit(const char *nd100_root, int argc, char **argv)
 }
 
 static char *ask_line(const char *prompt, bool secret);
+static int execute_command(const char *nd100_root, char *line);
+static bool stop_asked(void);
+
+/* MODE as SINTRAN III runs it (ndmonlib mon_mode.h, the form of nd500x's shell): each line of the
+ * job carried out as if typed at the @ prompt; ndmonlib echoes it. A line that starts a program
+ * returns SHELL_RESULT_RUN, and shell_loop goes on with the job when the program has ended. The
+ * returns are those of execute_command. */
+static int run_job(const char *nd100_root)
+{
+    char line[MAX_CMD_LEN];
+    while (!stop_asked() && nd100x_ndmon_job_next(line, sizeof line))
+    {
+        const int result = execute_command(nd100_root, line);
+        if (result == 1 || result == SHELL_RESULT_RUN)
+        {
+            return result;
+        }
+    }
+    return 0;
+}
 
 /* A line through ndmonlib's command list. The returns are those of execute_command. */
 static int execute_ndmon_command(const char *nd100_root, char *line)
@@ -694,6 +714,8 @@ static int execute_ndmon_command(const char *nd100_root, char *line)
         return 0;
     case ND100X_COMMAND_LOGOUT:
         return 1; /* this shell has no log-in: the session is over */
+    case ND100X_COMMAND_MODE:
+        return run_job(nd100_root);
     case ND100X_COMMAND_START:
         nd100x_ndmon_set_command_text(c.args);
         return load_program_path(c.path);
@@ -1092,6 +1114,22 @@ int nd100x_shell_continue(void)
 
 static int shell_loop(const char *nd100_root, const char *script_path)
 {
+    /* A MODE job that started the last program goes on first: it may have been started by a line
+     * of the script */
+    if (nd100x_ndmon_job_running())
+    {
+        const int result = run_job(nd100_root);
+        if (result == SHELL_RESULT_RUN)
+        {
+            return SHELL_RESULT_RUN;
+        }
+        if (result == 1)
+        {
+            printf("Shell exited.\n");
+            return 0;
+        }
+    }
+
     /* Execute script if provided, or go on with the one that started the last program */
     if (script_path || s_script)
     {

@@ -156,6 +156,16 @@ uint8_t nd100x_ndmon_typed_byte(uint8_t byte)
 {
     return g_capitals && byte >= 'a' && byte <= 'z' ? (uint8_t)(byte - 040) : byte;
 }
+bool nd100x_ndmon_job_running(void)
+{
+    return false;
+}
+int nd100x_ndmon_job_next(char *line, size_t max)
+{
+    (void)line;
+    (void)max;
+    return 0;
+}
 void nd100x_ndmon_drop_other_terminals(void)
 {
 }

@@ -46,6 +46,7 @@
 #include <ndmon/mon_parity.h>
 #include <ndmon/mon_password.h>
 #include <ndmon/mon_session.h>
+#include <ndmon/mon_mode.h>
 #endif
 
 bool nd100x_ndmon_available(void)
@@ -493,12 +494,18 @@ static void command_put(void *context, int ch)
 
 static ConsoleIO s_command_console = {.write_char = command_put};
 
+/* The console before the first MODE job: given back when no job is left */
+static ConsoleIO *s_job_prev;
+static bool s_job_prev_set;
+
 /* The line through ndmonlib, its questions asked; the last step's result. */
 static int command_steps(const char *line, const char *const *own, size_t own_count, Nd100xNdmonAsk ask,
                          MonCommandStep *step)
 {
     ConsoleIO *const before = mon_file_table_get_console();
-    mon_file_table_set_console(&s_command_console);
+    /* In a MODE job the command writes to the job's console (its terminal or output file) */
+    ConsoleIO *const console = mon_mode_running() ? mon_mode_console() : &s_command_console;
+    mon_file_table_set_console(console);
     int r = mon_command_begin(line, own, own_count, step);
     while (r == MON_COMMAND_ASK || r == MON_COMMAND_CHECK)
     {
@@ -510,10 +517,17 @@ static int command_steps(const char *line, const char *const *own, size_t own_co
         }
         mon_file_table_set_console(before);
         (void)fflush(stdout);
-        char *const answer = ask(step->prompt, step->secret);
-        mon_file_table_set_console(&s_command_console);
+        /* In a MODE job the answer is the job's next line (mon_mode_question writes the prompt and
+         * the echo; lane 2: HELP DATCL took OUTPUT FILE: from the next line) */
+        char *const answer = mon_mode_running() ? mon_mode_question(step->prompt) : ask(step->prompt, step->secret);
+        mon_file_table_set_console(console);
         if (!answer)
         {
+            if (mon_mode_running())
+            {
+                printf("%s: not carried out (the MODE file ended before the answer; not measured)\n",
+                       step->command ? step->command : "the command");
+            }
             mon_command_cancel(); /* the input has ended */
             step->command = NULL;
             r = MON_COMMAND_DONE;
@@ -574,6 +588,13 @@ Nd100xCommandResult nd100x_ndmon_command(const char *line, const char *const *ow
             return ND100X_COMMAND_LOGOUT;
         }
         return step.command && strcmp(step.command, "HELP") == 0 ? ND100X_COMMAND_HELP : ND100X_COMMAND_DONE;
+    case MON_COMMAND_MODE: /* ndmonlib opened the job: the shell takes its lines (nd100x_ndmon_job_next) */
+        if (!s_job_prev_set)
+        {
+            s_job_prev = mon_file_table_get_console();
+            s_job_prev_set = true;
+        }
+        return ND100X_COMMAND_MODE;
     case MON_COMMAND_EMPTY:
         return ND100X_COMMAND_DONE;
     case MON_COMMAND_HOST:
@@ -688,7 +709,49 @@ uint8_t nd100x_ndmon_received_byte(uint8_t byte)
     return mon_terminal_in_byte(NULL, (uint8_t)(byte & 0177u));
 }
 
+bool nd100x_ndmon_job_running(void)
+{
+    return mon_mode_running();
+}
+
+int nd100x_ndmon_job_next(char *line, size_t max)
+{
+    char why[300];
+    while (mon_mode_running())
+    {
+        mon_file_table_set_console(mon_mode_console());
+        const MonModeNext k = mon_mode_next(line, max, why, sizeof why);
+        if (k == MON_MODE_RUN)
+        {
+            return 1;
+        }
+        if (k == MON_MODE_STOP)
+        {
+            printf("MODE: not carried out (%s)\n", why);
+        }
+        mon_mode_end(); /* this job; a MODE that started it from its own job goes on */
+    }
+    if (s_job_prev_set)
+    {
+        mon_file_table_set_console(s_job_prev);
+        s_job_prev_set = false;
+    }
+    return 0;
+}
+
 #else /* no ndmonlib in this build */
+
+bool nd100x_ndmon_job_running(void)
+{
+    return false;
+}
+
+int nd100x_ndmon_job_next(char *line, size_t max)
+{
+    (void)line;
+    (void)max;
+    return 0;
+}
 
 void nd100x_ndmon_drop_other_terminals(void)
 {

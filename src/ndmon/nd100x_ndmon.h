@@ -133,8 +133,19 @@ typedef enum
     ND100X_COMMAND_LOGOUT,  /* LOGOUT was carried out: nobody is logged in */
     ND100X_COMMAND_OWN,     /* the shell's own command own_index */
     ND100X_COMMAND_START,   /* load and start the program file path, command line args */
-    ND100X_COMMAND_REFUSED  /* not carried out; said by name on stdout */
+    ND100X_COMMAND_REFUSED, /* not carried out; said by name on stdout */
+    ND100X_COMMAND_MODE     /* MODE: ndmonlib opened a batch job; its lines come from
+                             * nd100x_ndmon_job_next */
 } Nd100xCommandResult;
+
+/* MODE as SINTRAN III runs it (ndmonlib mon_mode.h, as nd500x's shell): true while a job runs. */
+bool nd100x_ndmon_job_running(void);
+
+/* The next line of the running job into line, to be carried out as if typed at the @ prompt (ndmonlib
+ * echoes it). While a job runs its console is the job's: commands write there, a program started from
+ * it reads the job's next lines, and a question is answered by the next line. Returns 0 when no job
+ * is left: then the shell's console is back. A form that was not measured is said by name. */
+int nd100x_ndmon_job_next(char *line, size_t max);
 
 typedef struct
 {
