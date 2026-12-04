@@ -2568,6 +2568,12 @@ typedef struct Nd100Cpu
     uint32_t reentrant_first_page[8];
     uint32_t reentrant_count;
     uint32_t reentrant_next_page;
+    /* The program's swap copy (323B with SegmentNo 0 and RSEGM 0: SINTRAN's SPLRE writes the
+     * background segment back, WSEGX): the 128 page-table entries of tables 1 and 2 and the
+     * words of their pages. NULL until the first copy; freed in cpu_free. */
+    uint16_t *swap_words;
+    uint32_t  swap_pte[128];
+    bool      swap_valid;
 
     /* A program run on its own: cpu_set_privileged_stop(). */
     bool     priv_stop_on;

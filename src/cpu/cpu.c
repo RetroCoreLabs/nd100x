@@ -1529,6 +1529,7 @@ void cpu_free(Nd100Cpu *cpu)
     mms_destroy_paging_tables();
     (void)cpu_bind(before);
     free(cpu->ecc_latch);
+    free(cpu->swap_words);
     free(cpu->memory);
     free(cpu);
 #endif

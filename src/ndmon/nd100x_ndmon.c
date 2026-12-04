@@ -200,11 +200,63 @@ static void ndmon_pit_write(void *cpu, unsigned pit, unsigned page, uint16_t pro
     (void)mms_update_page_table_entry(pit, page, Four, ((uint32_t)protect << 16) | phys_page);
 }
 
-/* Each program starts with no reentrant segment in memory (nd100_run_load clears the memory). */
+/* The program's swap copy: its page-table entries of tables 1 and 2 and the words of those pages,
+ * as they are now (ndmonlib nd100_swap_write; SINTRAN SPLRE WSEGX 071134B). */
+static int ndmon_swap_write(void *cpu, char *why, size_t why_max)
+{
+    (void)cpu;
+    Nd100Cpu *const c = ND100_CPU;
+    if (c->swap_words == NULL)
+    {
+        c->swap_words = malloc(128u * 1024u * sizeof *c->swap_words);
+        if (c->swap_words == NULL)
+        {
+            snprintf(why, why_max, "no memory for the swap copy");
+            return -1;
+        }
+    }
+    for (uint32_t i = 0; i < 128u; i++)
+    {
+        const uint32_t pte = mms_get_page_table_entry(1u + i / 64u, i % 64u, Four);
+        const uint32_t phys = (pte & 0x3FFFu) * 1024u;
+        c->swap_pte[i] = pte;
+        for (uint32_t w = 0; w < 1024u; w++)
+        {
+            c->swap_words[i * 1024u + w] = (uint16_t)mms_read_physical_memory((int)(phys + w), true);
+        }
+    }
+    c->swap_valid = true;
+    return 0;
+}
+
+/* Page table pit (1 or 2), entry page: back to the program's own page as the swap copy has it,
+ * with the swap copy's words (ndmonlib nd100_page_back; lane 2, nd-lang probe MONSO2). */
+static int ndmon_page_back(void *cpu, unsigned pit, unsigned page, char *why, size_t why_max)
+{
+    (void)cpu;
+    Nd100Cpu *const c = ND100_CPU;
+    if (!c->swap_valid || pit < 1u || pit > 2u || page > 63u)
+    {
+        snprintf(why, why_max, "no swap copy of page table %u entry %o", pit, page);
+        return -1;
+    }
+    const uint32_t i = (pit - 1u) * 64u + page;
+    const uint32_t phys = (c->swap_pte[i] & 0x3FFFu) * 1024u;
+    for (uint32_t w = 0; w < 1024u; w++)
+    {
+        mms_dma_write_physical_memory((int)(phys + w), c->swap_words[i * 1024u + w]);
+    }
+    (void)mms_update_page_table_entry(pit, page, Four, c->swap_pte[i]);
+    return 0;
+}
+
+/* Each program starts with no reentrant segment in memory and no swap copy (nd100_run_load
+ * clears the memory). */
 void nd100x_ndmon_reentrant_forget(void)
 {
     ND100_CPU->reentrant_count = 0;
     ND100_CPU->reentrant_next_page = 0;
+    ND100_CPU->swap_valid = false;
 }
 
 /* The console ndmonlib writes the program's terminal bytes to, and reads them from once
@@ -253,6 +305,8 @@ static void glue_call(Nd100MonGlue *glue, uint16_t mon_number)
     ctx.session = glue ? glue->session : NULL; /* NULL: the console session */
     ctx.nd100_segment_in_memory = ndmon_segment_in_memory;
     ctx.nd100_pit_write = ndmon_pit_write;
+    ctx.nd100_swap_write = ndmon_swap_write;
+    ctx.nd100_page_back = ndmon_page_back;
 
     MonNd100 c;
     memset(&c, 0, sizeof c);
