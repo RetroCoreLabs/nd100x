@@ -250,15 +250,6 @@ static int ndmon_page_back(void *cpu, unsigned pit, unsigned page, char *why, si
     return 0;
 }
 
-/* Each program starts with no reentrant segment in memory and no swap copy (nd100_run_load
- * clears the memory). */
-void nd100x_ndmon_reentrant_forget(void)
-{
-    ND100_CPU->reentrant_count = 0;
-    ND100_CPU->reentrant_next_page = 0;
-    ND100_CPU->swap_valid = false;
-}
-
 /* The console ndmonlib writes the program's terminal bytes to, and reads them from once
  * nd100x_ndmon_set_input has given the input side (1B InByte). */
 static ConsoleIO s_console;
@@ -1009,4 +1000,14 @@ void nd100x_ndmon_disable(void)
     }
     cpu_set_mon_handler_ctx(NULL, NULL);
     cpu_set_mon_handler(NULL);
+}
+
+/* Each program starts with no reentrant segment in memory and no swap copy (nd100_run_load
+ * clears the memory). Built with and without ndmonlib: nd100_run.c calls it in
+ * every build, and the fields are the CPU record's (cpu_types.h). */
+void nd100x_ndmon_reentrant_forget(void)
+{
+    ND100_CPU->reentrant_count = 0;
+    ND100_CPU->reentrant_next_page = 0;
+    ND100_CPU->swap_valid = false;
 }
