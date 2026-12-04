@@ -192,6 +192,8 @@ void nd100x_ndmon_set_command_text(const char *text);
 /* The loader has loaded a program and starts it at `start`: ndmonlib's record of the running
  * program (mon_program_load, ndmonlib mon_session.h) is filled from it. */
 void nd100x_ndmon_program_loaded(const char *path, uint16_t start);
+/* MON 323B: forget the reentrant segments put in memory (each program load, the memory cleared). */
+void nd100x_ndmon_reentrant_forget(void);
 
 /* A program's output to another terminal than its own (ndmonlib mon_set_terminal_output): the shell has
  * one terminal, no other has a window, and the bytes go nowhere, as on lane 2 at a terminal nobody is

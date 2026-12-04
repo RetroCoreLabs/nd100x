@@ -2561,6 +2561,14 @@ typedef struct Nd100Cpu
     void            *mon_context;
     bool             program_started; /* the call being handled made the shell's starter take a program */
 
+    /* Reentrant segments put in physical memory by MON 323B in shell mode (nd100x_ndmon.c,
+     * ndmon_segment_in_memory): one copy a segment on this machine, as SINTRAN III keeps one set of
+     * pages for every program using it. Emptied at each program load (the memory is cleared there). */
+    uint16_t reentrant_segment[8];
+    uint32_t reentrant_first_page[8];
+    uint32_t reentrant_count;
+    uint32_t reentrant_next_page;
+
     /* A program run on its own: cpu_set_privileged_stop(). */
     bool     priv_stop_on;
     bool     priv_stopped;

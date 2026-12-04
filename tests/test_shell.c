@@ -174,6 +174,9 @@ void nd100x_ndmon_program_loaded(const char *path, uint16_t start)
     (void)path;
     (void)start;
 }
+void nd100x_ndmon_reentrant_forget(void)
+{
+}
 
 /* The shell's loader is the run library's (src/ndmon/nd100_run.c, linked into this test, so the
  * real loader steps run on the stubs here). Its run half needs the CPU loop and the MON glue,

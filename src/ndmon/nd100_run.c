@@ -75,6 +75,7 @@ Nd100LoadResult nd100_run_load(const char *path, bool verbose, Nd100Loaded *out,
     const CPURunMode mode_before = cpu_get_run_mode();
     cpu_reset();
     cpu_set_run_mode(mode_before);
+    nd100x_ndmon_reentrant_forget(); /* 323B: no reentrant segment in the cleared memory */
 
     /* Determine file type by extension. */
     const char *ext = strrchr(path, '.');

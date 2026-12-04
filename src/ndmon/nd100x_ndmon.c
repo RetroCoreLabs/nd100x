@@ -147,6 +147,66 @@ static void ndmon_write_word(void *cpu, uint16_t word_addr, uint16_t val)
     ndmon_note_fault((NdmonFault *)cpu, before, word_addr, true);
 }
 
+/* MON 323B SegmentOverlay (ndmonlib mon_323B_SegmentOverlay.c has the SINTRAN sources): the
+ * reentrant segment's pages are put in physical memory once on this machine and the program's
+ * page-table entries point at them; nothing is copied into the program's own pages.
+ * Physical pages from 200B on (word 0x20000): pages 0-177B hold Bank 1 and Bank 2
+ * (ND100_RUN_BANK2_PHYS_BASE). Where SINTRAN puts them is its core map's choice and is not
+ * visible to the program. Written as disc transfers write memory (mms_dma_write_physical_memory),
+ * as the :PROG loader does. */
+#define NDMON_REENTRANT_FIRST_PAGE 0200u
+
+static int ndmon_segment_in_memory(void *cpu, unsigned segment, const uint16_t *words, unsigned pages,
+                                   uint32_t *first_page, char *why, size_t why_max)
+{
+    (void)cpu;
+    Nd100Cpu *const c = ND100_CPU;
+    for (uint32_t i = 0; i < c->reentrant_count; i++)
+    {
+        if (c->reentrant_segment[i] == segment)
+        {
+            *first_page = c->reentrant_first_page[i];
+            return 0;
+        }
+    }
+    const uint32_t first = c->reentrant_count == 0 ? NDMON_REENTRANT_FIRST_PAGE : c->reentrant_next_page;
+    if (c->reentrant_count >= sizeof c->reentrant_segment / sizeof c->reentrant_segment[0])
+    {
+        snprintf(why, why_max, "nd100x keeps at most 8 reentrant segments a machine");
+        return -1;
+    }
+    if (mms_memory_bank_lookup((first + pages) * 1024u - 1u) == NULL)
+    {
+        snprintf(why, why_max, "no memory for %u pages from physical page %o", pages, (unsigned)first);
+        return -1;
+    }
+    for (uint32_t i = 0; i < pages * 1024u; i++)
+    {
+        mms_dma_write_physical_memory((int)(first * 1024u + i), words[i]);
+    }
+    c->reentrant_segment[c->reentrant_count] = (uint16_t)segment;
+    c->reentrant_first_page[c->reentrant_count] = first;
+    c->reentrant_count++;
+    c->reentrant_next_page = first + pages;
+    *first_page = first;
+    return 0;
+}
+
+/* A page-table entry, as machine_prog_map_two_bank writes them (4-table layout, tables 1 and 2):
+ * the protect word in the upper half (WPM RPM FPM WIP PGU ring), the physical page below. */
+static void ndmon_pit_write(void *cpu, unsigned pit, unsigned page, uint16_t protect, uint32_t phys_page)
+{
+    (void)cpu;
+    (void)mms_update_page_table_entry(pit, page, Four, ((uint32_t)protect << 16) | phys_page);
+}
+
+/* Each program starts with no reentrant segment in memory (nd100_run_load clears the memory). */
+void nd100x_ndmon_reentrant_forget(void)
+{
+    ND100_CPU->reentrant_count = 0;
+    ND100_CPU->reentrant_next_page = 0;
+}
+
 /* The console ndmonlib writes the program's terminal bytes to, and reads them from once
  * nd100x_ndmon_set_input has given the input side (1B InByte). */
 static ConsoleIO s_console;
@@ -191,6 +251,8 @@ static void glue_call(Nd100MonGlue *glue, uint16_t mon_number)
     ctx.instruction_address = (uint16_t)(gPC - 1u);
     ctx.return_address = gPC;
     ctx.session = glue ? glue->session : NULL; /* NULL: the console session */
+    ctx.nd100_segment_in_memory = ndmon_segment_in_memory;
+    ctx.nd100_pit_write = ndmon_pit_write;
 
     MonNd100 c;
     memset(&c, 0, sizeof c);
