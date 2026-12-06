@@ -183,6 +183,52 @@ Nd100LoadResult nd100_run_load(const char *path, bool verbose, Nd100Loaded *out,
     return ND100_LOAD_ARMED;
 }
 
+Nd100LoadResult nd100_run_load_rt(const Nd100RtImage *img, char *why, size_t whyn)
+{
+    why[0] = '\0';
+    if (!cpu_bound())
+    {
+        snprintf(why, whyn, "Cannot load an RT program: this thread works with no ND-100 CPU (cpu_bind)");
+        return ND100_LOAD_FAILED;
+    }
+    if (img == NULL || img->words == NULL || img->low > img->high || img->high > 0xFFFFu || img->ring > 3u)
+    {
+        snprintf(why, whyn, "Cannot load an RT program: no words, or a range or ring out of bounds");
+        return ND100_LOAD_FAILED;
+    }
+    const CPURunMode mode_before = cpu_get_run_mode();
+    cpu_reset();
+    cpu_set_run_mode(mode_before);
+    nd100x_ndmon_reentrant_forget();
+
+    if (machine_rt_map_segment(img->words, img->low, img->high, img->ring) != 0)
+    {
+        snprintf(why, whyn, "Cannot map the RT program's segment");
+        return ND100_LOAD_FAILED;
+    }
+    gPC = img->regs[0];
+    gX = img->regs[1];
+    gT = img->regs[2];
+    gA = img->regs[3];
+    gD = img->regs[4];
+    gL = img->regs[5];
+    gB = img->regs[7];
+    cpu_set_run_mode(CPU_RUNNING);
+    return ND100_LOAD_ARMED;
+}
+
+void nd100_run_registers(uint16_t regs[8])
+{
+    regs[0] = gPC;
+    regs[1] = gX;
+    regs[2] = gT;
+    regs[3] = gA;
+    regs[4] = gD;
+    regs[5] = gL;
+    regs[6] = g_reg->reg[gPIL][_STS];
+    regs[7] = gB;
+}
+
 /* The host's stop flag, which any thread may set. */
 static bool stop_asked(const Nd100RunRequest *req)
 {

@@ -235,6 +235,52 @@ static Nd100RunEnd run(const char *path, Mode mode, Nd100RunResult *res)
     return end;
 }
 
+
+/* ---- An RT program from a loader segment (nd100_run_load_rt) ----
+ * nd-lang docs/measurements/rt-start-lane2-2026-12-06.md: RT starts the program at START ADDRESS
+ * with the other registers from its register block (all 0 the first time, what it left after),
+ * the segment's words at the addresses the loader gave them, normal and alternative page table
+ * the same (NPIT = APIT = 1B), ring 2. The words: at 2000B (page 1) COPY SX DA (146171B), then
+ * MON 0B. Started with X 1234B, P 2000B: at the end A holds 1234B, P is after the MON. */
+static void rt_image(void)
+{
+    static uint16_t words[0x10000];
+    Nd100RtImage img;
+    char why[256];
+    memset(&img, 0, sizeof img);
+    words[02000] = 0146175; /* COPY SX DA */
+    words[02001] = 0153000; /* MON 0B */
+    img.words = words;
+    img.low = 02000;
+    img.high = 02001;
+    img.regs[0] = 02000;
+    img.regs[1] = 01234;
+    img.ring = 2;
+    check(nd100_run_load_rt(&img, why, sizeof why) == ND100_LOAD_ARMED, "an RT image loads");
+    Nd100RunRequest req;
+    Nd100RunResult res;
+    memset(&req, 0, sizeof req);
+    check(nd100_run_execute(&req, &res) == ND100_RUN_ENDED, "the RT image runs to its MON 0B");
+    uint16_t regs[8];
+    nd100_run_registers(regs);
+    check(regs[3] == 01234 && regs[1] == 01234, "it started with X from the register block (A := X)");
+    check(regs[0] == 02002, "P after the MON 0B, as lane 2's register block showed (000045B for a MON at 44B)");
+    /* a page the segment's words do not cover is not mapped: a fault, not a run in empty memory */
+    words[02001] = 0004000; /* STA 0: P-relative, 2001B itself (page 1) */
+    words[02002] = 0153000;
+    img.high = 02002;
+    img.regs[0] = 02000;
+    check(nd100_run_load_rt(&img, why, sizeof why) == ND100_LOAD_ARMED, "loads again");
+    check(nd100_run_execute(&req, &res) == ND100_RUN_ENDED, "a store inside its page runs");
+    words[0] = 0;
+    words[02000] = 0004377; /* STA -1: P-relative, 1777B (page 0) */
+    words[02001] = 0153000;
+    img.low = 02000;
+    img.high = 02001;
+    check(nd100_run_load_rt(&img, why, sizeof why) == ND100_LOAD_ARMED, "loads a third time");
+    check(nd100_run_execute(&req, &res) == ND100_RUN_FAULT, "a store to page 0, outside the segment's words: a fault");
+}
+
 int main(void)
 {
     char root[] = "/tmp/nd100x-runend-XXXXXX";
@@ -508,6 +554,8 @@ int main(void)
         check(i == 0 ? bpun_load(fifo, false) <= 0 : prog_load(fifo, false) == -1, "the loader alone");
         alarm(0);
     }
+
+    rt_image(); /* last: its fault writes a dump, which the dump checks above do not expect */
 
     pthread_mutex_lock(&g_thread.lock);
     g_thread.quit = 1;

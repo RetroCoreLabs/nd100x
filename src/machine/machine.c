@@ -969,6 +969,32 @@ int machine_prog_map_two_bank(const char *image_file, uint32_t phys_base, bool v
     return 0;
 }
 
+int machine_rt_map_segment(const uint16_t *words, unsigned low, unsigned high, unsigned ring)
+{
+    const uint32_t pit = 1; /* NPIT = APIT = 1B (nd-lang docs/measurements/rt-start-lane2-2026-12-06.md) */
+    if (words == NULL || low > high || high > 0xFFFFu || ring > 3u)
+    {
+        return -1;
+    }
+    /* WPM, RPM, FPM (bits 31, 30, 29), ring in bits 26:25 (ND-100 FD 3.3.3, page table entry) */
+    const uint32_t pte_rwf = (UINT32_C(1) << 31) | (UINT32_C(1) << 30) | (UINT32_C(1) << 29) |
+                             ((uint32_t)ring << 25);
+    const uint32_t first = low >> 10;
+    const uint32_t last = high >> 10;
+    for (uint32_t vpn = 0; vpn < 64u; vpn++)
+    {
+        mms_update_page_table_entry(pit, vpn, Four, (vpn >= first && vpn <= last) ? (pte_rwf | vpn) : 0u);
+    }
+    for (uint32_t a = first << 10; a <= ((last << 10) | 0x3FFu); a++)
+    {
+        mms_write_physical_memory((int)a, words[a], false);
+    }
+    /* PCR: PT = 1 (bits 10:9), APT = 1 (bits 8:7), ring (bits 1:0) */
+    g_reg->reg_PCR[CURR_LEVEL] = (uint16_t)((pit << 9) | (pit << 7) | ring);
+    cpu_setbit_sts_msb(STS_PAGING_ON, 1);
+    return 0;
+}
+
 int machine_program_load(BOOT_TYPE boot_type, int boot_unit, const char *image_file, bool verbose,
                          uint16_t text_start, bool overlay_deposit)
 {

@@ -67,6 +67,16 @@ int machine_program_load(BOOT_TYPE boot_type, int boot_unit, const char *image_f
     return g_prog_load_return;
 }
 
+/* nd100_run_load_rt's mapping: not used by these tests. */
+int machine_rt_map_segment(const uint16_t *words, unsigned low, unsigned high, unsigned ring)
+{
+    (void)words;
+    (void)low;
+    (void)high;
+    (void)ring;
+    return -1;
+}
+
 /* Records of the last machine_prog_map_two_bank() call (2-bank :PROG). */
 static int g_map2_calls = 0;
 static uint32_t g_map2_base = 0;

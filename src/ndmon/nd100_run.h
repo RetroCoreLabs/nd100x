@@ -65,6 +65,30 @@ bool nd100_run_can_open(const char *path, char *why, size_t whyn);
 Nd100LoadResult nd100_run_load(const char *path, bool verbose, Nd100Loaded *out, char *why,
                                size_t whyn);
 
+/* An RT program from a loader segment (sintranx runs it; ndmonlib's mon_rt.h keeps the segment).
+ * nd-lang docs/measurements/rt-start-lane2-2026-12-06.md: RT starts it at START ADDRESS with the
+ * other registers from its register block (RTENT 011647B leaves them; all 0 the first time); the
+ * words sit at the addresses the loader gave them; the normal and the alternative page table are
+ * the same table (NPIT = APIT = 1B, as CHATSER, DEV1A and REGSA ran on lane 2). */
+typedef struct Nd100RtImage {
+    const uint16_t *words;  /* 64K words: the segment's words at their addresses */
+    unsigned low, high;     /* the lowest and the highest address loaded */
+    uint16_t regs[8];       /* P X T A D L S B: the register block RT starts it with */
+    unsigned ring;          /* the segment's ring (NEW-SEGMENT n,2: 2) */
+} Nd100RtImage;
+
+/* Load an RT image on the CPU the calling thread works with (cpu_bind): the CPU reset as for
+ * nd100_run_load, the pages that hold low..high mapped at physical = virtual in page table 1 with
+ * the image's ring, page table 1 as both normal and alternative table, PCR ring = the image's ring,
+ * the registers set. A page outside low..high is not mapped: the program faults there instead of
+ * running in empty memory (which pages a real segment covers beyond its words was not measured).
+ * ND100_LOAD_ARMED, or ND100_LOAD_FAILED with why[]. */
+Nd100LoadResult nd100_run_load_rt(const Nd100RtImage *img, char *why, size_t whyn);
+
+/* The registers P X T A D L S B of the CPU the calling thread works with, as a register block
+ * holds them (after a run: P after the instruction it stopped at). */
+void nd100_run_registers(uint16_t regs[8]);
+
 /* How a run ended. */
 typedef enum Nd100RunEnd {
     ND100_RUN_ENDED = 0,   /* the program's own end: MON 0B, 70B starting another, or the CPU
