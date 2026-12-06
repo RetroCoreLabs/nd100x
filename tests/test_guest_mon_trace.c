@@ -114,7 +114,9 @@ int main(void)
     char text[4096];
 
     printf("=== guest MON trace: XMSG buffer bytes ===\n");
-    setenv("ND100X_GUEST_MON_TRACE", "1", 1);
+    /* putenv, not setenv: MinGW (the Windows build) has no setenv. The string must stay. */
+    static char trace_on[] = "ND100X_GUEST_MON_TRACE=1";
+    (void)putenv(trace_on);
     cpu_instructions();
     setup();
 
