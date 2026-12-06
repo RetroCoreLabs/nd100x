@@ -1148,6 +1148,9 @@ void cpu_ring_dump(void)
 /* ND100X_GUEST_MON_TRACE, set in cpu_instr.c (opcode_mon_monitor_call). */
 extern uint16_t g_guest_mon_return;
 extern int g_guest_mon_number;
+extern uint16_t g_guest_mon_a;
+extern uint16_t g_guest_mon_d;
+extern uint16_t g_guest_mon_t;
 
 int cpu_run(int ticks_arg)
 {
@@ -1248,6 +1251,10 @@ int cpu_run(int ticks_arg)
                             (unsigned)g_guest_mon_number,
                             pre_pc == g_guest_mon_return ? "P+1" : "skip",
                             (unsigned)gA, (unsigned)gD, (unsigned)gT, (unsigned)gX);
+                    if (g_guest_mon_number == 0200 && (g_guest_mon_t & 077u) == 6u)
+                    {
+                        cpu_guest_mon_xmsg_bytes("GXFREA", g_guest_mon_a, g_guest_mon_d);
+                    }
                     g_guest_mon_number = -1;
                 }
                 private_cpu_tick();

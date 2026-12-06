@@ -7111,6 +7111,35 @@ CpuMonHandlerCtx cpu_get_mon_handler_ctx(void **context)
  * g_guest_mon_number is -1 when no answer is waited for (cpu_run prints the answer). */
 uint16_t g_guest_mon_return = 0;
 int g_guest_mon_number = -1;
+/* The A, D and T of that call: for the XMSG buffer bytes of MON 200B XFREA, printed at its answer
+ * (cpu_guest_mon_xmsg_bytes). */
+uint16_t g_guest_mon_a = 0;
+uint16_t g_guest_mon_d = 0;
+uint16_t g_guest_mon_t = 0;
+
+/* ND100X_GUEST_MON_TRACE, MON 200B (XMSG): the user buffer of XFWRI (function 7, at the call) and
+ * XFREA (function 6, at the answer): D bytes at A, as the level-1 program's data references see
+ * them (D space). Function number = T bits 5-0, A the buffer, D the byte count (ndmonlib
+ * mon_200B_XMSGFunction.c, XFWRI/XFREA; COSMOS Programmer Guide ND-60.164.3 appendix A). At most
+ * 256 bytes are printed; a page not there prints as "--". */
+void cpu_guest_mon_xmsg_bytes(const char *tag, uint16_t a, uint16_t d)
+{
+    const uint16_t n = (d > 256u) ? 256u : d;
+    fprintf(stderr, "[%s] %u bytes at %06o:", tag, (unsigned)d, (unsigned)a);
+    for (uint16_t i = 0; i < n; i++)
+    {
+        const int w = Dbg_ReadVirtualMemoryDSpace_PIL((uint16_t)(a + i / 2u), 1);
+        if (w < 0)
+        {
+            fprintf(stderr, " --");
+        }
+        else
+        {
+            fprintf(stderr, " %02X", (unsigned)((i & 1u) ? (w & 0xFF) : ((w >> 8) & 0xFF)));
+        }
+    }
+    fprintf(stderr, "\n");
+}
 
 /* ND100X_GUEST_MON_DUMP, read by cpu_guest_dump_from_env(): the call (-1: none, or dumped already),
  * P (-1: any) and the file. */
@@ -7200,6 +7229,13 @@ static void opcode_mon_monitor_call(uint16_t operand)
                  * after the MON) or P+1 (the skip return): what SINTRAN answered. */
                 g_guest_mon_return = gPC;
                 g_guest_mon_number = (int)(operand & 0xFFu);
+                g_guest_mon_a = gA;
+                g_guest_mon_d = gD;
+                g_guest_mon_t = gT;
+                if ((operand & 0xFFu) == 0200u && (gT & 077u) == 7u)
+                {
+                    cpu_guest_mon_xmsg_bytes("GXFWRI", gA, gD);
+                }
             }
             if ((monitor_number & (1 << 8)) != 0)
             {

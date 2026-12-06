@@ -869,6 +869,28 @@ add_dependencies(test_iot_mon cpu devices)
 
 add_test(NAME iot_mon_tests COMMAND test_iot_mon)
 
+# ND100X_GUEST_MON_TRACE: the XMSG buffer bytes of MON 200B XFWRI (at the call) and XFREA (at the
+# answer) for a program on level 1 under SINTRAN.
+add_executable(test_guest_mon_trace
+    test_guest_mon_trace.c
+)
+
+target_include_directories(test_guest_mon_trace PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${ND100X_SOURCE_DIR}/src
+    ${ND100X_SOURCE_DIR}/src/cpu
+    ${ND100X_SOURCE_DIR}/src/machine
+    ${ND100X_SOURCE_DIR}/src/devices
+    ${ND100X_SOURCE_DIR}/src/ndlib
+)
+
+target_link_libraries(test_guest_mon_trace PRIVATE
+    ${ND_LINK_GROUP_BEGIN} cpu machine devices debugger ndlib ${ND_LINK_GROUP_END} m)
+
+add_dependencies(test_guest_mon_trace cpu devices)
+
+add_test(NAME guest_mon_trace_tests COMMAND test_guest_mon_trace)
+
 # Shell mode: MON through ndmonlib (the library nd100_mon, src/ndmon/nd100x_ndmon.c) on the real CPU loop,
 # with the answers SINTRAN III gave the same ND-100 calls; and normal execution, where MON
 # traps to level 14. Only when ndmonlib is in the build (top CMakeLists.txt, ND100X_WITH_NDMON).
