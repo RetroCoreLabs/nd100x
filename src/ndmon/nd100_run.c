@@ -217,6 +217,19 @@ Nd100LoadResult nd100_run_load_rt(const Nd100RtImage *img, char *why, size_t why
     return ND100_LOAD_ARMED;
 }
 
+Nd100LoadResult nd100_run_restart_rt(uint16_t start, char *why, size_t whyn)
+{
+    why[0] = '\0';
+    if (!cpu_bound())
+    {
+        snprintf(why, whyn, "Cannot start an RT program again: this thread works with no ND-100 CPU (cpu_bind)");
+        return ND100_LOAD_FAILED;
+    }
+    gPC = start;
+    cpu_set_run_mode(CPU_RUNNING);
+    return ND100_LOAD_ARMED;
+}
+
 void nd100_run_registers(uint16_t regs[8])
 {
     regs[0] = gPC;

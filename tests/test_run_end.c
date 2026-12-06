@@ -279,6 +279,26 @@ static void rt_image(void)
     img.high = 02001;
     check(nd100_run_load_rt(&img, why, sizeof why) == ND100_LOAD_ARMED, "loads a third time");
     check(nd100_run_execute(&req, &res) == ND100_RUN_FAULT, "a store to page 0, outside the segment's words: a fault");
+
+    /* Started again (REPEAT, MONYJ): P := start, the memory and the other registers as the run
+     * left them. MIN 3 counts word 2003B, LDA 2 reads it, MON 0B. */
+    memset(words, 0, sizeof words);
+    words[02000] = 0040003; /* MIN 3: word 2003B + 1 */
+    words[02001] = 0044002; /* LDA 2: A := word 2003B */
+    words[02002] = 0153000; /* MON 0B */
+    img.low = 02000;
+    img.high = 02003;
+    img.regs[0] = 02000;
+    img.regs[1] = 0777;
+    check(nd100_run_load_rt(&img, why, sizeof why) == ND100_LOAD_ARMED, "the counting image loads");
+    check(nd100_run_execute(&req, &res) == ND100_RUN_ENDED, "it runs to its MON 0B");
+    nd100_run_registers(regs);
+    check(regs[3] == 1, "the first run counted to 1");
+    check(nd100_run_restart_rt(02000, why, sizeof why) == ND100_LOAD_ARMED, "started again at its start address");
+    check(nd100_run_execute(&req, &res) == ND100_RUN_ENDED, "the second run reaches its MON 0B");
+    nd100_run_registers(regs);
+    check(regs[3] == 2 && regs[1] == 0777 && regs[0] == 02003,
+          "the second run counted on to 2 (memory kept), X kept, P after the MON 0B");
 }
 
 int main(void)

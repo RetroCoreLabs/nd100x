@@ -85,6 +85,13 @@ typedef struct Nd100RtImage {
  * ND100_LOAD_ARMED, or ND100_LOAD_FAILED with why[]. */
 Nd100LoadResult nd100_run_load_rt(const Nd100RtImage *img, char *why, size_t whyn);
 
+/* Start the RT program on the CPU the calling thread works with again after its run ended, as
+ * SINTRAN III does for an RT program marked REPEAT (a message reached a port whose wake-up bit it
+ * set; nd-lang docs/measurements/xmsg-rt-xfprv-xfwak-2026-12-06.md, probe MONYJ): P := start, the
+ * other registers and the memory as the run left them (the probe's letters went on from where the
+ * last run stopped). No reset, no new load. ND100_LOAD_ARMED, or ND100_LOAD_FAILED with why[]. */
+Nd100LoadResult nd100_run_restart_rt(uint16_t start, char *why, size_t whyn);
+
 /* The registers P X T A D L S B of the CPU the calling thread works with, as a register block
  * holds them (after a run: P after the instruction it stopped at). */
 void nd100_run_registers(uint16_t regs[8]);
