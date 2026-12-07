@@ -424,8 +424,9 @@ int main(void)
         int have = dumps(user_dir);
         g_steps = 0;
         check(run(leave, NO_HANDLER, &res) == ND100_RUN_ENDED && !res.dump.name[0] && !res.dump.why[0] &&
-                  dumps(user_dir) == have && g_steps == 0,
-              "MON 0B: no dump, and no step of one");
+                  dumps(user_dir) == have && g_steps == 1,
+              "MON 0B: no dump, and no step of one (the one step is the end of the program: the terminal's "
+              "strategies put back, ndmonlib M82)");
         check(run(unknown, NO_HANDLER, &res) == ND100_RUN_MON_STOP &&
                   strncmp(res.dump.name, "UNKNOWN-0", 9) == 0 && dumps(user_dir) == ++have && g_steps >= 3,
               "a monitor call stopped by name: a dump, in steps of their own (mon_enter)");

@@ -107,7 +107,10 @@ typedef enum Nd100RunEnd {
                             * violation, memory out of range, or a monitor call that read or wrote
                             * memory the program does not have */
     ND100_RUN_INPUT_ENDED, /* the program waits for input and none can come any more */
-    ND100_RUN_WATCHPOINT   /* a debugger's watchpoint (--watch) */
+    ND100_RUN_WATCHPOINT,  /* a debugger's watchpoint (--watch) */
+    ND100_RUN_USER_BREAK   /* ESCAPE while the program waited in 1B, 310B or 503B: SINTRAN III prints
+                            * USER BREAK AT and the address of that MON (Nd100RunResult.at); no
+                            * dump (nd-lang docs/measurements/terminal-settings-program-end-2026-12-07.md) */
 } Nd100RunEnd;
 
 typedef struct Nd100RunRequest {
@@ -156,6 +159,9 @@ typedef struct Nd100DumpResult {
 typedef struct Nd100RunResult {
     Nd100RunEnd end;
     char text[4096];            /* the stop notice, as the shell printed it on stderr */
+    uint16_t at;                /* the address of the instruction that ended the run (the MON of a
+                                 * stop or a user break, the faulting one); for the program's own end
+                                 * and an abort: P after the run */
     Nd100DumpResult dump;
 } Nd100RunResult;
 

@@ -135,10 +135,18 @@ static int tc_wait(void *ctx)
     return 0; /* no byte can come any more */
 }
 
+/* What the programs wrote to the console (the echo), for the end-of-program cases. */
+static char g_out[256];
+static size_t g_out_n;
+
 static void tc_write(void *ctx, int ch)
 {
     (void)ctx;
-    (void)ch;
+    if (g_out_n < sizeof g_out - 1u)
+    {
+        g_out[g_out_n++] = (char)(ch & 0177);
+        g_out[g_out_n] = '\0';
+    }
 }
 
 static void tick(void *host)
@@ -151,6 +159,75 @@ static void tick(void *host)
         c->len = 2;
         c->pos = 0;
     }
+}
+
+/* A run in session s, which is kept as it is (not made new): two programs one after the other. */
+static Nd100RunEnd run_in(MonSession *s, const char *path, TestConsole *tc, Nd100RunResult *res)
+{
+    ConsoleIO con;
+    memset(&con, 0, sizeof con);
+    con.context = tc;
+    con.read_char = tc_read;
+    con.write_char = tc_write;
+    con.char_available = tc_available;
+    con.peek_char = tc_peek;
+    con.peek_waiting = tc_peek_waiting;
+    con.wait_for_input = tc_wait;
+    s->console = &con;
+    Nd100RunRequest req;
+    memset(&req, 0, sizeof req);
+    req.session = s;
+    req.tick = tick;
+    req.host = tc;
+    volatile int stop = 0;
+    req.stop_flag = &stop;
+    char why[512];
+    const Nd100RunEnd end = nd100_run_program(&req, path, res, why, sizeof why);
+    s->console = NULL;
+    return end;
+}
+
+/* nd-lang docs/measurements/terminal-settings-program-end-2026-12-07.md (lane 2):
+ * - ECHA, then ECHB: 3B -1 on device 1 and 0B; the next program's 1B echoes the key (case 1a);
+ * - WAIT1: ESCAPE while 1B waits prints USER BREAK AT and the address of the MON 1 (case 4): a
+ *   user break, not a stop, and no dump. */
+static void program_end_cases(const char *root)
+{
+    char echa[600], echb[600], wait1[600];
+    snprintf(echa, sizeof echa, "%s/ECHA.BPUN", root);
+    snprintf(echb, sizeof echb, "%s/ECHB.BPUN", root);
+    snprintf(wait1, sizeof wait1, "%s/WAIT1.BPUN", root);
+    /* SAT 1; LDA 1006B (-1); MON 3; MON 0; 0; 0; 177777B */
+    static const uint16_t a_words[] = {0171001, 0044005, 0153003, 0153000, 0, 0, 0177777};
+    /* SAT 1; MON 1; MON 0; MON 0 */
+    static const uint16_t b_words[] = {0171001, 0153001, 0153000, 0153000};
+    /* SAT 1; MON 1; JMP *+1; MON 0 (the probe WAIT1: MON 1 at word 1) */
+    static const uint16_t w_words[] = {0171001, 0153001, 0124001, 0153000};
+    make_bpun(echa, a_words, 7);
+    make_bpun(echb, b_words, 4);
+    make_bpun(wait1, w_words, 4);
+
+    static MonSession s;
+    mon_session_init(&s);
+    TestConsole tc;
+    Nd100RunResult res;
+    memset(&tc, 0, sizeof tc);
+    check(run_in(&s, echa, &tc, &res) == ND100_RUN_ENDED, "ECHA: 3B -1, then MON 0B");
+    memset(&tc, 0, sizeof tc);
+    tc.bytes = "Q";
+    tc.len = 1;
+    g_out_n = 0;
+    g_out[0] = '\0';
+    check(run_in(&s, echb, &tc, &res) == ND100_RUN_ENDED && (gA & 0177u) == 'Q', "ECHB: 1B reads Q");
+    check(strchr(g_out, 'Q') != NULL, "ECHB after ECHA: Q is echoed (the echo strategy did not outlive ECHA)");
+
+    memset(&tc, 0, sizeof tc);
+    tc.bytes = "\033";
+    tc.len = 1;
+    const Nd100RunEnd end = run_in(&s, wait1, &tc, &res);
+    check(end == ND100_RUN_USER_BREAK, "WAIT1 and ESCAPE: a user break");
+    check(res.at == 01001u, "WAIT1 and ESCAPE: at the MON 1 (001001B)");
+    check(res.dump.name[0] == '\0' && res.dump.why[0] == '\0', "WAIT1 and ESCAPE: no dump, and none tried");
 }
 
 static Nd100RunEnd run(const char *path, TestConsole *tc, Nd100RunResult *res)
@@ -886,6 +963,7 @@ int main(void)
         check(end == ND100_RUN_INPUT_ENDED && strstr(res.text, "input has ended") != NULL,
               "session console that can wait, and no byte can come: the run stops, \"the input has ended\"");
     }
+    program_end_cases(root);
 
     {
         pthread_t mon_tid;

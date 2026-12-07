@@ -388,6 +388,7 @@ static void glue_call(Nd100MonGlue *glue, uint16_t mon_number)
         if (glue)
         {
             glue->program_ended = ctx.program_ended ? 1 : 0;
+            glue->user_break = ctx.user_break ? 1 : 0;
         }
         ndmon_stop(glue, mon_number, ctx.halt_reason, ctx.halt_reason != NULL);
         return;

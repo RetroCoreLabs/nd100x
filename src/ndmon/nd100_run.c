@@ -29,6 +29,7 @@
 
 #ifdef ND100X_WITH_NDMON
 #include <ndmon/mon_session.h>
+#include <ndmon/mon_terminal_state.h>
 #endif
 
 bool nd100_run_can_open(const char *path, char *why, size_t whyn)
@@ -371,12 +372,28 @@ static void run_dump(const Nd100RunRequest *req, Nd100RunResult *res, uint16_t a
 }
 #endif
 
+#ifdef ND100X_WITH_NDMON
+/* SINTRAN III puts the terminal's echo (3B) and break (4B) strategies back when a program ends,
+ * by 0B or by ESCAPE (nd-lang docs/measurements/terminal-settings-program-end-2026-12-07.md).
+ * Whether it does so at the end or when the command processor reads its next line is not
+ * measured; here it is the end of the run, on the thread that makes the ndmonlib calls. */
+static int run_program_end(void *arg)
+{
+    const Nd100RunRequest *req = (const Nd100RunRequest *)arg;
+    MonSession *const before = mon_session_serve(req->session ? req->session : &mon_system()->console);
+    mon_terminal_program_end();
+    (void)mon_session_serve(before);
+    return 0;
+}
+#endif
+
 /* The end of every run: the ending, its dump, and the handler the CPU had. `at`: address of the
  * instruction that ended the program. */
 static Nd100RunEnd run_finish(const Nd100RunRequest *req, Nd100RunResult *res, Nd100RunEnd end,
                               uint16_t at, CpuMonHandlerCtx handler_before, void *context_before)
 {
     res->end = end;
+    res->at = at;
 #ifdef ND100X_WITH_NDMON
     /* A host handler without its glue: the program's own end cannot be told from a stop. */
     const bool known = !req->mon_handler || req->mon_glue;
@@ -387,6 +404,8 @@ static Nd100RunEnd run_finish(const Nd100RunRequest *req, Nd100RunResult *res, N
     {
         run_dump(req, res, at);
     }
+    /* Every end puts the terminal's echo and break strategies back (ndmonlib BUGS.md M82). */
+    (void)run_mon(req, run_program_end, (void *)req);
 #else
     (void)req;
     (void)at;
@@ -413,6 +432,7 @@ static Nd100RunEnd run_bound(const Nd100RunRequest *req, Nd100RunResult *res)
     {
         run_mon.glue->cpu = cpu_bound();
         run_mon.glue->fault = 0;
+        run_mon.glue->user_break = 0;
         memset(&run_mon.glue->call_wait, 0, sizeof run_mon.glue->call_wait);
         run_mon.glue->call_wait.makes_waits = 1;
         run_mon.glue->call_wait.stop = req->stop_flag;
@@ -514,8 +534,9 @@ static Nd100RunEnd run_bound(const Nd100RunRequest *req, Nd100RunResult *res)
     {
         if (end != ND100_RUN_ABORTED && end_glue->stop_text[0] && !end_glue->program_ended)
         {
-            end = end_glue->fault ? ND100_RUN_FAULT
-                                  : (end_glue->input_ended ? ND100_RUN_INPUT_ENDED : ND100_RUN_MON_STOP);
+            end = end_glue->fault        ? ND100_RUN_FAULT
+                  : end_glue->user_break ? ND100_RUN_USER_BREAK
+                  : (end_glue->input_ended ? ND100_RUN_INPUT_ENDED : ND100_RUN_MON_STOP);
         }
         snprintf(res->text, sizeof res->text, "%s", end_glue->stop_text);
     }
@@ -527,7 +548,10 @@ static Nd100RunEnd run_bound(const Nd100RunRequest *req, Nd100RunResult *res)
                  "(Nd100RunRequest.mon_glue): whether it was the program's own end is not known\n");
     }
     /* P stands after the MON that stopped the program; elsewhere it is the next instruction. */
-    const uint16_t at = (end == ND100_RUN_MON_STOP || end == ND100_RUN_FAULT) ? (uint16_t)(gPC - 1u) : gPC;
+    /* P stands after the MON of a user break too: SINTRAN III prints the MON's own address. */
+    const uint16_t at = (end == ND100_RUN_MON_STOP || end == ND100_RUN_FAULT || end == ND100_RUN_USER_BREAK)
+                            ? (uint16_t)(gPC - 1u)
+                            : gPC;
     return run_finish(req, res, end, at, handler_before, context_before);
 }
 

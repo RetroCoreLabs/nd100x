@@ -98,7 +98,13 @@ The ND-500 side is nd500x `docs/RUN-PROGRAM-LIBRARY.md`.
 11. **The endings have names of their own.** `ND100_RUN_FAULT` (item 10, item 14),
    `ND100_RUN_INPUT_ENDED` (the program waits for input and none can come) and `ND100_RUN_WATCHPOINT`
    (`--watch`) were all `ND100_RUN_MON_STOP` before; that one is now only a monitor call that
-   stopped the program. The text is as before.
+   stopped the program. The text is as before. `ND100_RUN_USER_BREAK` is ESCAPE while the program
+   waited in 1B, 310B or 503B (ndmonlib `MonContext.user_break`): no dump, and `Nd100RunResult.at` is
+   the address of that MON, which SINTRAN III prints as `USER BREAK AT` and the address right-aligned in
+   8 characters, then `B` (nd-lang `docs/measurements/terminal-settings-program-end-2026-12-07.md`).
+   Every end then puts the terminal's echo (3B) and break (4B) strategies back, in a `mon_enter`
+   step of its own (ndmonlib `mon_terminal_program_end`, BUGS.md M82): measured for 0B and ESCAPE;
+   whether SINTRAN III does it at the end or at the next command line is not measured.
 12. **A dump of an ended program.** `ND100_RUN_FAULT`, `ND100_RUN_MON_STOP` and a stop flag of
    `ND100_RUN_STOP_DUMP` leave `NAME-001:DUMP` in the user's SINTRAN folder; no other ending does, and
    neither does a run with a host handler whose `mon_glue` was not given. The file, its form and what is

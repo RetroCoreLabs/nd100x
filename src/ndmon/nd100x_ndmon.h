@@ -43,6 +43,7 @@ typedef struct Nd100MonGlue {
                                  * starting another program), as Nd500MonGlue has it */
     int input_ended;            /* the program was stopped since it waits for input that cannot
                                  * come */
+    int user_break;             /* the last halt was ESCAPE in 1B, 310B or 503B (MonContext.user_break) */
     /* The call waits for input and has not been committed (P is back at its MON): the wait of
      * the session's console, for the thread that runs the program. nd100_run_execute makes it,
      * after the handler has returned. NULL: no wait to make. The handler sets it; it is not
