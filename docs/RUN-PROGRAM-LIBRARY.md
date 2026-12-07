@@ -102,6 +102,10 @@ The ND-500 side is nd500x `docs/RUN-PROGRAM-LIBRARY.md`.
    waited in 1B, 310B or 503B (ndmonlib `MonContext.user_break`): no dump, and `Nd100RunResult.at` is
    the address of that MON, which SINTRAN III prints as `USER BREAK AT` and the address right-aligned in
    8 characters, then `B` (nd-lang `docs/measurements/terminal-settings-program-end-2026-12-07.md`).
+   When the program has set an escape handler with 300B, ESCAPE in 1B or 267B is no user break: the
+   call is not committed and the program goes on at the handler with A 4, T 4214B, X the handler's
+   address, L 177777B, D and B as they were (ndmonlib `MonContext.escape_to_handler`, BUGS.md M84;
+   nd-lang `docs/measurements/user-escape-nd100-2026-12-07.md`).
    Every end then puts the terminal's echo (3B) and break (4B) strategies back, in a `mon_enter`
    step of its own (ndmonlib `mon_terminal_program_end`, BUGS.md M82): measured for 0B and ESCAPE;
    whether SINTRAN III does it at the end or at the next command line is not measured.

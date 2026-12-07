@@ -369,6 +369,19 @@ static void glue_call(Nd100MonGlue *glue, uint16_t mon_number)
         }
     }
 
+    if (ctx.escape_to_handler && !ctx.halt_requested)
+    {
+        /* ESCAPE went to the program's own escape handler (300B): the call is not committed and
+         * gives no answer; the program goes on at the handler with A, T, X and L as SINTRAN III
+         * gives them, D and B as they were (ndmonlib MonContext.escape_to_handler, BUGS.md M84;
+         * nd-lang docs/measurements/user-escape-nd100-2026-12-07.md, probes EUSLA and EUSLB). */
+        gA = ctx.escape_a;
+        gT = ctx.escape_t;
+        gX = ctx.escape_x;
+        gL = ctx.escape_l;
+        gPC = ctx.escape_p;
+        return;
+    }
     if (ctx.halt_requested && ctx.program_ended && ND100_CPU->program_started)
     {
         /* The program started another one (70B with a program name) and ends here, as under

@@ -230,6 +230,45 @@ static void program_end_cases(const char *root)
     check(res.dump.name[0] == '\0' && res.dump.why[0] == '\0', "WAIT1 and ESCAPE: no dump, and none tried");
 }
 
+/* ESCAPE into the handler 300B set (ndmonlib BUGS.md M84; nd-lang docs/measurements/
+ * user-escape-nd100-2026-12-07.md, lane 2): ESCAPE in 1B (probe EUSLA) and in 267B (probe EUSLB) went
+ * on at the handler with A 4, T 4214B, X the handler, L 177777B; the call did not come back. Here the
+ * handler is a MON 0, so the registers at the end are the ones it was given; the path where the call
+ * came back loads A 77B first. */
+static void escape_handler_cases(const char *root)
+{
+    char h1[600], h267[600];
+    snprintf(h1, sizeof h1, "%s/ESCH1.BPUN", root);
+    snprintf(h267, sizeof h267, "%s/ESCH2.BPUN", root);
+    /* 1000 LDA 1007; MON 300; JMP *+1; SAT 1; MON 1; SAA 77; MON 0; 1010 (the handler); MON 0 */
+    static const uint16_t w1[] = {0044007, 0153300, 0124001, 0171001, 0153001, 0170477, 0153000, 01010, 0153000};
+    /* 1000 LDA 1012; MON 300; JMP *+1; LDA 1014 (the list); MON 267; SAA 77; MON 0; 0; 0; 0;
+     * 1012 1013 (the handler); MON 0; 1015; 1017; 1020; 5670B; 1 (3000 units of 20 ms) */
+    static const uint16_t w2[] = {0044012, 0153300, 0124001, 0044011, 0153267, 0170477, 0153000, 0, 0, 0,
+                                  01013,   0153000, 01015,   01017,   01020,   05670,   1};
+    make_bpun(h1, w1, (uint16_t)(sizeof w1 / sizeof w1[0]));
+    make_bpun(h267, w2, (uint16_t)(sizeof w2 / sizeof w2[0]));
+
+    static MonSession s;
+    TestConsole tc;
+    Nd100RunResult res;
+    mon_session_init(&s);
+    memset(&tc, 0, sizeof tc);
+    tc.bytes = "\033";
+    tc.len = 1;
+    Nd100RunEnd end = run_in(&s, h1, &tc, &res);
+    check(end == ND100_RUN_ENDED && gA == 4u && gT == 04214u && gX == 01010u && gL == 0177777u,
+          "ESCAPE in 1B with a 300B handler: on at the handler, A 4 T 4214B X 1010B L 177777B");
+
+    mon_session_init(&s);
+    memset(&tc, 0, sizeof tc);
+    tc.bytes = "\033";
+    tc.len = 1;
+    end = run_in(&s, h267, &tc, &res);
+    check(end == ND100_RUN_ENDED && gA == 4u && gT == 04214u && gX == 01013u && gL == 0177777u,
+          "ESCAPE in 267B with a 300B handler: on at the handler, A 4 T 4214B X 1013B L 177777B");
+}
+
 static Nd100RunEnd run(const char *path, TestConsole *tc, Nd100RunResult *res)
 {
     ConsoleIO con;
@@ -964,6 +1003,7 @@ int main(void)
               "session console that can wait, and no byte can come: the run stops, \"the input has ended\"");
     }
     program_end_cases(root);
+    escape_handler_cases(root);
 
     {
         pthread_t mon_tid;
