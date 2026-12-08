@@ -98,6 +98,8 @@ typedef struct TestConsole
     int can_wait;      /* 1: the console has wait_for_input, which answers 0 */
     int ticks;
     int release_after; /* tick count at which "A\r" arrives; 0: never */
+    int stop_after;    /* tick count at which the run is stopped (stop_flag); 0: never */
+    volatile int *stop;
 } TestConsole;
 
 static int tc_read(void *ctx)
@@ -153,6 +155,10 @@ static void tick(void *host)
 {
     TestConsole *c = (TestConsole *)host;
     c->ticks++;
+    if (c->stop_after && c->ticks == c->stop_after && c->stop)
+    {
+        *c->stop = 1;
+    }
     if (c->release_after && c->ticks == c->release_after)
     {
         c->bytes = "A\r";
@@ -181,9 +187,11 @@ static Nd100RunEnd run_in(MonSession *s, const char *path, TestConsole *tc, Nd10
     req.host = tc;
     volatile int stop = 0;
     req.stop_flag = &stop;
+    tc->stop = &stop;
     char why[512];
     const Nd100RunEnd end = nd100_run_program(&req, path, res, why, sizeof why);
     s->console = NULL;
+    tc->stop = NULL;
     return end;
 }
 
@@ -267,6 +275,34 @@ static void escape_handler_cases(const char *root)
     end = run_in(&s, h267, &tc, &res);
     check(end == ND100_RUN_ENDED && gA == 4u && gT == 04214u && gX == 01013u && gL == 0177777u,
           "ESCAPE in 267B with a 300B handler: on at the handler, A 4 T 4214B X 1013B L 177777B");
+
+    /* The program computes, in no call (nd-lang probes EUSLE and LOCFF on lane 2): ESCAPE with a 300B handler
+     * and the LOCAL character (0 on terminal 1) with a 276B handler went on at the handler with the same
+     * registers. 1000 LDA 1004; MON 300 (276); JMP *+1; 1003 JMP * (the program computes); 1005 (the
+     * handler); MON 0. Without the handler the run is stopped after 2000 slices. */
+    char hc[600], hl[600];
+    snprintf(hc, sizeof hc, "%s/ESCH3.BPUN", root);
+    snprintf(hl, sizeof hl, "%s/LOCH1.BPUN", root);
+    static const uint16_t wc[] = {0044004, 0153300, 0124001, 0124000, 01005, 0153000};
+    static const uint16_t wl[] = {0044004, 0153276, 0124001, 0124000, 01005, 0153000};
+    make_bpun(hc, wc, (uint16_t)(sizeof wc / sizeof wc[0]));
+    make_bpun(hl, wl, (uint16_t)(sizeof wl / sizeof wl[0]));
+    mon_session_init(&s);
+    memset(&tc, 0, sizeof tc);
+    tc.bytes = "\033";
+    tc.len = 1;
+    tc.stop_after = 2000;
+    end = run_in(&s, hc, &tc, &res);
+    check(end == ND100_RUN_ENDED && gA == 4u && gT == 04214u && gX == 01005u && gL == 0177777u,
+          "ESCAPE while computing with a 300B handler: on at the handler, A 4 T 4214B X 1005B L 177777B (EUSLE)");
+    mon_session_init(&s);
+    memset(&tc, 0, sizeof tc);
+    tc.bytes = "\0";
+    tc.len = 1;
+    tc.stop_after = 2000;
+    end = run_in(&s, hl, &tc, &res);
+    check(end == ND100_RUN_ENDED && gA == 4u && gT == 04214u && gX == 01005u && gL == 0177777u,
+          "LOCAL while computing with a 276B handler: on at the handler, A 4 T 4214B X 1005B L 177777B (LOCFF)");
 }
 
 static Nd100RunEnd run(const char *path, TestConsole *tc, Nd100RunResult *res)

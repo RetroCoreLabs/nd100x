@@ -28,8 +28,10 @@
 #include "ndlib_protos.h"
 
 #ifdef ND100X_WITH_NDMON
+#include <ndmon/mon_file_table.h>
 #include <ndmon/mon_session.h>
 #include <ndmon/mon_terminal_state.h>
+#include <ndmon/mon_types.h>
 #endif
 
 bool nd100_run_can_open(const char *path, char *why, size_t whyn)
@@ -385,6 +387,44 @@ static int run_program_end(void *arg)
     (void)mon_session_serve(before);
     return 0;
 }
+
+/* ESCAPE with a 300B handler on, or the LOCAL character with a 276B handler on, typed while the program
+ * computes, in no MON call: the program goes on at the handler with A 4, T 4214B, X the handler, L 177777B,
+ * D and B its own, as in a wait (nd-lang probes EUSLE and LOCFF on lane 2; ndmonlib BUGS.md M84). Asked
+ * after each slice, on the thread that makes the ndmonlib calls. */
+typedef struct RunPoll
+{
+    const Nd100RunRequest *req;
+    MonContext ctx;
+} RunPoll;
+
+static int run_poll_handler(void *arg)
+{
+    RunPoll *p = (RunPoll *)arg;
+    MonSession *const before =
+        mon_session_serve(p->req->session ? p->req->session : &mon_system()->console);
+    const int to = mon_console_computing_to_handler(&p->ctx);
+    (void)mon_session_serve(before);
+    return to;
+}
+
+/* After a slice: 1 and the program's registers and P set for its handler, else 0. */
+static int run_poll(const Nd100RunRequest *req)
+{
+    RunPoll poll;
+    memset(&poll, 0, sizeof poll);
+    poll.req = req;
+    if (run_mon(req, run_poll_handler, &poll) != 1)
+    {
+        return 0;
+    }
+    gA = poll.ctx.escape_a;
+    gT = poll.ctx.escape_t;
+    gX = poll.ctx.escape_x;
+    gL = poll.ctx.escape_l;
+    gPC = poll.ctx.escape_p;
+    return 1;
+}
 #endif
 
 /* The end of every run: the ending, its dump, and the handler the CPU had. `at`: address of the
@@ -452,6 +492,12 @@ static Nd100RunEnd run_bound(const Nd100RunRequest *req, Nd100RunResult *res)
     {
         machine_run(5000);
         run_mode = cpu_get_run_mode();
+#ifdef ND100X_WITH_NDMON
+        if (run_mode != CPU_SHUTDOWN)
+        {
+            (void)run_poll(req);
+        }
+#endif
         if (req->tick)
         {
             req->tick(req->host);
