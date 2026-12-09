@@ -28,6 +28,7 @@
 #include <sys/stat.h>
 #include <ndmon/mon_config.h>
 #include <ndmon/mon_dump.h>
+#include <ndmon/mon_segments.h>
 #include <ndmon/mon_session.h>
 #include <ndmon/mon_terminal_state.h>
 
@@ -250,6 +251,108 @@ static Nd100RunEnd run(const char *path, Mode mode, Nd100RunResult *res)
     return end;
 }
 
+
+/* ---- The registers a program starts with, and a reentrant subsystem (nd100_run_load_reentrant) ----
+ * Lane 2 (SINTRAN III VSX/500 L on nd100x, nd-lang docs/measurements/reentrant-subsystem-start-2026-12-09.md
+ * section 5, probe REGSA): a :PROG and a subsystem DUMP-PROGRAM-REENTRANT made both start with X T A D L B
+ * as the program before left them at its MON 0; the start sets none of its own. */
+
+/* A one-bank :PROG: the 6-word header (start, restart, Bank 1 first and last, no Bank 2) padded to
+ * 512 bytes, then the words from address 0 (test_load_prog.c has the same layout). */
+static void make_prog(const char *path, const uint16_t *words, uint16_t n)
+{
+    FILE *f = fopen(path, "wb");
+    if (!f)
+    {
+        perror(path);
+        return;
+    }
+    put_be16(f, 0);
+    put_be16(f, 0);
+    put_be16(f, 0);
+    put_be16(f, (uint16_t)(n - 1u));
+    put_be16(f, 0xFFFF);
+    put_be16(f, 0x0000);
+    for (int i = 12; i < 512; i++)
+    {
+        fputc(0, f);
+    }
+    for (uint16_t i = 0; i < n; i++)
+    {
+        put_be16(f, words[i]);
+    }
+    fclose(f);
+}
+
+static void start_registers_and_subsystem(const char *root)
+{
+    char path[600], why[512];
+    Nd100RunResult res;
+    uint16_t regs[8];
+    /* SAX 11, SAT 22, SAA 44, SAB 55, MON 0B */
+    static const uint16_t setter[] = {0171411, 0171022, 0170444, 0170055, 0153000};
+    snprintf(path, sizeof path, "%s/SETREG.PROG", root);
+    make_prog(path, setter, 5);
+    check(run(path, NO_HANDLER, &res) == ND100_RUN_ENDED, "SETREG:PROG ends with MON 0B");
+    /* MON 0B alone: it shows what it started with */
+    static const uint16_t leave_only[] = {0153000};
+    snprintf(path, sizeof path, "%s/SHOWREG.PROG", root);
+    make_prog(path, leave_only, 1);
+    check(run(path, NO_HANDLER, &res) == ND100_RUN_ENDED, "SHOWREG:PROG ends with MON 0B");
+    nd100_run_registers(regs);
+    check(regs[1] == 011u && regs[2] == 022u && regs[3] == 044u && regs[7] == 055u,
+          "a :PROG starts with X T A B the program before left at its MON 0B (lane 2, REGSA)");
+
+    /* A subsystem: segment 132B, one page at LOGAD 100B (program page 0), as SEGMENTS.JSON and
+     * SEGMENTS/132.SEG keep it (ndmonlib mon_segments.h). LDA 2, MON 0B, 123456B. */
+    snprintf(path, sizeof path, "%s/SEGMENTS.JSON", root);
+    FILE *f = fopen(path, "w");
+    fputs("{\"first_free\": 91, \"segments\": [{\"name\": \"REGSG\", \"number\": 90, \"file\": "
+          "\"(SYSTEM)SHOWREG\", \"pages\": 1, \"logad\": 64, \"sgsta\": 57344}],"
+          " \"reentrant\": [{\"name\": \"REGSUB\", \"start\": 0, \"restart\": 0, \"segment\": 90}]}\n",
+          f);
+    fclose(f);
+    snprintf(path, sizeof path, "%s/SEGMENTS", root);
+    mkdir(path, 0755);
+    snprintf(path, sizeof path, "%s/SEGMENTS/132.SEG", root);
+    f = fopen(path, "wb");
+    for (unsigned w = 0; w < 1024u; w++)
+    {
+        put_be16(f, w == 0u ? 0044002u : w == 1u ? 0153000u : w == 2u ? 0123456u : 0u);
+    }
+    fclose(f);
+    mon_segments_forget();
+
+    Nd100Loaded loaded;
+    MonSession *const before = mon_session_serve(&mon_system()->console);
+    const Nd100LoadResult lr = nd100_run_load_reentrant("REGSUB", 0132u, 0u, &loaded, why, sizeof why);
+    const uint16_t rsegm = mon_session_rt(mon_session())->w[MON_RT_RSEGM];
+    (void)mon_session_serve(before);
+    if (lr != ND100_LOAD_ARMED)
+    {
+        printf("  %s\n", why);
+    }
+    check(lr == ND100_LOAD_ARMED && loaded.start == 0u && gPC == 0u, "the subsystem REGSUB is armed at its start 0B");
+    check(rsegm == 0132u, "RSEGM: the segment 132B (MON 167 REENT; the load made it 0 first, mon_program_load)");
+    check(gX == 011u && gT == 022u && gB == 055u, "it starts with the registers the program before left");
+    Nd100RunRequest req;
+    memset(&req, 0, sizeof req);
+    check(nd100_run_execute(&req, &res) == ND100_RUN_ENDED, "the subsystem runs from its segment to its MON 0B");
+    nd100_run_registers(regs);
+    check(regs[3] == 0123456u && regs[1] == 011u, "it ran the segment's own words (A := 123456B), X kept");
+
+    check(nd100_run_load_reentrant("NOSUCH", 0133u, 0u, &loaded, why, sizeof why) == ND100_LOAD_FAILED &&
+              strstr(why, "133") != NULL,
+          "a segment that does not exist: not started, why names it");
+
+    snprintf(path, sizeof path, "%s/SEGMENTS/132.SEG", root);
+    remove(path);
+    snprintf(path, sizeof path, "%s/SEGMENTS", root);
+    rmdir(path);
+    snprintf(path, sizeof path, "%s/SEGMENTS.JSON", root);
+    remove(path);
+    mon_segments_forget();
+}
 
 /* ---- An RT program from a loader segment (nd100_run_load_rt) ----
  * nd-lang docs/measurements/rt-start-lane2-2026-12-06.md: RT starts the program at START ADDRESS
@@ -601,6 +704,7 @@ int main(void)
         alarm(0);
     }
 
+    start_registers_and_subsystem(root);
     rt_image(); /* last: its fault writes a dump, which the dump checks above do not expect */
 
     pthread_mutex_lock(&g_thread.lock);

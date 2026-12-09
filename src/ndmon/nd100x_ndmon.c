@@ -595,6 +595,25 @@ int nd100_mon_glue_protect_violation(Nd100MonGlue *glue, uint16_t pgs, char *why
     return r;
 }
 
+/* The pages of a reentrant subsystem (nd100x_ndmon.h): the same page-table hooks as 323B has, so the
+ * segment is put in memory once (ndmon_segment_in_memory) and a write into one of its pages gets the
+ * program its own copy (ndmon_pit_write keeps the program's own page for ndmon_page_own_copy). */
+int nd100x_ndmon_reentrant_enter(unsigned segment, char *why, size_t why_max)
+{
+    MonContext ctx;
+    memset(&ctx, 0, sizeof ctx);
+    ctx.nd100_segment_in_memory = ndmon_segment_in_memory;
+    ctx.nd100_pit_write = ndmon_pit_write;
+    ctx.nd100_pit_read = ndmon_pit_read;
+    ctx.nd100_page_own_copy = ndmon_page_own_copy;
+    return mon_nd100_reentrant_enter(&ctx, segment, why, why_max);
+}
+
+int nd100x_ndmon_start_registers(uint16_t xtadlb[6])
+{
+    return mon_nd100_start_registers(xtadlb);
+}
+
 bool nd100x_ndmon_enable(Nd100xNdmonWriteChar write_char, void *ctx, const char *files_root,
                          const char *user)
 {
@@ -973,6 +992,20 @@ void nd100x_ndmon_program_loaded(const char *path, uint16_t start)
 {
     (void)path;
     (void)start;
+}
+
+/* No ndmonlib: no segment table, so no subsystem to enter. */
+int nd100x_ndmon_reentrant_enter(unsigned segment, char *why, size_t why_max)
+{
+    snprintf(why, why_max, "reentrant subsystem segment %o: this nd100x was built without ndmonlib", segment);
+    return -1;
+}
+
+/* No ndmonlib: no program before left registers. */
+int nd100x_ndmon_start_registers(uint16_t xtadlb[6])
+{
+    (void)xtadlb;
+    return 0;
 }
 
 void nd100x_ndmon_set_starter(Nd100xNdmonStartProgram fn)

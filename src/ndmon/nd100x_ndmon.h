@@ -205,6 +205,19 @@ void nd100x_ndmon_program_loaded(const char *path, uint16_t start);
 /* MON 323B: forget the reentrant segments put in memory (each program load, the memory cleared). */
 void nd100x_ndmon_reentrant_forget(void);
 
+/* A reentrant subsystem started from @ (ndmonlib MON_COMMAND_START_REENTRANT): the pages of segment
+ * `segment` entered in page tables 1 and 2 with ndmonlib's mon_nd100_reentrant_enter (RSEGM := the
+ * segment), on the CPU the calling thread works with. Called after nd100x_ndmon_program_loaded.
+ * 0, or -1 with why[] (without ndmonlib in the build: always -1). */
+int nd100x_ndmon_reentrant_enter(unsigned segment, char *why, size_t why_max);
+
+/* The registers X T A D L B (xtadlb[0..5]) the next ND-100 program of the current session starts
+ * with: what the program before it on the terminal had at its MON 0 (ndmonlib
+ * mon_nd100_start_registers; lane 2, nd-lang docs/measurements/reentrant-subsystem-start-2026-12-09.md
+ * section 5). 1 and xtadlb set, or 0 and xtadlb untouched when no program left any (and without
+ * ndmonlib in the build). */
+int nd100x_ndmon_start_registers(uint16_t xtadlb[6]);
+
 /* A program's output to another terminal than its own (ndmonlib mon_set_terminal_output): the shell has
  * one terminal, no other has a window, and the bytes go nowhere, as on lane 2 at a terminal nobody is
  * connected to (nd-lang probe GTOT). Without it such a call stops by name. */

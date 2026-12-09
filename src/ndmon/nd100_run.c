@@ -47,6 +47,26 @@ bool nd100_run_can_open(const char *path, char *why, size_t whyn)
     return true;
 }
 
+/* The registers X T A D L B a :PROG and a reentrant subsystem start with: what the program before
+ * on the terminal had at its MON 0, as SINTRAN III leaves them (lane 2, probe REGSA: nd-lang
+ * docs/measurements/reentrant-subsystem-start-2026-12-09.md section 5; ndmonlib
+ * mon_nd100_start_registers). When no program left any (after a log-in, or the first program),
+ * the reset's 0 stays: lane 2 showed the command processor's own values there, which are not
+ * modelled (ndmonlib BUGS M99). A :BPUN is not given them: its start was not measured. */
+static void start_registers(void)
+{
+    uint16_t r[6];
+    if (nd100x_ndmon_start_registers(r) == 1)
+    {
+        gX = r[0];
+        gT = r[1];
+        gA = r[2];
+        gD = r[3];
+        gL = r[4];
+        gB = r[5];
+    }
+}
+
 Nd100LoadResult nd100_run_load(const char *path, bool verbose, Nd100Loaded *out, char *why,
                                size_t whyn)
 {
@@ -119,6 +139,7 @@ Nd100LoadResult nd100_run_load(const char *path, bool verbose, Nd100Loaded *out,
         out->start = phdr.startAddress;
         gPC = phdr.startAddress;
         nd100x_ndmon_program_loaded(path, phdr.startAddress);
+        start_registers();
         cpu_set_run_mode(CPU_RUNNING);
         return ND100_LOAD_ARMED;
     }
@@ -182,6 +203,45 @@ Nd100LoadResult nd100_run_load(const char *path, bool verbose, Nd100Loaded *out,
         cpu_set_run_mode(CPU_STOPPED);
         return ND100_LOAD_HELD;
     }
+    cpu_set_run_mode(CPU_RUNNING);
+    return ND100_LOAD_ARMED;
+}
+
+Nd100LoadResult nd100_run_load_reentrant(const char *name, unsigned segment, uint16_t start,
+                                         Nd100Loaded *out, char *why, size_t whyn)
+{
+    memset(out, 0, sizeof *out);
+    why[0] = '\0';
+    if (!cpu_bound())
+    {
+        snprintf(why, whyn, "Cannot start subsystem %s: this thread works with no ND-100 CPU (cpu_bind)", name);
+        return ND100_LOAD_FAILED;
+    }
+    /* The reset of nd100_run_load: registers 0, paging off, memory cleared, the run mode kept. */
+    const CPURunMode mode_before = cpu_get_run_mode();
+    cpu_reset();
+    cpu_set_run_mode(mode_before);
+    nd100x_ndmon_reentrant_forget();
+    /* The program's own pages, empty, in page tables 1 and 2 as for a two-bank :PROG (the second
+     * 64K words of physical memory for Bank 2); the segment's pages are entered over them. Pages the
+     * segment does not cover stay these empty own pages (ndmonlib: not measured). */
+    if (machine_prog_map_two_bank(NULL, ND100_RUN_BANK2_PHYS_BASE, false) < 0)
+    {
+        snprintf(why, whyn, "Could not set up page tables for subsystem %s - not running.", name);
+        return ND100_LOAD_FAILED;
+    }
+    nd100x_ndmon_program_loaded(name, start);
+    char reason[300];
+    if (nd100x_ndmon_reentrant_enter(segment, reason, sizeof reason) != 0)
+    {
+        snprintf(why, whyn, "Could not start subsystem %s - not running. %s", name, reason);
+        return ND100_LOAD_FAILED;
+    }
+    start_registers();
+    out->is_prog = true;
+    out->two_bank = true;
+    out->start = start;
+    gPC = start;
     cpu_set_run_mode(CPU_RUNNING);
     return ND100_LOAD_ARMED;
 }

@@ -187,6 +187,16 @@ void nd100x_ndmon_program_loaded(const char *path, uint16_t start)
 void nd100x_ndmon_reentrant_forget(void)
 {
 }
+int nd100x_ndmon_reentrant_enter(unsigned segment, char *why, size_t why_max)
+{
+    snprintf(why, why_max, "segment %o: no ndmonlib in this test", segment);
+    return -1;
+}
+int nd100x_ndmon_start_registers(uint16_t xtadlb[6])
+{
+    (void)xtadlb;
+    return 0;
+}
 
 /* The shell's loader is the run library's (src/ndmon/nd100_run.c, linked into this test, so the
  * real loader steps run on the stubs here). Its run half needs the CPU loop and the MON glue,

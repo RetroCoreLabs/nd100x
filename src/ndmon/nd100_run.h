@@ -65,6 +65,19 @@ bool nd100_run_can_open(const char *path, char *why, size_t whyn);
 Nd100LoadResult nd100_run_load(const char *path, bool verbose, Nd100Loaded *out, char *why,
                                size_t whyn);
 
+/* A reentrant subsystem started from @ (ndmonlib's mon_command_program gave
+ * MON_COMMAND_START_REENTRANT; mon_command_reentrant_found() names the segment and the start).
+ * On the CPU the calling thread works with (cpu_bind), in the session the caller serves: the CPU
+ * reset as for nd100_run_load, empty page tables 1 and 2 as for a two-bank :PROG, the program noted
+ * in ndmonlib under `name`, the segment's pages entered (ndmonlib mon_nd100_reentrant_enter: segment
+ * page n at program page LOGAD - 100B + n, RSEGM := the segment), the registers the program before
+ * left (nd100x_ndmon_start_registers), P := start. Lane 2 (nd-lang
+ * docs/measurements/reentrant-subsystem-start-2026-12-09.md section 5): a subsystem and a :PROG
+ * file start with the same registers, and the start sets none of its own. out->start is `start`,
+ * out->is_prog and out->two_bank are set. ND100_LOAD_ARMED, or ND100_LOAD_FAILED with why[]. */
+Nd100LoadResult nd100_run_load_reentrant(const char *name, unsigned segment, uint16_t start,
+                                         Nd100Loaded *out, char *why, size_t whyn);
+
 /* An RT program from a loader segment (sintranx runs it; ndmonlib's mon_rt.h keeps the segment).
  * nd-lang docs/measurements/rt-start-lane2-2026-12-06.md: RT starts it at START ADDRESS with the
  * other registers from its register block (RTENT 011647B leaves them; all 0 the first time); the
