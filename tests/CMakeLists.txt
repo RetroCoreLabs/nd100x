@@ -1327,3 +1327,26 @@ if(NOT PLATFORM_WINDOWS AND NOT BUILD_WASM AND EXISTS ${ND100X_SOURCE_DIR}/exter
         set_tests_properties(run_many_debugger PROPERTIES TIMEOUT 900)
     endif()
 endif()
+
+# Terminal card carrier-missing unit tests
+#
+# device_terminal.c is linked in DIRECTLY together with fake Device_* infrastructure
+# provided by test_terminal_carrier.c, so the card registers are exercised without
+# the machine.
+add_executable(test_terminal_carrier
+    test_terminal_carrier.c
+    ${ND100X_SOURCE_DIR}/src/devices/terminal/device_terminal.c
+)
+
+target_include_directories(test_terminal_carrier PRIVATE
+    ${ND100X_SOURCE_DIR}/src/devices/terminal
+    ${ND100X_SOURCE_DIR}/src/devices
+    ${ND100X_SOURCE_DIR}/src/ndlib
+    ${ND100X_SOURCE_DIR}/src/cpu
+)
+
+target_link_libraries(test_terminal_carrier PRIVATE m)
+
+add_dependencies(test_terminal_carrier devices)
+
+add_test(NAME terminal_carrier_tests COMMAND test_terminal_carrier)

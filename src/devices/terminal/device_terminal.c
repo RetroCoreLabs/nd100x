@@ -116,6 +116,7 @@ static const size_t num_device_definitions = sizeof(device_definitions) / sizeof
 
 // Forward declaration of write_end
 static bool write_end(void *context, int param);
+static void apply_carrier(TerminalData *data);
 
 
 static void terminal_reset(Device *self)
@@ -134,6 +135,7 @@ static void terminal_reset(Device *self)
     // Clear output status
     data->outputStatus.raw = 0;
     data->outputStatus.bits.readyForTransfer = true;
+    apply_carrier(data);
 
     // Clear other
 }
@@ -328,6 +330,7 @@ static void terminal_write_input_control(Device *self, TerminalData *data, uint1
         // Clear output status
         data->outputStatus.raw = 0;
         data->outputStatus.bits.readyForTransfer = true;
+        apply_carrier(data);
     }
 
     // Clear errors
@@ -501,6 +504,41 @@ void terminal_input_trace(char step, const Device *self, uint8_t byte)
     fprintf(s_input_trace, "%c %06o %03o\n", step, self ? (unsigned)self->startAddress : 0u,
             (unsigned)byte);
     fflush(s_input_trace);
+}
+
+// Status bit 11 shows the line signal (carrier) as it is now, in the input AND the output status
+// register (ND-06.016.01 B.2.2: output bit 11 "As for input channel"). It is not a latched flag,
+// so a device clear or reset must not make a dead line look alive: put it back from noCarrier.
+// SINTRAN's write path (DWRITE in MP-P2-TERM-DRIV.NPL) reads it from the output status.
+static void apply_carrier(TerminalData *data)
+{
+    data->inputStatus.bits.carrierMissing = data->noCarrier ? 1 : 0;
+    data->outputStatus.bits.carrierMissing = data->noCarrier ? 1 : 0;
+}
+
+// The line lost (missing = true) or got back its carrier: a telnet client went away or connected.
+// When it is lost, a space is queued: SINTRAN's input path (TIAPD) reads the carrier bit only when
+// a character is ready, then marks the line broken and restarts the waiting program 2 s later.
+// Same as RetroCore's NDBusTerminal.
+void terminal_set_carrier(Device *self, bool missing)
+{
+    if (!self)
+    {
+        return;
+    }
+    TerminalData *data = (TerminalData *)self->deviceData;
+    if (!data)
+    {
+        return;
+    }
+
+    data->noCarrier = missing;
+    apply_carrier(data);
+
+    if (missing)
+    {
+        terminal_queue_key_code(self, (uint8_t)0x20);
+    }
 }
 
 // Add QueueKeyCode implementation

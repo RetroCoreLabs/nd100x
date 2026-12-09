@@ -116,7 +116,9 @@ typedef union {
         uint16_t reserved1 : 2;            // Bits 1-2: Not used
         uint16_t readyForTransfer : 1;     // Bit 3: Ready for transfer
         uint16_t reserved2 : 2;            // Bits 4-5: Not used
-        uint16_t reserved3 : 10;           // Bits 6-15: Not used
+        uint16_t reserved3 : 5;            // Bits 6-10: Not used
+        uint16_t carrierMissing : 1;       // Bit 11: Carrier missing, "as for input channel" (ND-06.016.01 B.2.2, output status)
+        uint16_t reserved4 : 4;            // Bits 12-15: Not used
     } bits;
 } OutputStatusRegister;
 // clang-format on
@@ -200,6 +202,7 @@ Device *terminal_create_device(uint8_t thumbwheel);
  * @param keycode The keycode to queue.
  */
 void terminal_queue_key_code(Device *self, uint8_t keycode);
+void terminal_set_carrier(Device *self, bool missing);
 
 /**
  * @brief Free places in the terminal's input queue. A reader of keys (keyboard, --pipe,

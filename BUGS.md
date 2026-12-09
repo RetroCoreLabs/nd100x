@@ -1185,3 +1185,18 @@ breakpoints of its own source (`bkpt_manager_clear_source`, `src/cpu/cpu_bkpt.c`
 its list is empty. Tests: `tests/test_bkpt_context.c` ("setBreakpoints of one source keeps the
 breakpoints of another") and the nd-lang test above, which failed with the stop in MA2 before the
 fix and passes 13 of 13 checks after.
+
+## Test suite
+
+### T2. `shell_commands` failed once in a full `ctest` run, cause not found
+
+**Shows up as:** `ctest` in `build/` on 2026-12-09: test 42 `shell_commands` failed in one full
+run of 130 tests. The next full run passed 130 of 130, and `ctest -R shell_commands --repeat
+until-fail:15` passed 15 times. The failure output was not kept.
+
+**What is known:** at that moment another session had uncommitted, partly staged edits in
+`tests/test_shell_commands.py`, `src/ndmon/` and `external/ndmonlib`, which that test uses. A
+change landing between the build and the run would explain it; that session committed
+`0c00764` ("shell_commands test to the measured forms after the ndmonlib pin move") minutes later. NOT VALIDATED: the output of the
+failing run is gone. If it fails again, keep the output (`ctest -R shell_commands
+--output-on-failure`).

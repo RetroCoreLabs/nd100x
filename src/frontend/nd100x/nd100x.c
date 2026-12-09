@@ -147,20 +147,8 @@ static void set_terminal_carrier(Device *dev, bool missing)
     {
         return;
     }
-    TerminalData *data = (TerminalData *)dev->deviceData;
-    if (!data)
-    {
-        return;
-    }
-
-    data->noCarrier = missing;
-    data->inputStatus.bits.carrierMissing = missing ? 1 : 0;
-
-    if (missing)
-    {
-        // Queue a space character to wake SINTRAN
-        terminal_queue_key_code(dev, ' ');
-    }
+    // The carrier bits (input AND output status) and the wake-up space live in the device.
+    terminal_set_carrier(dev, missing);
 }
 #endif
 
