@@ -70,6 +70,9 @@ Options:
   -f FMT,  --printformat=FMT  Output format: txt (default), pdf
   -L CS,   --charset=CS    Local-console national 7-bit charset (telnet/TCP unaffected):
                           off (default), norwegian, swedish, german
+           --console-lf=cr|lf A LF typed on the local console goes to the guest as
+                          CR (cr, default) or as LF 012 (lf). Telnet/TCP
+                          unaffected. Also [runtime] console_lf
   -H CFG,  --hdlc=CFG     Enable HDLC controller (up to 4x)
                           Server: --hdlc=N:PORT  (N=1-4)
                           Client: --hdlc=N:HOST:PORT

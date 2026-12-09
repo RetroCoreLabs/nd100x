@@ -217,6 +217,7 @@ void mc_init_baseline(MachineConfig *cfg)
     cfg->runtime.idle_count = -1;
     cfg->runtime.host_cpu_full = -1;
     str_copy(cfg->runtime.charset, sizeof(cfg->runtime.charset), "off");
+    cfg->runtime.console_lf = -1;
     cfg->runtime.debugger_port = 0;
     cfg->runtime.trace = false;
     cfg->runtime.verbose = false;
@@ -1597,6 +1598,21 @@ bool mc_load_file(MachineConfig *cfg, const char *path, char *err, size_t errlen
             {
                 str_copy(cfg->runtime.charset, sizeof(cfg->runtime.charset), val);
             }
+            else if (str_ieq(keyl, "console_lf"))
+            {
+                if (str_ieq(val, "cr"))
+                {
+                    cfg->runtime.console_lf = 0;
+                }
+                else if (str_ieq(val, "lf"))
+                {
+                    cfg->runtime.console_lf = 1;
+                }
+                else
+                {
+                    fprintf(stderr, "nd100x: [runtime] console_lf = %s - must be cr or lf\n", val);
+                }
+            }
             else if (str_ieq(keyl, "printdir"))
             {
                 str_copy(cfg->runtime.printdir, MC_PATH_LEN, val);
@@ -2322,6 +2338,10 @@ bool mc_write_file(const MachineConfig *cfg, const char *path, char *err, size_t
     if (cfg->runtime.charset[0])
     {
         fprintf(f, "charset = %s\n", cfg->runtime.charset);
+    }
+    if (cfg->runtime.console_lf >= 0)
+    {
+        fprintf(f, "console_lf = %s\n", cfg->runtime.console_lf ? "lf" : "cr");
     }
     if (cfg->runtime.printdir[0])
     {

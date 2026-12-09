@@ -113,6 +113,8 @@ typedef struct
     int idle_count;      /* -1 = not given; instructions on level 0 with paging and
                           * interrupts on before the 1 ms idle sleep; 0 = off */
     char charset[16];    /* "off"|"norwegian"|"swedish"|"german" */
+    int console_lf;      /* -1 = not given, 0 = cr (LF typed on the local console becomes CR),
+                          * 1 = lf (passed as 012) */
     char printdir[MC_PATH_LEN];
     char tapedir[MC_PATH_LEN];
     int debugger_port; /* 0 = off */

@@ -138,6 +138,17 @@ if(NOT PLATFORM_WASM AND NOT PLATFORM_RISCV)
             LABELS "unit"
             ENVIRONMENT "ND100X_EXE=$<TARGET_FILE:nd100x>"
         )
+        # A LF typed on the local console: CR by default, 012 with --console-lf=lf or
+        # [runtime] console_lf = lf; the command line wins. Short --pipe runs of nd100x.
+        add_test(
+            NAME console_lf_unit
+            COMMAND ${PYTHON_EXECUTABLE} ${ND100X_SOURCE_DIR}/tests/test_console_lf.py
+        )
+        set_tests_properties(console_lf_unit PROPERTIES
+            TIMEOUT 120
+            LABELS "unit"
+            ENVIRONMENT "ND100X_EXE=$<TARGET_FILE:nd100x>"
+        )
         # The state machine every install script answers ND's installers with
         # (tools/installs/dialogue.py) and the install scripts' own tables, against
         # a stand-in machine replaying real transcripts; no emulator.

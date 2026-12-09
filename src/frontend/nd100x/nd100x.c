@@ -1280,6 +1280,10 @@ static bool apply_cli_to_machine_config(MachineConfig *mc, const Config *cfg)
             *p = (char)tolower((unsigned char)*p);
         }
     }
+    if (cfg->consoleLf >= 0)
+    {
+        mc->runtime.console_lf = cfg->consoleLf;
+    }
     if (cfg->printDir)
     {
         snprintf(mc->runtime.printdir, sizeof(mc->runtime.printdir), "%s", cfg->printDir);
@@ -1491,8 +1495,9 @@ static void host_tick(void *host)
                 }
 #endif
 
-                // ND doesnt like \n
-                if (ch == '\n')
+                // ND doesnt like \n: a LF typed becomes CR, unless --console-lf=lf
+                // ([runtime] console_lf = lf) asks for the LF (012) itself.
+                if (ch == '\n' && config.consoleLf != 1)
                 {
                     ch = '\r';
                 }
@@ -1809,6 +1814,10 @@ int main(int argc, char *argv[])
             {
                 config.charset = cs;
             }
+        }
+        if (config.consoleLf < 0 && rt->console_lf >= 0)
+        {
+            config.consoleLf = rt->console_lf; /* --console-lf wins */
         }
         if (!config.printDir && rt->printdir[0])
         {

@@ -74,6 +74,7 @@ static struct option long_options[] = {
     {"original-speed", optional_argument, 0, 'Z'}, // the same: hold the CPU to an ND-100's speed
     {"idle-count", required_argument, 0, 0x164}, // --idle-count=N : see cpu_idle_set_count()
     {"host-cpu",   required_argument, 0, 0x165}, // --host-cpu=low|full : see cpu_idle_set_host_cpu_full()
+    {"console-lf", required_argument, 0, 0x166}, // --console-lf=cr|lf : what a LF typed on the local console sends
     {"ring-dump",  optional_argument, 0, 'R'},
     {"overlay-deposit", no_argument, 0, 'O'},
     {"watch-skip", required_argument, 0, 0x130},
@@ -205,6 +206,7 @@ void config_init(Config *config)
     config->printerType = PRINTER_TEXT;
     config->printFormat = PRINT_FORMAT_TXT;
     config->charset = CHARSET_OFF;
+    config->consoleLf = -1; // --console-lf: -1 not given (INI or default cr), 0 = cr, 1 = lf
     // HDLC configuration
     config->hdlcCount = 0;
     for (int i = 0; i < MAX_HDLC_DEVICES; i++)
@@ -1142,6 +1144,25 @@ bool config_parse_command_line(Config *config, int argc, char *argv[])
             }
             break;
 
+        case 0x166:
+            /* --console-lf=cr|lf : a LF (012) typed on the local console keyboard goes to the
+             * guest as CR (015, cr, the default) or as itself (lf). Also [runtime] console_lf;
+             * the command line wins. No silent default on bad input. */
+            if (strcasecmp(optarg, "cr") == 0)
+            {
+                config->consoleLf = 0;
+            }
+            else if (strcasecmp(optarg, "lf") == 0)
+            {
+                config->consoleLf = 1;
+            }
+            else
+            {
+                fprintf(stderr, "Invalid --console-lf: %s (cr or lf)\n", optarg);
+                return false;
+            }
+            break;
+
         case 0x163: /* --no-boot-status : no "Booting from ..." line at start-up */
             config->bootStatus = false;
             break;
@@ -1460,6 +1481,9 @@ void config_print_help(const char *prog_name)
     printf("  -L CS,   --charset=CS    Local-console national 7-bit charset (telnet/TCP "
            "unaffected):\n");
     printf("                          off (default), norwegian, swedish, german\n");
+    printf("           --console-lf=cr|lf A LF typed on the local console goes to the guest as\n");
+    printf("                          CR (cr, default) or as LF 012 (lf). Telnet/TCP\n");
+    printf("                          unaffected. Also [runtime] console_lf\n");
     printf("  -H CFG,  --hdlc=CFG     Enable HDLC controller (up to 4x)\n");
     printf("                          Server: --hdlc=N:PORT  (N=1-4)\n");
     printf("                          Client: --hdlc=N:HOST:PORT\n");
@@ -1511,6 +1535,7 @@ void config_print_help(const char *prog_name)
     printf("                            [boot]                  device = TYPE.WHEEL.UNIT, e.g.\n");
     printf("                                                    smd.0.0\n");
     printf("                            [runtime]               telnet, throttle, charset,\n");
+    printf("                                                    console_lf,\n");
     printf("                                                    printdir, tapedir, debugger,\n");
     printf("                                                    trace, trace_nd110, ring_at_pf,\n");
     printf("                                                    ring_at_clpt, log, drum, cdc,\n");

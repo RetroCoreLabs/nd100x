@@ -157,6 +157,7 @@ typedef struct {
     PrinterType printerType;   // --printer= option (default: PRINTER_TEXT)
     PrintFormat printFormat;    // --printformat= option (default: PRINT_FORMAT_TXT)
     CharsetVariant charset;       // --charset= option: local-console national 7-bit charset (default: CHARSET_OFF)
+    int consoleLf;                // --console-lf= option: -1 not given, 0 = LF typed becomes CR (default), 1 = LF passed as 012
     // HDLC configuration (up to 4 devices, thumbwheels 1-4)
     #define MAX_HDLC_DEVICES 4
     int hdlcCount;                           // Number of configured HDLC devices
