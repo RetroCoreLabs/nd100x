@@ -1200,3 +1200,6 @@ change landing between the build and the run would explain it; that session comm
 `0c00764` ("shell_commands test to the measured forms after the ndmonlib pin move") minutes later. NOT VALIDATED: the output of the
 failing run is gone. If it fails again, keep the output (`ctest -R shell_commands
 --output-on-failure`).
+
+Checked again the same day, after that session had committed: three full `ctest` runs in a row
+passed 130 of 130. Not seen since. Close this entry if it does not come back.
