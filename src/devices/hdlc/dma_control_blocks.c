@@ -362,6 +362,18 @@ bool dmacb_is_next_r_xbuf_valid(DMAControlBlocks *dma_cb)
     uint16_t key_value = (uint16_t)dma_control_blocks_dma_read(dma_cb, listpointer);
     KeyFlags key = (KeyFlags)(key_value & KEYFLAG_MASK_KEY);
 
+    // The last entry of SINTRAN's receive ring is a new-list-pointer (NLP) back to the start
+    // (SINTRAN-HDLC.TXT 104666). Follow it the same way dmacb_load_next_rx_buffer does, to
+    // offset 0 of this list. Without this, every frame that filled the ring's last block
+    // reported "list empty" while block 0 was free again, and SINTRAN's receive interrupt then
+    // marked the device stopped (ACTSW=0, 104473) while the card kept receiving: a frame right
+    // behind was taken as a dummy interrupt and lost. Same fix as RetroCore 4b5cf02f1.
+    if (key == KEYFLAG_NEW_LIST_POINTER)
+    {
+        key_value = (uint16_t)dma_control_blocks_dma_read(dma_cb, dma_cb->rxListPointer);
+        key = (KeyFlags)(key_value & KEYFLAG_MASK_KEY);
+    }
+
     return (key == KEYFLAG_EMPTY_RECEIVER_BLOCK);
 }
 

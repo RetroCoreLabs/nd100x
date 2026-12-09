@@ -179,11 +179,35 @@ static void test_receiver_continue_mid_frame_keeps_displacement2(void)
     printf(" done\n");
 }
 
+/* The last entry of SINTRAN's receive ring is a new-list-pointer back to the
+ * start (SINTRAN-HDLC.TXT 104666). The after-frame "is the next block empty?"
+ * check must follow it to block 0, as dmacb_load_next_rx_buffer does. Without
+ * that, every frame that filled the ring's last block reported "list empty"
+ * while block 0 was free; SINTRAN then marked the device stopped (ACTSW=0,
+ * 104473) while the card kept receiving, and a frame right behind was lost.
+ * Same case as RetroCore's TestNDHDLCReceiveListWrap (RetroCore 4b5cf02f1). */
+static void test_next_block_check_follows_new_list_pointer(void)
+{
+    printf("  test_next_block_check_follows_new_list_pointer...");
+    setup();
+    memory[LIST_POINTER + BUFFERS * 4] = (uint16_t)KEYFLAG_NEW_LIST_POINTER;
+    dmacb_set_rx_pointer(&blocks, LIST_POINTER, BUFFERS - 1);
+    ASSERT(dmacb_is_next_r_xbuf_valid(&blocks),
+           "last block: block 0 is empty, so the next block is free");
+
+    memory[LIST_POINTER] = (uint16_t)KEYFLAG_FULL_RECEIVER_BLOCK;
+    ASSERT(!dmacb_is_next_r_xbuf_valid(&blocks),
+           "last block: block 0 still full, so the list is empty");
+    dmacb_destroy(&blocks);
+    printf(" done\n");
+}
+
 int run_hdlc_displacement_tests(void)
 {
     failures = 0;
     test_every_frame_start_gets_displacement1();
     test_continuation_block_gets_displacement2();
     test_receiver_continue_mid_frame_keeps_displacement2();
+    test_next_block_check_follows_new_list_pointer();
     return failures;
 }
