@@ -93,16 +93,20 @@ int machine_prog_map_two_bank(const char *image_file, uint32_t phys_base, bool v
 /* SET-/GET-TERMINAL-TYPE go to ndmonlib (nd100x_ndmon.c); recorded here, tested in
  * test_ndmon_shell.c with ndmonlib. */
 static int g_set_term_calls = 0;
-static char g_set_term_last[32];
-void nd100x_ndmon_set_terminal_type(int argc, char **argv)
+static char g_set_term_last[64];
+void nd100x_ndmon_set_terminal_type(const char *line, Nd100xNdmonAsk ask)
 {
+    (void)ask;
     g_set_term_calls++;
-    snprintf(g_set_term_last, sizeof g_set_term_last, "%s", argc >= 2 ? argv[argc - 1] : "");
+    snprintf(g_set_term_last, sizeof g_set_term_last, "%s", line);
 }
 static int g_get_term_calls = 0;
-void nd100x_ndmon_get_terminal_type(void)
+static char g_get_term_last[64];
+void nd100x_ndmon_get_terminal_type(const char *line, Nd100xNdmonAsk ask)
 {
+    (void)ask;
     g_get_term_calls++;
+    snprintf(g_get_term_last, sizeof g_get_term_last, "%s", line);
 }
 /* SHELL-PARITY goes to ndmonlib (nd100x_ndmon.c); recorded here, tested in
  * test_ndmon_shell.c with ndmonlib. */
@@ -652,14 +656,24 @@ static void test_terminal_type_commands(void)
 {
     printf("TEST: SET-TERMINAL-TYPE / GET-TERMINAL-TYPE reach ndmonlib\n");
     char line[MAX_CMD_LEN];
-    /* SET-TERMINAL-TYPE ,93 sets the own terminal on SINTRAN III; ,,93 after a space would set 0 (lane 2, nd-lang
-     * docs/measurements/set-terminal-type-forms-2026-12-09.md) */
-    snprintf(line, sizeof line, "SET-TERMINAL-TYPE ,93");
-    CHECK(execute_command(".", line) == 0, "SET-TERMINAL-TYPE returns 0");
-    CHECK(g_set_term_calls == 1 && strcmp(g_set_term_last, ",93") == 0,
-          "SET-TERMINAL-TYPE passes its words on (got %d, '%s')", g_set_term_calls, g_set_term_last);
-    snprintf(line, sizeof line, "GET-TERMINAL-TYPE");
-    CHECK(execute_command(".", line) == 0 && g_get_term_calls == 1, "GET-TERMINAL-TYPE runs");
+    /* The whole line goes to ndmonlib, which reads it as SINTRAN III's CSTTY does: SET-TERMINAL-TYPE,,103 and
+     * SET-TERMINAL-TYPE ,103 set the own terminal, SET-TERMINAL-TYPE ,,103 sets 0 (lane 2, nd-lang
+     * docs/measurements/set-terminal-type-forms-2026-12-09.md). Cut at spaces, the comma forms were lost
+     * (ndmonlib BUGS M101). */
+    static const char *const forms[] = {"SET-TERMINAL-TYPE ,93", "SET-TERMINAL-TYPE,,103", "SET-TERMINAL-TYPE ,,103",
+                                        "set-terminal-type,,53", "SE-TE-TY,,7"};
+    for (size_t i = 0; i < sizeof forms / sizeof forms[0]; i++)
+    {
+        const int before = g_set_term_calls;
+        snprintf(line, sizeof line, "%s", forms[i]);
+        CHECK(execute_command(".", line) == 0, "%s returns 0", forms[i]);
+        CHECK(g_set_term_calls == before + 1 && strcmp(g_set_term_last, forms[i]) == 0,
+              "%s: the whole line reaches ndmonlib (got %d calls, '%s')", forms[i], g_set_term_calls - before,
+              g_set_term_last);
+    }
+    snprintf(line, sizeof line, "GET-TERMINAL-TYPE,36");
+    CHECK(execute_command(".", line) == 0 && g_get_term_calls == 1 && strcmp(g_get_term_last, "GET-TERMINAL-TYPE,36") == 0,
+          "GET-TERMINAL-TYPE,36: the whole line reaches ndmonlib (got '%s')", g_get_term_last);
 }
 
 static void test_shell_parity_command(void)

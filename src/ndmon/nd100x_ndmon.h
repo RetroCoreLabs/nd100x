@@ -116,13 +116,6 @@ void nd100x_ndmon_disable(void);
 /* True when this nd100x was built with ndmonlib (external/ndmonlib checked out). */
 bool nd100x_ndmon_available(void);
 
-/* The shell commands SET-TERMINAL-TYPE [<terminal>],<type> and GET-TERMINAL-TYPE, done by
- * ndmonlib (mon_shell_set_terminal_type / mon_shell_get_terminal_type, the same code nd500x's
- * shell runs): the type is stored for the own terminal (device 1), where MON 16B and 17B read
- * and write it, and the names come from the *.VTM file under the SINTRAN root. argv[0] is the
- * command. Without ndmonlib in the build they say so and do nothing. */
-void nd100x_ndmon_set_terminal_type(int argc, char **argv);
-void nd100x_ndmon_get_terminal_type(void);
 
 /* The list SET-TERMINAL-TYPE without a type printed before it was SINTRAN III's: the types of the
  * VTM file (the shell's SHELL-TERMINAL-TYPES). */
@@ -135,6 +128,16 @@ bool nd100x_ndmon_commands_on(void);
 /* Reads the answer to a question of a command: prints prompt, reads one line (not echoed when
  * secret). The text is malloc'ed; NULL: the input has ended. */
 typedef char *(*Nd100xNdmonAsk)(const char *prompt, bool secret);
+
+/* The shell commands SET-TERMINAL-TYPE and GET-TERMINAL-TYPE when the shell's lines do not go
+ * through ndmonlib's list (nd100x_ndmon_commands_on false): line is the whole command line as
+ * typed, read by ndmonlib's @ prompt layer (mon_command_begin), the same reading as SINTRAN III's
+ * CSTTY (SET-TERMINAL-TYPE,,103 and SET-TERMINAL-TYPE ,103 set the own terminal; ndmonlib BUGS
+ * M101); ask reads the answer to TERMINAL TYPE: and the other questions. The type is the own
+ * terminal's (device 1), where MON 16B and 17B read and write it. Without ndmonlib in the build
+ * they say so and do nothing. */
+void nd100x_ndmon_set_terminal_type(const char *line, Nd100xNdmonAsk ask);
+void nd100x_ndmon_get_terminal_type(const char *line, Nd100xNdmonAsk ask);
 
 typedef enum
 {

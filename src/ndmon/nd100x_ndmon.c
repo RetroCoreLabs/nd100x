@@ -670,14 +670,29 @@ void nd100x_ndmon_set_input(Nd100xNdmonReadChar read_char, Nd100xNdmonCharAvaila
 /* The own terminal: device 1 (and 0), as 16B and 17B take it (ndmonlib mon_16B). */
 #define ND100X_OWN_TERMINAL 1u
 
-void nd100x_ndmon_set_terminal_type(int argc, char **argv)
+static int command_steps(const char *line, const char *const *own, size_t own_count, Nd100xNdmonAsk ask,
+                         MonCommandStep *step);
+
+/* SET-/GET-TERMINAL-TYPE: the whole line through ndmonlib's command layer (no own commands), the
+ * same reading of the line as at the @ prompt. A form not measured stops by name. */
+static void terminal_type_line(const char *line, Nd100xNdmonAsk ask)
 {
-    mon_shell_set_terminal_type(stdout, argc, argv, ND100X_OWN_TERMINAL);
+    MonCommandStep step;
+    const int r = command_steps(line, NULL, 0, ask, &step);
+    if (r == MON_COMMAND_NOT_SUPPORTED)
+    {
+        printf("%s: not carried out (%s)\n", step.command ? step.command : "the command", step.why);
+    }
 }
 
-void nd100x_ndmon_get_terminal_type(void)
+void nd100x_ndmon_set_terminal_type(const char *line, Nd100xNdmonAsk ask)
 {
-    mon_shell_get_terminal_type(stdout, ND100X_OWN_TERMINAL);
+    terminal_type_line(line, ask);
+}
+
+void nd100x_ndmon_get_terminal_type(const char *line, Nd100xNdmonAsk ask)
+{
+    terminal_type_line(line, ask);
 }
 
 void nd100x_ndmon_terminal_types(void)
@@ -1013,22 +1028,29 @@ void nd100x_ndmon_set_starter(Nd100xNdmonStartProgram fn)
     (void)fn;
 }
 
-void nd100x_ndmon_set_terminal_type(int argc, char **argv)
+static void no_terminal_types(void)
 {
-    (void)argc;
-    (void)argv;
     printf("This nd100x was built without ndmonlib (external/ndmonlib is not checked out); "
            "there are no terminal types.\n");
 }
 
-void nd100x_ndmon_get_terminal_type(void)
+void nd100x_ndmon_set_terminal_type(const char *line, Nd100xNdmonAsk ask)
 {
-    nd100x_ndmon_set_terminal_type(0, NULL);
+    (void)line;
+    (void)ask;
+    no_terminal_types();
+}
+
+void nd100x_ndmon_get_terminal_type(const char *line, Nd100xNdmonAsk ask)
+{
+    (void)line;
+    (void)ask;
+    no_terminal_types();
 }
 
 void nd100x_ndmon_terminal_types(void)
 {
-    nd100x_ndmon_set_terminal_type(0, NULL);
+    no_terminal_types();
 }
 
 bool nd100x_ndmon_commands_on(void)

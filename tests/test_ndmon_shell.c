@@ -547,19 +547,25 @@ static void test_prog_last_page(void)
  *   0100 SAT 1     T = 1, the own terminal
  *   0101 MON 16    GetTerminalType: skip return, the type in A
  *   then the N/S tail (put_call_tail). */
-static void case_16b_after_set(const char *type)
+static char *no_answer(const char *prompt, bool secret)
 {
-    char cmd[] = "SET-TERMINAL-TYPE";
-    char arg[16];
-    snprintf(arg, sizeof arg, "%s", type);
-    char *argv[] = {cmd, arg};
-    nd100x_ndmon_set_terminal_type(2, argv);
+    (void)prompt;
+    (void)secret;
+    return NULL;
+}
+
+/* line: the whole SET-TERMINAL-TYPE line; type: what 16B must give after it. SET-TERMINAL-TYPE,,N
+ * and SET-TERMINAL-TYPE ,N set the own terminal, SET-TERMINAL-TYPE ,,N sets 0 (lane 2, nd-lang
+ * docs/measurements/set-terminal-type-forms-2026-12-09.md; ndmonlib BUGS M101). */
+static void case_16b_after_set(const char *line, const char *type)
+{
+    nd100x_ndmon_set_terminal_type(line, no_answer);
     put(PROG, OP_SAT(1));
     uint16_t mon_at = put_call_tail(PROG + 1, 016);
     gA = 0;
     (void)run_program();
     char got = returned_where(mon_at);
-    printf("  16B after SET-TERMINAL-TYPE %s: %c A=%06o\n", type, got, gA);
+    printf("  16B after %s: %c A=%06o\n", line, got, gA);
     CHECK(got == 'S', "16B: skip return");
     CHECK(gA == (uint16_t)strtol(type, NULL, 10),
           "16B: A is the type set");
@@ -568,8 +574,11 @@ static void case_16b_after_set(const char *type)
 static void test_16b_terminal_type(void)
 {
     printf("16B GetTerminalType after the shell's SET-TERMINAL-TYPE\n");
-    case_16b_after_set("6");
-    case_16b_after_set("93");
+    case_16b_after_set("SET-TERMINAL-TYPE,,6", "6");
+    case_16b_after_set("SET-TERMINAL-TYPE ,93", "93");
+    case_16b_after_set("SET-TERMINAL-TYPE,,103", "103");
+    /* SET-TERMINAL-TYPE ,,103 sets 0, which 16B does not give back as it is: a 0 read takes the start-up
+     * default (ndmonlib mon_16B); the 0 itself is checked in ndmonlib's test command_line. */
 }
 
 /* 312B and 262B on the CPU loop, as SINTRAN III answered nd-lang probe MONP7:

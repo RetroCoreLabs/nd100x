@@ -593,12 +593,19 @@ static int cmd_radix(const char *nd100_root, int argc, char **argv)
 /**
  * Show help message
  */
-/* SET-TERMINAL-TYPE and GET-TERMINAL-TYPE: done by ndmonlib, the same code as nd500x's shell
- * (nd100x_ndmon.c); MON 16B from a program then gives the type set here. */
+/* SET-TERMINAL-TYPE and GET-TERMINAL-TYPE: the whole line as typed (s_line) goes to ndmonlib, which
+ * reads it as SINTRAN III does (nd100x_ndmon.c, ndmonlib's @ prompt layer); words cut at spaces lose
+ * whether a comma or a space followed the name (ndmonlib BUGS M101). MON 16B from a program then
+ * gives the type set here. */
+static char s_line[MAX_CMD_LEN];
+static char *ask_line(const char *prompt, bool secret);
+
 static int cmd_set_terminal_type(const char *nd100_root, int argc, char **argv)
 {
     (void)nd100_root;
-    nd100x_ndmon_set_terminal_type(argc, argv);
+    (void)argc;
+    (void)argv;
+    nd100x_ndmon_set_terminal_type(s_line, ask_line);
     return 0;
 }
 
@@ -607,7 +614,7 @@ static int cmd_get_terminal_type(const char *nd100_root, int argc, char **argv)
     (void)nd100_root;
     (void)argc;
     (void)argv;
-    nd100x_ndmon_get_terminal_type();
+    nd100x_ndmon_get_terminal_type(s_line, ask_line);
     return 0;
 }
 
@@ -669,7 +676,6 @@ static int cmd_exit(const char *nd100_root, int argc, char **argv)
     return 1; /* Signal to exit the shell loop */
 }
 
-static char *ask_line(const char *prompt, bool secret);
 static int execute_command(const char *nd100_root, char *line);
 static bool stop_asked(void);
 
@@ -750,6 +756,7 @@ static int execute_command(const char *nd100_root, char *line)
         return execute_ndmon_command(nd100_root, line);
     }
 
+    (void)snprintf(s_line, sizeof s_line, "%s", line); /* the line as typed, before the cut */
     char *tokens[MAX_TOKENS];
     int argc = parse_tokens(line, tokens, MAX_TOKENS);
 
@@ -758,10 +765,16 @@ static int execute_command(const char *nd100_root, char *line)
         return 0;
     }
 
+    /* The command's name ends at a space or a comma, as at SINTRAN III's @ prompt
+     * ("SET-TERMINAL-TYPE,,103") */
+    char name[MAX_CMD_LEN];
+    (void)snprintf(name, sizeof name, "%s", tokens[0]);
+    name[strcspn(name, ",")] = '\0';
+
     /* Find matching command */
     for (int i = 0; commands[i].name; i++)
     {
-        if (cmd_matches(tokens[0], commands[i].name, commands[i].abbrev))
+        if (cmd_matches(name, commands[i].name, commands[i].abbrev))
         {
             int result = commands[i].handler(nd100_root, argc, tokens);
             return result;
