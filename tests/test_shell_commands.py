@@ -154,7 +154,7 @@ class ShellCommands(unittest.TestCase):
         self.assertIn(" ND-100 CPU TIME USED IS    0 SECS\n", out)
 
     def test_terminal_type(self):
-        out = self.shell("SET-TERMINAL-TYPE ,53\nGET-TERMINAL-TYPE ,\nEXIT\n")
+        out = self.shell("SET-TERMINAL-TYPE,,53\nGET-TERMINAL-TYPE ,\nEXIT\n")
         self.assertIn("TERMINAL TYPE:      53\n", out)
 
     def test_help(self):
