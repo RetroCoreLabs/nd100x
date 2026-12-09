@@ -29,6 +29,7 @@
 #include <ndmon/mon_config.h>
 #include <ndmon/mon_dump.h>
 #include <ndmon/mon_session.h>
+#include <ndmon/mon_terminal_state.h>
 
 #include "nd100_run.h"
 #include "cpu_protos.h"
@@ -212,6 +213,20 @@ static int dump_holds(const char *path, const char *line, unsigned word)
     return ((unsigned)page[2 * 01000] << 8 | page[2 * 01000 + 1]) == word;
 }
 
+/* What 321B function 7 would give now, on the console's session (the runs here give no session):
+ * the three words of an ERROR 24 end, and then, read again, 0 0. */
+static int last_error_is(uint16_t w0, uint16_t w1, uint16_t w2)
+{
+    MonSession *const before = mon_session_serve(&mon_system()->console);
+    uint16_t words[3] = {0, 0, 0};
+    const uint32_t n = mon_last_error_take(words);
+    uint16_t again[3] = {1, 1, 1};
+    const uint32_t n2 = mon_last_error_take(again);
+    (void)mon_session_serve(before);
+    return n == 3u && words[0] == w0 && words[1] == w1 && words[2] == w2 && n2 == 2u &&
+           again[0] == 0u && again[1] == 0u;
+}
+
 static Nd100RunEnd run(const char *path, Mode mode, Nd100RunResult *res)
 {
     Nd100MonGlue glue;
@@ -374,6 +389,10 @@ int main(void)
                   strcmp(res.text, "\n  ERROR 24 AT   1001; PRIVILEGED INSTRUCTION\n") == 0,
               "IOF: ND100_RUN_FAULT with SINTRAN III's line");
         printf("  %s", res.text);
+        /* The next program's 321B function 7 reads "24" (031064B), 2 and the address the line
+         * printed, then 0 0 (nd-lang probes MONVA and MONVB on lane 2,
+         * docs/measurements/moncall-321b-fn7-2026-12-09.md; ndmonlib mon_last_error_error24). */
+        check(last_error_is(031064u, 2u, 01001u), "IOF: 321B function 7 then gives 031064B 2 1001B");
     }
     {
         /* The same for an illegal instruction, with SINTRAN's own line (lane 2, 2026-12-02) */
@@ -386,6 +405,9 @@ int main(void)
             snprintf(what, sizeof what, "%06oB: ND100_RUN_FAULT with SINTRAN's line", words[i]);
             check(run(illegal, NO_HANDLER, &res) == ND100_RUN_FAULT &&
                       strcmp(res.text, "\n  ERROR 24 AT   1001; ILLEGAL INSTRUCTION\n") == 0, what);
+            /* The same three words after ILLEGAL INSTRUCTION (probes MONVC and MONVD). */
+            snprintf(what, sizeof what, "%06oB: 321B function 7 then gives 031064B 2 1001B", words[i]);
+            check(last_error_is(031064u, 2u, 01001u), what);
         }
         Nd100RunResult res;
         check(run(leave, NO_HANDLER, &res) == ND100_RUN_ENDED, "the program after it ends with MON 0B");

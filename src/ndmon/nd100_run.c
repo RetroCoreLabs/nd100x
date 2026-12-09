@@ -438,6 +438,31 @@ static int run_program_end(void *arg)
     return 0;
 }
 
+/* The run ended with SINTRAN III's ERROR 24 line (PRIVILEGED or ILLEGAL INSTRUCTION): the next
+ * program's 321B function 7 reads "24" (031064B), 2 and the address the line printed (RERPR), then
+ * 0 0 (nd-lang probes MONVA to MONVD on lane 2, docs/measurements/moncall-321b-fn7-2026-12-09.md;
+ * ndmonlib mon_last_error_error24). On the thread that makes the ndmonlib calls. */
+typedef struct RunError24
+{
+    const Nd100RunRequest *req;
+    uint16_t at;
+} RunError24;
+
+static int run_error24_call(void *arg)
+{
+    const RunError24 *e = (const RunError24 *)arg;
+    MonSession *const before = mon_session_serve(e->req->session ? e->req->session : &mon_system()->console);
+    mon_last_error_error24(e->at);
+    (void)mon_session_serve(before);
+    return 0;
+}
+
+static void run_error24(const Nd100RunRequest *req, uint16_t at)
+{
+    RunError24 e = {req, at};
+    (void)run_mon(req, run_error24_call, &e);
+}
+
 /* ESCAPE with a 300B handler on, or the LOCAL character with a 276B handler on, typed while the program
  * computes, in no MON call: the program goes on at the handler with A 4, T 4214B, X the handler, L 177777B,
  * D and B its own, as in a wait (nd-lang probes EUSLE and LOCFF on lane 2; ndmonlib BUGS.md M84). Asked
@@ -608,6 +633,9 @@ static Nd100RunEnd run_bound(const Nd100RunRequest *req, Nd100RunResult *res)
         (void)priv_instr;
         snprintf(res->text, sizeof res->text, "\n  ERROR 24 AT%7o; PRIVILEGED INSTRUCTION\n",
                  (unsigned)(uint16_t)(priv_p + 1u));
+#ifdef ND100X_WITH_NDMON
+        run_error24(req, (uint16_t)(priv_p + 1u));
+#endif
         return run_finish(req, res, ND100_RUN_FAULT, priv_p, handler_before, context_before);
     }
 
@@ -617,6 +645,9 @@ static Nd100RunEnd run_bound(const Nd100RunRequest *req, Nd100RunResult *res)
          * 2026-12-02, 140177B, 141100B and 142501B: the program is ended and the @ is back). */
         snprintf(res->text, sizeof res->text, "\n  ERROR 24 AT%7o; ILLEGAL INSTRUCTION\n",
                  (unsigned)illegal_p);
+#ifdef ND100X_WITH_NDMON
+        run_error24(req, illegal_p);
+#endif
         return run_finish(req, res, ND100_RUN_FAULT, (uint16_t)(illegal_p - 1u), handler_before,
                           context_before);
     }
