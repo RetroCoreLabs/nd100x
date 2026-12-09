@@ -642,9 +642,11 @@ static void test_terminal_type_commands(void)
 {
     printf("TEST: SET-TERMINAL-TYPE / GET-TERMINAL-TYPE reach ndmonlib\n");
     char line[MAX_CMD_LEN];
-    snprintf(line, sizeof line, "SET-TERMINAL-TYPE ,,93");
+    /* SET-TERMINAL-TYPE ,93 sets the own terminal on SINTRAN III; ,,93 after a space would set 0 (lane 2, nd-lang
+     * docs/measurements/set-terminal-type-forms-2026-12-09.md) */
+    snprintf(line, sizeof line, "SET-TERMINAL-TYPE ,93");
     CHECK(execute_command(".", line) == 0, "SET-TERMINAL-TYPE returns 0");
-    CHECK(g_set_term_calls == 1 && strcmp(g_set_term_last, ",,93") == 0,
+    CHECK(g_set_term_calls == 1 && strcmp(g_set_term_last, ",93") == 0,
           "SET-TERMINAL-TYPE passes its words on (got %d, '%s')", g_set_term_calls, g_set_term_last);
     snprintf(line, sizeof line, "GET-TERMINAL-TYPE");
     CHECK(execute_command(".", line) == 0 && g_get_term_calls == 1, "GET-TERMINAL-TYPE runs");
