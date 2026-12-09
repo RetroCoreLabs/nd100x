@@ -365,11 +365,14 @@ int main(void)
         check(strstr(res.text, "145") != NULL, what);
     }
     {
-        /* SINTRAN ends a program at a privileged instruction; with no SINTRAN the CPU went on */
+        /* SINTRAN ends a program at a privileged instruction; with no SINTRAN the CPU went on.
+         * The line is SINTRAN III's, with the address after the instruction: measured on lane 2
+         * (SINTRAN III VSX/500 L on nd100x, 2026-12-09), @LOAD-BINARY 100-ERRCOR-2339B stopped at
+         * its IOX 303 at 004555B with "  ERROR 24 AT   4556; PRIVILEGED INSTRUCTION". */
         Nd100RunResult res;
         check(run(priv, NO_HANDLER, &res) == ND100_RUN_FAULT &&
-                  strstr(res.text, "privileged instruction 150401B at P=001000B") != NULL,
-              "IOF: ND100_RUN_FAULT with a text naming the instruction and its address");
+                  strcmp(res.text, "\n  ERROR 24 AT   1001; PRIVILEGED INSTRUCTION\n") == 0,
+              "IOF: ND100_RUN_FAULT with SINTRAN III's line");
         printf("  %s", res.text);
     }
     {
@@ -435,7 +438,7 @@ int main(void)
         snprintf(dump, sizeof dump, "%s/%.*s.DUMP", user_dir, (int)strcspn(res.dump.name, ":"), res.dump.name);
         struct stat st;
         check(stat(dump, &st) == 0 && (st.st_mode & 0777) == 0600 &&
-                  dump_holds(dump, "privileged instruction 150401B", 0150401) &&
+                  dump_holds(dump, "PRIVILEGED INSTRUCTION", 0150401) &&
                   dump_holds(dump, "001000B  150401B", 0150401) && dump_holds(dump, "P=1000B", 0150401),
               "its report, its blocks and the program's memory; readable by its user only");
         make_bpun(illegal, 0140177);
@@ -457,7 +460,7 @@ int main(void)
               "an end that is not known: no dump");
         mon_config_set_current_user("NOBODY");
         check(run(priv, NO_HANDLER, &res) == ND100_RUN_FAULT && !res.dump.name[0] &&
-                  strstr(res.dump.why, "NOBODY") && strstr(res.text, "privileged") && dumps(user_dir) == have,
+                  strstr(res.dump.why, "NOBODY") && strstr(res.text, "PRIVILEGED INSTRUCTION") && dumps(user_dir) == have,
               "a user that does not exist: no dump, the reason, the same end and text");
     }
 

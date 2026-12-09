@@ -541,9 +541,15 @@ static Nd100RunEnd run_bound(const Nd100RunRequest *req, Nd100RunResult *res)
     }
     if (priv && end != ND100_RUN_ABORTED)
     {
-        snprintf(res->text, sizeof res->text,
-                 "\n[STOP] privileged instruction %06oB at P=%06oB\n", (unsigned)priv_instr,
-                 (unsigned)priv_p);
+        /* The line SINTRAN III prints on the user's terminal, with the address after the
+         * instruction. Measured on lane 2 (SINTRAN III VSX/500 L on nd100x, 2026-12-09):
+         * @LOAD-BINARY 100-ERRCOR-2339B, whose IOX 303 (164303B) at 004555B is the first
+         * privileged instruction it runs, printed "  ERROR 24 AT   4556; PRIVILEGED INSTRUCTION"
+         * and the @ came back; the error device got "ERROR * 15B:44B ... BAK01.4556B".
+         * The instruction word itself stays in the dump (the program's memory). */
+        (void)priv_instr;
+        snprintf(res->text, sizeof res->text, "\n  ERROR 24 AT%7o; PRIVILEGED INSTRUCTION\n",
+                 (unsigned)(uint16_t)(priv_p + 1u));
         return run_finish(req, res, ND100_RUN_FAULT, priv_p, handler_before, context_before);
     }
 

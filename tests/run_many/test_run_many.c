@@ -580,7 +580,7 @@ int main(int argc, char **argv)
         f.path = made(path_priv, sizeof path_priv, "PRIV", iox, 2);
         g.path = path_a;
         run_two(&f, &g);
-        check(f.res.end == ND100_RUN_FAULT && strstr(f.res.text, "privileged instruction 164305B"),
+        check(f.res.end == ND100_RUN_FAULT && strstr(f.res.text, "; PRIVILEGED INSTRUCTION"),
               "IOX: ended by name");
         check(g.res.end == ND100_RUN_ENDED && g.work == 0100000, "and the other program goes on");
     }
