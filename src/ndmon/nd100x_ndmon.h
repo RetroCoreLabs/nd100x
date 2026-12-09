@@ -67,6 +67,15 @@ void nd100_mon_glue_input_ended(Nd100MonGlue *glue);
  * sintranx gives its own handler and calls this one on its SINTRAN thread. */
 void nd100_mon_glue_call(void *context, uint16_t mon_number);
 
+/* A protect violation the program stopped at, given to SINTRAN III's level 14 routine as ndmonlib
+ * has it (mon_nd100_protect_violation: a write into a page of the program's reentrant segment gives
+ * the program its own copy of the page). pgs: the page status register of the fault
+ * (cpu_get_memory_fault_pgs). 1: done, the instruction is to run again (cpu_memory_fault_restart);
+ * 0: not that case, the program is ended; -1: that case and it could not be done, why says what.
+ * Without ndmonlib in the build: 0. On the thread that owns the SINTRAN state (the run library's
+ * mon_enter). */
+int nd100_mon_glue_protect_violation(Nd100MonGlue *glue, uint16_t pgs, char *why, size_t why_max);
+
 /* Where ndmonlib writes the terminal bytes of a program (2B, 22B, 162B to the own terminal):
  * called once per byte. NULL leaves ndmonlib's own console (stdout). */
 typedef void (*Nd100xNdmonWriteChar)(void *ctx, int ch);

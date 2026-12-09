@@ -102,10 +102,35 @@ void cpu_note_memory_fault(uint16_t iic, uint32_t address)
     }
     cpu->fault_stopped = iic;
     cpu->fault_address = address;
+    cpu->fault_pgs = gPGS;
     /* PGS bit 15: the fetch, P not counted up yet (ND-100 FD, page status register). */
     const bool data = iic != (1u << 9u) && (gPGS & 0x8000u) == 0;
     cpu->fault_p = data ? (uint16_t)(gPC - 1u) : gPC;
     cpu_set_run_mode(CPU_SHUTDOWN);
+}
+
+uint16_t cpu_get_memory_fault_pgs(void)
+{
+    return ND100_CPU->fault_stopped != 0 ? ND100_CPU->fault_pgs : 0u;
+}
+
+/* The program goes on after a memory fault its operating system has taken care of, as SINTRAN III's
+ * level 14 routine leaves it (IIC02, MP-P2-2.NPL 072140B): PGS read with *TRA PGS (which unlocks
+ * and clears it, as TRA PGS here does), the internal interrupt code read (TRA IIC clears IIC and
+ * IID), and P at the instruction to run again - the one that faulted, which cpu_note_memory_fault
+ * kept in fault_p (SINTRAN: "DECREMENT P-REG TO RESTART INSTRUCTION" unless it was a fetch).
+ * The run library calls it only for a fault it stopped at. */
+void cpu_memory_fault_restart(void)
+{
+    Nd100Cpu *const cpu = ND100_CPU;
+    gPGS_Lock = false;
+    gPGS = 0;
+    gIIC = 0;
+    gIID = 0;
+    gCHKIT = true;
+    gPC = cpu->fault_p;
+    cpu->fault_stopped = 0;
+    cpu_set_run_mode(CPU_RUNNING);
 }
 
 bool cpu_get_illegal_stop(uint16_t *next_p)

@@ -347,6 +347,56 @@ static int run_mon(const Nd100RunRequest *req, int (*fn)(void *arg), void *arg)
     return req->mon_enter ? req->mon_enter(req->mon_host, fn, arg) : fn(arg);
 }
 
+/* A protect violation the CPU stopped at, given to SINTRAN III's level 14 routine as ndmonlib has
+ * it (nd100_mon_glue_protect_violation): a write into a page of the program's reentrant segment
+ * gives the program its own copy of the page and the instruction runs again (lane 2, nd-lang probes
+ * MONSO3 and MONSO4). On the thread that owns the SINTRAN state. */
+typedef struct RunFault
+{
+    Nd100MonGlue *glue;
+    uint16_t pgs;
+    int result;
+    char why[200];
+} RunFault;
+
+static int run_fault_call(void *arg)
+{
+    RunFault *f = (RunFault *)arg;
+    f->result = nd100_mon_glue_protect_violation(f->glue, f->pgs, f->why, sizeof f->why);
+    return 0;
+}
+
+/* true: taken, the program goes on; false: the program stops as before, with why (when not empty)
+ * added to its stop text. */
+static bool run_fault_taken(const Nd100RunRequest *req, Nd100MonGlue *glue, char *why, size_t why_max)
+{
+    uint16_t p = 0;
+    uint32_t address = 0;
+    if (glue == NULL || cpu_get_memory_fault_stop(&p, &address) != (1u << 2u))
+    {
+        return false;
+    }
+    RunFault f;
+    memset(&f, 0, sizeof f);
+    f.glue = glue;
+    f.pgs = cpu_get_memory_fault_pgs();
+    if (run_mon(req, run_fault_call, &f) != 0)
+    {
+        snprintf(why, why_max, "the kernel thread did not take the fault");
+        return false;
+    }
+    if (f.result == 1)
+    {
+        cpu_memory_fault_restart();
+        return true;
+    }
+    if (f.result < 0)
+    {
+        snprintf(why, why_max, "%s", f.why);
+    }
+    return false;
+}
+
 /* The CPU's part and the bytes on this thread; the session's part and the writing, a piece at a
  * time, where the host runs the ndmonlib calls. Nothing here changes how the run ended. */
 static void run_dump(const Nd100RunRequest *req, Nd100RunResult *res, uint16_t at)
@@ -488,10 +538,18 @@ static Nd100RunEnd run_bound(const Nd100RunRequest *req, Nd100RunResult *res)
      * slice in which the program ended. */
     Nd100RunEnd end = ND100_RUN_ENDED;
     CPURunMode run_mode = cpu_get_run_mode();
+    char fault_why[200] = "";
     while (run_mode != CPU_SHUTDOWN)
     {
         machine_run(5000);
         run_mode = cpu_get_run_mode();
+#ifdef ND100X_WITH_NDMON
+        if (run_mode == CPU_SHUTDOWN && !run_mon.aborted && !stop_asked(req) &&
+            run_fault_taken(req, run_mon.glue, fault_why, sizeof fault_why))
+        {
+            run_mode = cpu_get_run_mode();
+        }
+#endif
 #ifdef ND100X_WITH_NDMON
         if (run_mode != CPU_SHUTDOWN)
         {
@@ -532,11 +590,11 @@ static Nd100RunEnd run_bound(const Nd100RunRequest *req, Nd100RunResult *res)
     if (fault != 0 && end != ND100_RUN_ABORTED)
     {
         /* What SINTRAN III prints is not measured: no program on lane 2 gave one of these. */
-        snprintf(res->text, sizeof res->text, "\n[STOP] %s at P=%06oB, address %06oB\n",
+        snprintf(res->text, sizeof res->text, "\n[STOP] %s at P=%06oB, address %06oB%s%s\n",
                  fault == (1u << 3u)   ? "page fault"
                  : fault == (1u << 2u) ? "protect violation"
                                        : "memory out of range",
-                 (unsigned)fault_p, (unsigned)fault_address);
+                 (unsigned)fault_p, (unsigned)fault_address, fault_why[0] ? ": " : "", fault_why);
         return run_finish(req, res, ND100_RUN_FAULT, fault_p, handler_before, context_before);
     }
     if (priv && end != ND100_RUN_ABORTED)

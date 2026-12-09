@@ -197,7 +197,53 @@ static int ndmon_segment_in_memory(void *cpu, unsigned segment, const uint16_t *
 static void ndmon_pit_write(void *cpu, unsigned pit, unsigned page, uint16_t protect, uint32_t phys_page)
 {
     (void)cpu;
+    Nd100Cpu *const c = ND100_CPU;
+    if (pit >= 1u && pit <= 2u && page <= 63u)
+    {
+        /* The program's own page this entry had (SPLRE takes it off the background segment);
+         * a write into the segment's page gets its copy there (ndmon_page_own_copy). */
+        const uint32_t i = (pit - 1u) * 64u + page;
+        if (!c->overlay_saved[i])
+        {
+            c->overlay_pte[i] = mms_get_page_table_entry(pit, page, Four);
+            c->overlay_saved[i] = true;
+        }
+    }
     (void)mms_update_page_table_entry(pit, page, Four, ((uint32_t)protect << 16) | phys_page);
+}
+
+/* Page table pit, entry page, as it is now (ndmonlib nd100_pit_read). */
+static uint32_t ndmon_pit_read(void *cpu, unsigned pit, unsigned page)
+{
+    (void)cpu;
+    return mms_get_page_table_entry(pit, page, Four);
+}
+
+/* A write into a reentrant segment's page (ndmonlib nd100_page_own_copy, SINTRAN's WREENT as lane 2
+ * shows it, nd-lang probes MONSO3 and MONSO4): the words of the page the entry points at now go to
+ * the program's own page that ndmon_pit_write saw there before, and the entry points at that page
+ * with `protect`. The segment's pages are not changed: other programs keep reading them. Written as
+ * disc transfers write memory (mms_dma_write_physical_memory), as ndmon_segment_in_memory does. */
+static int ndmon_page_own_copy(void *cpu, unsigned pit, unsigned page, uint16_t protect, char *why,
+                               size_t why_max)
+{
+    (void)cpu;
+    Nd100Cpu *const c = ND100_CPU;
+    if (pit < 1u || pit > 2u || page > 63u || !c->overlay_saved[(pit - 1u) * 64u + page])
+    {
+        snprintf(why, why_max, "page table %u entry %o was not entered by 323B", pit, page);
+        return -1;
+    }
+    const uint32_t i = (pit - 1u) * 64u + page;
+    const uint32_t from = (mms_get_page_table_entry(pit, page, Four) & 0x3FFFu) * 1024u;
+    const uint32_t own = c->overlay_pte[i] & 0x3FFFu;
+    for (uint32_t w = 0; w < 1024u; w++)
+    {
+        mms_dma_write_physical_memory((int)(own * 1024u + w),
+                                      (uint16_t)mms_read_physical_memory((int)(from + w), true));
+    }
+    (void)mms_update_page_table_entry(pit, page, Four, ((uint32_t)protect << 16) | own);
+    return 0;
 }
 
 /* The program's swap copy: its page-table entries of tables 1 and 2 and the words of those pages,
@@ -247,6 +293,7 @@ static int ndmon_page_back(void *cpu, unsigned pit, unsigned page, char *why, si
         mms_dma_write_physical_memory((int)(phys + w), c->swap_words[i * 1024u + w]);
     }
     (void)mms_update_page_table_entry(pit, page, Four, c->swap_pte[i]);
+    c->overlay_saved[i] = false;
     return 0;
 }
 
@@ -298,6 +345,8 @@ static void glue_call(Nd100MonGlue *glue, uint16_t mon_number)
     ctx.nd100_pit_write = ndmon_pit_write;
     ctx.nd100_swap_write = ndmon_swap_write;
     ctx.nd100_page_back = ndmon_page_back;
+    ctx.nd100_pit_read = ndmon_pit_read;
+    ctx.nd100_page_own_copy = ndmon_page_own_copy;
 
     MonNd100 c;
     memset(&c, 0, sizeof c);
@@ -527,6 +576,23 @@ void nd100_mon_glue_call(void *context, uint16_t mon_number)
     }
     glue_call(glue, mon_number);
     (void)cpu_bind(before);
+}
+
+int nd100_mon_glue_protect_violation(Nd100MonGlue *glue, uint16_t pgs, char *why, size_t why_max)
+{
+    Nd100Cpu *const before = cpu_bound();
+    if (glue && glue->cpu)
+    {
+        (void)cpu_bind(glue->cpu);
+    }
+    MonContext ctx;
+    memset(&ctx, 0, sizeof ctx);
+    ctx.session = glue ? glue->session : NULL; /* NULL: the console session */
+    ctx.nd100_pit_read = ndmon_pit_read;
+    ctx.nd100_page_own_copy = ndmon_page_own_copy;
+    const int r = mon_nd100_protect_violation(&ctx, pgs, why, why_max);
+    (void)cpu_bind(before);
+    return r;
 }
 
 bool nd100x_ndmon_enable(Nd100xNdmonWriteChar write_char, void *ctx, const char *files_root,
@@ -862,6 +928,16 @@ int nd100x_ndmon_job_next(char *line, size_t max)
 
 #else /* no ndmonlib in this build */
 
+/* No ndmonlib: no SINTRAN to take the fault (nd100x_ndmon.h). */
+int nd100_mon_glue_protect_violation(Nd100MonGlue *glue, uint16_t pgs, char *why, size_t why_max)
+{
+    (void)glue;
+    (void)pgs;
+    (void)why;
+    (void)why_max;
+    return 0;
+}
+
 bool nd100x_ndmon_job_running(void)
 {
     return false;
@@ -1024,4 +1100,5 @@ void nd100x_ndmon_reentrant_forget(void)
     ND100_CPU->reentrant_count = 0;
     ND100_CPU->reentrant_next_page = 0;
     ND100_CPU->swap_valid = false;
+    memset(ND100_CPU->overlay_saved, 0, sizeof ND100_CPU->overlay_saved);
 }

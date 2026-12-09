@@ -1321,6 +1321,8 @@ uint16_t cpu_get_memory_fault_stop(uint16_t *p, uint32_t *address);
 /* A memory fault is about to give its level 14 interrupt: stop, when cpu_set_privileged_stop() asks for
  * it and the program does not take that interrupt itself. */
 void cpu_note_memory_fault(uint16_t iic, uint32_t address);
+uint16_t cpu_get_memory_fault_pgs(void);
+void cpu_memory_fault_restart(void);
 
 /**
  * @brief The handler with a context now set (NULL: none), and its context in *context.
@@ -2574,6 +2576,11 @@ typedef struct Nd100Cpu
     uint16_t *swap_words;
     uint32_t  swap_pte[128];
     bool      swap_valid;
+    /* The entries of tables 1 and 2 that 323B put a reentrant segment's page in place of
+     * (nd100x_ndmon.c ndmon_pit_write): the program's own page there, where a write into the
+     * segment's page gets its copy (ndmon_page_own_copy). Emptied with the reentrant segments. */
+    uint32_t  overlay_pte[128];
+    bool      overlay_saved[128];
 
     /* A program run on its own: cpu_set_privileged_stop(). */
     bool     priv_stop_on;
@@ -2585,6 +2592,7 @@ typedef struct Nd100Cpu
     uint16_t fault_stopped; /* IIC bit of the memory fault it stopped at (cpu_note_memory_fault); 0: none */
     uint16_t fault_p;
     uint32_t fault_address;
+    uint16_t fault_pgs;     /* PGS as the fault set it (page table << 6 | page, bit 14 permit, bit 15 fetch) */
 
     uint16_t bcd_d1; /* the two operands of a decimal instruction */
     uint16_t bcd_d2;
