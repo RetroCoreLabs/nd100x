@@ -74,8 +74,16 @@ class ShellCommands(unittest.TestCase):
         self.assertIn("Radix: decimal", out)
 
     def test_not_carried_out_by_name(self):
+        # STOP-SPOOLING is not built in ndmonlib: the shell names it and does nothing
+        out = self.shell("STOP-SPOOLING\nEXIT\n")
+        self.assertIn("STOP-SPOOLING: not carried out", out)
+
+    def test_set_available(self):
+        # SET-AVAILABLE prints an empty line (lane 2, SYSTEM on terminal 1: nd-lang
+        # docs/measurements/operator-available-schedule-2026-12-09.md section 2); ndmonlib 5cbb3a6
         out = self.shell("SET-AVAILABLE\nEXIT\n")
-        self.assertIn("SET-AVAILABLE: not carried out", out)
+        self.assertIn("@ \n@ Exiting shell.", out)
+        self.assertNotIn("not carried out", out)
 
     def mode_file(self, name, text):
         with open(os.path.join(self.dir.name, "SYSTEM", name + ".MODE"), "w", newline="") as f:
@@ -86,12 +94,22 @@ class ShellCommands(unittest.TestCase):
         # docs/measurements/sintran-command-lines-2026-12-02.md section 3); the cases of nd500x's
         # test shell_mode_answer. The lines have their @ and end in CR, or CR LF.
         for eol in ("\r", "\r\n"):
-            # the command on the line, the output file on the next; then a command
-            self.mode_file("M1", "@HELP DATCL" + eol + "TERMINAL" + eol + "@LIST-USERS ,TERMINAL" + eol)
+            # the command on the line, the output file on the next; then a command. The answer to a
+            # question in a job is a command line of the job: it has its @, which is not part of the
+            # answer (lane 2: NDInsight sintran-segment-carver L-VSX-500 re/command-processor/MODE-BATCH
+            # TEST-VECTORS.md vector Q1; nd-lang sintran-command-lines-2026-12-02.md MP3)
+            self.mode_file("M1", "@HELP DATCL" + eol + "@TERMINAL" + eol + "@LIST-USERS ,TERMINAL" + eol)
             out = self.shell("MODE M1,TERMINAL\nEXIT\n")
-            self.assertIn("OUTPUT FILE: TERMINAL", out)
+            self.assertIn("OUTPUT FILE: @TERMINAL", out)
             self.assertIn("          DATCL", out)
             self.assertIn("@LIST-USERS ,TERMINAL", out)
+            # an answer without @: ILLEGAL COMMAND, the job is aborted (vector Q1)
+            self.mode_file("M0", "@HELP DATCL" + eol + "TERMINAL" + eol + "@LIST-USERS ,TERMINAL" + eol)
+            out = self.shell("MODE M0,TERMINAL\nEXIT\n")
+            self.assertIn("OUTPUT FILE: TERMINAL", out)
+            self.assertNotIn("          DATCL", out)
+            self.assertIn("ILLEGAL COMMAND\n *** BATCH JOB ABORTED ***", out)
+            self.assertNotIn("@LIST-USERS ,TERMINAL", out)
             # the file ends before the answer: not carried out, said by name; EXIT is the keyboard's
             self.mode_file("M2", "@HELP DATCL" + eol)
             out = self.shell("MODE M2,TERMINAL\nEXIT\n")
@@ -102,7 +120,9 @@ class ShellCommands(unittest.TestCase):
                            + "@CC NOT RUN" + eol)
             out = self.shell("MODE M3,\"OUT3\"\nEXIT\n")
             with open(os.path.join(self.dir.name, "SYSTEM", "OUT3.SYMB"), "rb") as f:
-                job = f.read().decode("latin-1")
+                # the job's output file has even parity in bit 7, as on lane 2 (nd-lang
+                # sintran-command-lines-2026-12-02.md section 3); bit 7 taken off to read it
+                job = bytes(b & 0x7F for b in f.read()).decode("ascii")
             self.assertIn("@LIST-USERS ,TERMINAL", job)
             self.assertIn("ILLEGAL COMMAND", job)
             self.assertIn("BATCH JOB ABORTED", job)
