@@ -1166,6 +1166,27 @@ loaded the machine: nd-lang's ND-100 debugger tests (`ctest -R "dap.*100" -j4`, 
 120 probes of `tests/oracle100` (360 compiles, loads and runs): no step waited in vain for a prompt.
 Written up in nd-lang `docs/measurements/moncalls-lane2-2026-11-30.md` section 6. Still open.
 
+**Not reproduced again (2026-12-10, nd100x 7569c5a built Release).** Two loads, both with
+`ND100X_INPUT_TRACE` on every run, on private copies of `BIGDISK0-K-100.IMG`:
+
+- 960 boots, 16 side by side: ESCAPE every 3 s until `ENTER`, log in as SYSTEM, `WHO-IS-ON`.
+  959 passed. The one failure was the driver, not the console: the log-in was echoed and `@` came,
+  then the start-up job's messages (XROUT, ENNS0, `START COSMOS BASIC MODULE`) were printed after
+  the `@`, so a wait for "`@` at the end of the screen" never matched.
+- 24 `planc100-oracle.sh --batch` sessions of 150 sources of `tests/oracle100` each, 12 side by
+  side (load average 14 to 16 on 20 cores): 3,600 compiles, loads and runs. No step reported
+  "did not come back in time".
+
+In the traces of the 12 sessions running at the end (241,942 typed bytes) every byte has its
+`K` (read), `Q` (queued) and `C` (taken by the card) lines, and there is no `O` (queue full),
+`X` (no screen to take it) or `D` (given to the debugger) line. So in these runs nothing was lost
+between stdin and the card. The trace has no line for the CPU reading the data register (IOX 300)
+or for writes to the input control register (IOX 303), so a stall where the bytes reach the card
+and SINTRAN does not take them could not be told apart in this trace. What SINTRAN writes to IOX 303
+in a normal boot and log-in (measured with `--log=term:debug`): 44205B 73 times, 44005B 6 times,
+44004B once, 20B (device clear alone) once; never device clear together with interrupt enable.
+Still open; the next failing run's trace is still what is needed.
+
 ### D6. Setting the breakpoints of one source file removed those of every other file (fixed)
 
 **Found by:** the two-unit debug test of nd-lang (`tests/nd100debug/planc_dap_units_test.js`, MA1 +
