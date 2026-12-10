@@ -266,6 +266,7 @@ static uint16_t terminal_read(Device *self, uint32_t address)
     {
     case TERMINAL_READ_INPUT_DATA:
         value = data->uartInputBuf;
+        terminal_input_trace('R', self, value);
 
         data->uartInputBuf = 0;
         data->inputStatus.bits.deviceReadyForTransfer = false;
@@ -365,6 +366,7 @@ static void terminal_write(Device *self, uint32_t address, uint16_t value)
         break;
 
     case TERMINAL_WRITE_INPUT_CONTROL:
+        terminal_input_trace('I', self, value);
         terminal_write_input_control(self, data, value);
         break;
 
@@ -486,7 +488,7 @@ static bool write_end(void *context, int param)
 static FILE *s_input_trace = NULL;
 static int s_input_trace_checked = 0;
 
-void terminal_input_trace(char step, const Device *self, uint8_t byte)
+void terminal_input_trace(char step, const Device *self, uint16_t value)
 {
     if (!s_input_trace_checked)
     {
@@ -501,8 +503,9 @@ void terminal_input_trace(char step, const Device *self, uint8_t byte)
     {
         return;
     }
-    fprintf(s_input_trace, "%c %06o %03o\n", step, self ? (unsigned)self->startAddress : 0u,
-            (unsigned)byte);
+    // I carries the whole 16-bit control word; every other step a byte.
+    fprintf(s_input_trace, step == 'I' ? "%c %06o %06o\n" : "%c %06o %03o\n", step,
+            self ? (unsigned)self->startAddress : 0u, (unsigned)value);
     fflush(s_input_trace);
 }
 

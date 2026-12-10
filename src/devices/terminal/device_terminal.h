@@ -229,15 +229,17 @@ int terminal_take_queued_key(Device *self);
  *        --pipe, Q put in a terminal's input queue, O dropped because that queue was full,
  *        D handed to the debugger (the CPU was stopped), X dropped because no terminal took
  *        input, C taken by the CPU from the queue, W written by the CPU to the terminal
- *        (the whole byte, before bit 7 is taken off for the screen). Without the variable
- *        nothing is written.
+ *        (the whole byte, before bit 7 is taken off for the screen), R read by the CPU from
+ *        the input data register (IOX 300; the value as read, 0 when no character was ready),
+ *        I written by the CPU to the input control register (IOX 303; the whole 16-bit word,
+ *        six octal digits). Without the variable nothing is written.
  *        Why: BUGS.md D5 - text sent to the console was sometimes never echoed, and nothing
  *        showed where it stopped.
- * @param step One of K Q O D X C W.
+ * @param step One of K Q O D X C W R I.
  * @param self The terminal device, or NULL when there is none (K, D, X).
- * @param byte The byte.
+ * @param value The byte, or for I the control word.
  */
-void terminal_input_trace(char step, const Device *self, uint8_t byte);
+void terminal_input_trace(char step, const Device *self, uint16_t value);
 
 /**
  * @brief Set the line speed of every terminal: the speed switch on the card. The
