@@ -706,32 +706,6 @@ static void test_1b_terminal_input(void)
     nd100x_ndmon_set_input(NULL, NULL, NULL, NULL);
 }
 
-/* 1B T 0 after RUN-PROGRAM with words after the name, as SINTRAN III gave it (nd-lang probe
- * MONPN on lane 2): the space, the text, CR, each with even parity; then the terminal. */
-static void test_1b_device0_command_line(void)
-{
-    printf("1B InByte device 0 after RUN-PROGRAM <name> C\n");
-    char w[] = "C";
-    char *argv[] = {w};
-    nd100x_ndmon_set_command_line(1, argv);
-    nd100x_ndmon_set_input(fake_read_char, fake_char_available, fake_input_ended, NULL);
-    static const uint16_t want[] = {0240, 0303, 0215, 0321};
-    for (int k = 0; k < 4; k++)
-    {
-        put(PROG, OP_SAT(0));
-        put(PROG + 1, OP_SAA(0));
-        uint16_t mon_at = put_call_tail(PROG + 2, 1);
-        s_in_byte = 0321; /* typed on the terminal after the line */
-        s_in_tries = 0;
-        s_in_ended = false;
-        (void)run_program();
-        char got = returned_where(mon_at);
-        printf("  read %d: %c A=%06o\n", k, got, gA);
-        CHECK(got == 'S' && gA == want[k], "1B T 0: space, C, CR with parity, then the terminal");
-    }
-    nd100x_ndmon_set_input(NULL, NULL, NULL, NULL);
-}
-
 /* ---- the terminal input of 310B: a line whose bytes come one at a time --------------------- */
 static const char *s_line = "";
 static size_t s_line_pos = 0;  /* bytes taken by the program */
@@ -760,6 +734,37 @@ static bool line_input_ended(void *ctx)
 {
     (void)ctx;
     return false;
+}
+
+/* 1B T 0 after RUN-PROGRAM with words after the name, as SINTRAN III gave it (nd-lang probe
+ * MONPN on lane 2): the space, the text, CR, each with even parity. After the command line the
+ * next 1B T 0 reads a new line with MONED, the @ prompt's line editor (ndmonlib c6f205f,
+ * mon_1B_InByte.c moned_read_line; MON trace of COS-CONN-TO-E02 on lane 2, nd-lang
+ * docs/measurements/cosmos-ct-echo-xfm2p-lane2-2026-12-09.md section 6): the line typed on the
+ * terminal comes back from its first byte, upper case, even parity, ended by CR. */
+static void test_1b_device0_command_line(void)
+{
+    printf("1B InByte device 0 after RUN-PROGRAM <name> C\n");
+    char w[] = "C";
+    char *argv[] = {w};
+    nd100x_ndmon_set_command_line(1, argv);
+    nd100x_ndmon_set_input(line_read_char, line_char_available, line_input_ended, line_peek);
+    s_line = "q\r"; /* typed on the terminal after the command line */
+    s_line_pos = 0;
+    s_line_have = 2;
+    static const uint16_t want[] = {0240, 0303, 0215, 0321, 0215};
+    for (int k = 0; k < 5; k++)
+    {
+        put(PROG, OP_SAT(0));
+        put(PROG + 1, OP_SAA(0));
+        uint16_t mon_at = put_call_tail(PROG + 2, 1);
+        (void)run_program();
+        char got = returned_where(mon_at);
+        printf("  read %d: %c A=%06o\n", k, got, gA);
+        CHECK(got == 'S' && gA == want[k], "1B T 0: space, C, CR with parity, then the next line read by MONED");
+    }
+    mon_terminal_state_reset();
+    nd100x_ndmon_set_input(NULL, NULL, NULL, NULL);
 }
 
 /* 310B In8AndFlag, T = 1, after 4B break strategy 1 (COB-GEN-C00 reads its input file name this
