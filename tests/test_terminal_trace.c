@@ -164,6 +164,9 @@ int main(void)
     CHECK(line_i != NULL && line_r != NULL && line_i < line_r,
           "lines in the order of the accesses");
 
+    /* The fakes have no dev_destroy; free the two blocks terminal_create_device allocated. */
+    free(dev->deviceData);
+    free(dev);
     unlink(path);
     printf("%d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
