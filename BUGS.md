@@ -1187,6 +1187,14 @@ in a normal boot and log-in (measured with `--log=term:debug`): 44205B 73 times,
 44004B once, 20B (device clear alone) once; never device clear together with interrupt enable.
 Still open; the next failing run's trace is still what is needed.
 
+**The trace now covers the read side (2026-12-10, nd100x a72fab1).** `ND100X_INPUT_TRACE` also
+writes `R <device> <byte>` when the CPU reads the input data register (IOX 300; the value read, 0
+when no character was ready) and `I <device> <word>` when it writes the input control register
+(IOX 303; the whole word, six octal digits). Same switch, same file. So in the next failing run's
+trace a byte with its `C` line and no `R` after it is one the card held and SINTRAN never read, and
+the `I` lines show whether input interrupts were on at the time. Test `terminal_trace_tests`.
+Not run against a stall yet: none has been seen since the change.
+
 ### D6. Setting the breakpoints of one source file removed those of every other file (fixed)
 
 **Found by:** the two-unit debug test of nd-lang (`tests/nd100debug/planc_dap_units_test.js`, MA1 +
