@@ -419,6 +419,37 @@ static void rt_image(void)
           "the second run counted on to 2 (memory kept), X kept, P after the MON 0B");
 }
 
+/* ---- A terminal's background memory (nd100_run_load_empty, nd100_run_place, nd100_run_start_at) ----
+ * nd-lang docs/measurements/load-place-goto-2026-12-10.md: words placed stay between starts (after
+ * LOAD-BINARY LBP, GOTO-USER 100 still ran LBA's words). Two blocks of lane 2's probe words (SAA
+ * letter, SAT 1, MON 2B, MON 0B) at 100B and 200B; each start runs its own block to its MON 0B, and
+ * the block at 100B is still there after the one at 200B ran. A block past 177777B is refused. */
+static void binary_memory(void)
+{
+    char why[256];
+    Nd100RunRequest req;
+    Nd100RunResult res;
+    uint16_t regs[8];
+    memset(&req, 0, sizeof req);
+    const uint16_t a[] = {0170401, 0153000}; /* SAA 1, MON 0B */
+    const uint16_t b[] = {0170402, 0153000}; /* SAA 2, MON 0B */
+    check(nd100_run_load_empty(why, sizeof why) == ND100_LOAD_HELD, "an empty memory is set up, not armed");
+    check(Dbg_ReadVirtualMemoryISpace_PIL(0100, -1) == 0, "it starts as zero");
+    check(nd100_run_place(0100, a, 2, why, sizeof why) == 0 && nd100_run_place(0200, b, 2, why, sizeof why) == 0,
+          "two blocks placed");
+    check(nd100_run_start_at(0200, why, sizeof why) == ND100_LOAD_ARMED, "armed at 200B");
+    check(nd100_run_execute(&req, &res) == ND100_RUN_ENDED, "the block at 200B runs to its MON 0B");
+    nd100_run_registers(regs);
+    check(regs[3] == 2, "it ran 200B's words (A = 2)");
+    check(nd100_run_start_at(0100, why, sizeof why) == ND100_LOAD_ARMED &&
+              nd100_run_execute(&req, &res) == ND100_RUN_ENDED,
+          "started again at 100B, no load");
+    nd100_run_registers(regs);
+    check(regs[3] == 1, "the block at 100B was kept (A = 1)");
+    check(nd100_run_place(0177777, a, 2, why, sizeof why) == -1 && strstr(why, "177777") != NULL,
+          "a block past 177777B: refused, why names it");
+}
+
 int main(void)
 {
     char root[] = "/tmp/nd100x-runend-XXXXXX";
@@ -705,6 +736,7 @@ int main(void)
     }
 
     start_registers_and_subsystem(root);
+    binary_memory();
     rt_image(); /* last: its fault writes a dump, which the dump checks above do not expect */
 
     pthread_mutex_lock(&g_thread.lock);

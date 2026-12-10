@@ -334,6 +334,16 @@ void cpu_reset(void)
     g_run_mode = CPU_RUNNING;
 }
 
+/* nd100_run_place's trap-free write (cpu_mms.c): the shell never places words; refused, so a call
+ * that reached it here would show. */
+int Dbg_WriteVirtualMemoryISpace_PIL(uint32_t virtualAddress, uint16_t value, int8_t pil)
+{
+    (void)virtualAddress;
+    (void)value;
+    (void)pil;
+    return -1;
+}
+
 /* ---- Tiny test harness -------------------------------------------------- */
 static int g_checks = 0;
 static int g_fails = 0;

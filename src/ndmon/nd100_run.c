@@ -293,6 +293,73 @@ Nd100LoadResult nd100_run_restart_rt(uint16_t start, char *why, size_t whyn)
     return ND100_LOAD_ARMED;
 }
 
+Nd100LoadResult nd100_run_load_empty(char *why, size_t whyn)
+{
+    why[0] = '\0';
+    if (!cpu_bound())
+    {
+        snprintf(why, whyn, "Cannot set up an empty memory: this thread works with no ND-100 CPU (cpu_bind)");
+        return ND100_LOAD_FAILED;
+    }
+    /* The reset nd100_run_load does (memory 0, registers 0, new page tables), and the page tables a
+     * :BPUN gets there (machine_prog_map_two_bank with no file: page table 1 physical = virtual,
+     * page table 2 the zeroed second 64K words). The CPU is left stopped: nothing is armed. */
+    cpu_reset();
+    cpu_set_run_mode(CPU_STOPPED);
+    nd100x_ndmon_reentrant_forget();
+    if (machine_prog_map_two_bank(NULL, ND100_RUN_BANK2_PHYS_BASE, false) < 0)
+    {
+        snprintf(why, whyn, "Could not set up page tables for an empty memory.");
+        return ND100_LOAD_FAILED;
+    }
+    return ND100_LOAD_HELD;
+}
+
+int nd100_run_place(uint16_t address, const uint16_t *words, uint32_t count, char *why, size_t whyn)
+{
+    why[0] = '\0';
+    if (!cpu_bound())
+    {
+        snprintf(why, whyn, "Cannot place words: this thread works with no ND-100 CPU (cpu_bind)");
+        return -1;
+    }
+    if (words == NULL && count != 0u)
+    {
+        snprintf(why, whyn, "Cannot place words: none given");
+        return -1;
+    }
+    if ((uint32_t)address + count > 0x10000u)
+    {
+        snprintf(why, whyn, "a block of %u words at %oB runs past address 177777B", (unsigned)count,
+                 (unsigned)address);
+        return -1;
+    }
+    for (uint32_t i = 0; i < count; i++)
+    {
+        /* through the page table the program fetches from (PT field of the current level's PCR),
+         * trap-free; -1 when the page is not mapped */
+        if (Dbg_WriteVirtualMemoryISpace_PIL(address + i, words[i], -1) != 0)
+        {
+            snprintf(why, whyn, "address %oB is not mapped", (unsigned)(address + i));
+            return -1;
+        }
+    }
+    return 0;
+}
+
+Nd100LoadResult nd100_run_start_at(uint16_t start, char *why, size_t whyn)
+{
+    why[0] = '\0';
+    if (!cpu_bound())
+    {
+        snprintf(why, whyn, "Cannot start: this thread works with no ND-100 CPU (cpu_bind)");
+        return ND100_LOAD_FAILED;
+    }
+    gPC = start;
+    cpu_set_run_mode(CPU_RUNNING);
+    return ND100_LOAD_ARMED;
+}
+
 void nd100_run_registers(uint16_t regs[8])
 {
     regs[0] = gPC;

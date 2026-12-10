@@ -105,6 +105,29 @@ Nd100LoadResult nd100_run_load_rt(const Nd100RtImage *img, char *why, size_t why
  * last run stopped). No reset, no new load. ND100_LOAD_ARMED, or ND100_LOAD_FAILED with why[]. */
 Nd100LoadResult nd100_run_restart_rt(uint16_t start, char *why, size_t whyn);
 
+/* ---- A terminal's background memory: LOAD-BINARY, PLACE-BINARY, GOTO-USER ----
+ * nd-lang docs/measurements/load-place-goto-2026-12-10.md: on lane 2 the three commands work in the
+ * terminal's background memory, kept between commands (section 4). The host keeps a CPU for that
+ * memory; these three calls work on the CPU the calling thread works with (cpu_bind). */
+
+/* An empty memory on the CPU: the reset nd100_run_load does (memory 0, registers 0) and page tables
+ * 1 and 2 as a :BPUN gets them, so a block lands at its own addresses. No program noted, the CPU
+ * stopped. What a terminal's memory holds before its first program was not measured (lane 2 always
+ * had one before). ND100_LOAD_HELD, or ND100_LOAD_FAILED with why[]. */
+Nd100LoadResult nd100_run_load_empty(char *why, size_t whyn);
+
+/* Write count words from address on through the page table the program fetches from (page table 1
+ * after nd100_run_load_empty or a load), as S3CP's LODX (002406B) writes a block. No reset. 0, or -1
+ * with why[]: a block past 177777B (what S3CP's CHKAD does with one was not measured), a page not
+ * mapped. */
+int nd100_run_place(uint16_t address, const uint16_t *words, uint32_t count, char *why, size_t whyn);
+
+/* Arm the CPU at start with its memory and other registers as they are: LOAD-BINARY's start and
+ * GOTO-USER (S3CP 070555B -> 014220B; what the start does to the other registers was not measured).
+ * No program is noted: the caller notes one (nd100x_ndmon_program_loaded) if it wants.
+ * ND100_LOAD_ARMED, or ND100_LOAD_FAILED with why[]. */
+Nd100LoadResult nd100_run_start_at(uint16_t start, char *why, size_t whyn);
+
 /* The registers P X T A D L S B of the CPU the calling thread works with, as a register block
  * holds them (after a run: P after the instruction it stopped at). */
 void nd100_run_registers(uint16_t regs[8]);
