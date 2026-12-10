@@ -127,13 +127,26 @@ Nd100LoadResult nd100_run_load(const char *path, bool verbose, Nd100Loaded *out,
          * (machine_prog_map_two_bank, machine.c, has the sources). Bank 2 of a two-bank
          * file is put in the second 64K words of physical memory; for a one-bank file those
          * 64K words are zero, as SINTRAN III showed a one-bank program through page table 2
-         * (measured with PED-ENG-J, see machine.c). */
-        if (machine_prog_map_two_bank(path, ND100_RUN_BANK2_PHYS_BASE, verbose) < 0)
+         * (measured with PED-ENG-J, see machine.c). A file whose header asks for a Bank 2 it
+         * does not hold is started as a 1-bank file, with SINTRAN's warning 310B in
+         * out->notice (machine_prog_map_two_bank returns 1). */
+        const int mapped = machine_prog_map_two_bank(path, ND100_RUN_BANK2_PHYS_BASE, verbose);
+        if (mapped < 0)
         {
-            snprintf(why, whyn, "Could not load Bank 2 of '%s' - not running.", path);
+            const char *short_file = prog_last_error();
+            snprintf(why, whyn, "Could not load Bank 2 of '%s' - not running.%s%s%s", path,
+                     short_file[0] ? " " : "", short_file, short_file[0] ? "." : "");
             return ND100_LOAD_FAILED;
         }
         out->two_bank = phdr.twoBank;
+        if (mapped == 1)
+        {
+            /* The header asks for a Bank 2 and the file holds no page of it: SINTRAN III starts
+             * the program as a 1-bank program and prints warning 310B with MON 64B
+             * (prog_load_bank2, load_prog.c). The caller prints the notice. */
+            out->two_bank = false;
+            snprintf(out->notice, sizeof out->notice, "%s", PROG_BANK2_NOT_ON_FILE_TEXT);
+        }
         out->first_bank2 = phdr.firstBank2;
         out->last_bank2 = phdr.lastBank2;
         out->start = phdr.startAddress;

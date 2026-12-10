@@ -274,7 +274,9 @@ int prog_load(const char *filename, bool verbose)
  * phys_base + lastBank2, from file offset 0x20200 (no header there, see the layout at
  * the top). The caller maps virtual page n of the alternative page table onto physical
  * page (phys_base >> 10) + n. Returns the number of words written, 0 for a 1-bank
- * file, -1 on an error (open, short header, seek, truncated bank).
+ * file, PROG_BANK2_NOT_ON_FILE when the file ends before the first Bank 2 page (nothing
+ * written; prog_last_error() gives SINTRAN's warning 310B), -1 on an error (open, short
+ * header, seek, truncated bank).
  */
 int prog_load_bank2(const char *filename, uint32_t phys_base, bool verbose)
 {
@@ -297,6 +299,32 @@ int prog_load_bank2(const char *filename, uint32_t phys_base, bool verbose)
     {
         fclose(f);
         return 0;
+    }
+    /* No page of Bank 2 on the file. SINTRAN III VSX/500 L, resident code after the header
+     * tests above: 013723B..013733B ask for the Bank 2 pages (JPL I to the transfer), and on an
+     * error return 013766B..013774B compare the error with 22B (NO SUCH PAGE); when equal they
+     * load 310B and give MON 64B at 013721B, "WARNING; NO SUCH PAGE IN DATA BANK, PROGRAM STARTS
+     * AS 1-BANK" (SINTRAN's error text 310B), and go on at 013742B, where a file with no Bank 2
+     * goes on too. Read from the code, not run on lane 2. The page that holds the first Bank 2
+     * word is page 64 (bytes 0x20000..0x207FF, the word at 0x20200); a file that ends at or
+     * before 0x20000 has none of it. A file that ends inside Bank 2 falls to load_bank below
+     * and is refused: what SINTRAN does with a Bank 2 cut in the middle was not measured. */
+    if (fseek(f, 0, SEEK_END) != 0)
+    {
+        LOG(LOG_CAT_LOADER, LOG_ERROR, "PROG load: cannot find the length of '%s'\n", filename);
+        fclose(f);
+        return -1;
+    }
+    const long file_bytes = ftell(f);
+    if (file_bytes >= 0 && file_bytes <= (long)(PROG_BANK2_DATA_OFFSET & ~0x7FF))
+    {
+        LOG(LOG_CAT_LOADER, LOG_INFO,
+            "PROG load: '%s' asks for Bank 2 %06o..%06o and ends at byte %ld, before its first "
+            "page: started as a 1-bank program (SINTRAN error 310B)\n",
+            filename, (unsigned)hdr.firstBank2, (unsigned)hdr.lastBank2, file_bytes);
+        snprintf(s_last_error, sizeof s_last_error, "%s", PROG_BANK2_NOT_ON_FILE_TEXT);
+        fclose(f);
+        return PROG_BANK2_NOT_ON_FILE;
     }
     if (fseek(f, PROG_BANK2_DATA_OFFSET, SEEK_SET) != 0)
     {

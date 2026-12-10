@@ -52,6 +52,10 @@ typedef struct Nd100Loaded {
     uint16_t action;         /* :BPUN action field */
     bool     no_start;       /* a :BPUN with an empty preamble: no start address in the file;
                               * first_bank2..last_bank2 then hold the range it loaded */
+    char     notice[96];     /* a warning SINTRAN III prints with MON 64B while it loads, for the
+                              * caller to print; "" when none. Today one: a :PROG whose header asks
+                              * for a Bank 2 the file does not hold starts as a 1-bank program with
+                              * PROG_BANK2_NOT_ON_FILE_TEXT (ndlib_types.h) */
 } Nd100Loaded;
 
 /* Can the program file be opened for reading? false with why[] set ("Cannot open ..."). */

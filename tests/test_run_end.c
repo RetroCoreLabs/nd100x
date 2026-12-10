@@ -284,6 +284,56 @@ static void make_prog(const char *path, const uint16_t *words, uint16_t n)
     fclose(f);
 }
 
+/* A :PROG whose header asks for a Bank 2 the file does not hold: words 4 to 7 all 0 (Bank 2 0..0,
+ * word 6 0), the file ending after Bank 1, as (SYSTEM)MAC:PROG of the owner's test root (93696
+ * bytes: the header block and Bank 1 045000B..177777B). SINTRAN III VSX/500 L reads Bank 2, gets
+ * NO SUCH PAGE (22B), gives MON 64B with error 310B "WARNING; NO SUCH PAGE IN DATA BANK, PROGRAM
+ * STARTS AS 1-BANK" and starts the program as a 1-bank program (resident code 013727B..013774B,
+ * src/ndlib/load_prog.c top). Before, the loader refused it: "Could not load Bank 2". */
+static void prog_bank2_not_on_file(const char *root)
+{
+    char path[600], why[512];
+    snprintf(path, sizeof path, "%s/NOBANK2.PROG", root);
+    FILE *f = fopen(path, "wb");
+    if (!f)
+    {
+        perror(path);
+        check(false, "NOBANK2.PROG written");
+        return;
+    }
+    static const uint16_t hdr[8] = {0, 0, 0, 0, 0, 0, 0, 0}; /* start 0, Bank 1 0..0, Bank 2 0..0 */
+    for (int i = 0; i < 8; i++)
+    {
+        put_be16(f, hdr[i]);
+    }
+    for (int i = 16; i < 512; i++)
+    {
+        fputc(0, f);
+    }
+    put_be16(f, 0153000); /* 0: MON 0B */
+    fclose(f);
+
+    Nd100Loaded loaded;
+    check(nd100_run_load(path, false, &loaded, why, sizeof why) == ND100_LOAD_ARMED,
+          "a :PROG whose Bank 2 is not on the file is loaded and armed");
+    printf("  why '%s' notice '%s'\n", why, loaded.notice);
+    check(loaded.is_prog && !loaded.two_bank, "and starts as a 1-bank program");
+    check(strcmp(loaded.notice, "WARNING; NO SUCH PAGE IN DATA BANK, PROGRAM STARTS AS 1-BANK") == 0,
+          "with SINTRAN's warning 310B as the notice");
+    Nd100RunResult res;
+    check(run(path, NO_HANDLER, &res) == ND100_RUN_ENDED, "NOBANK2:PROG runs to its MON 0B");
+    unlink(path);
+
+    /* An ordinary 1-bank :PROG gives no notice. */
+    static const uint16_t leave_only[] = {0153000};
+    snprintf(path, sizeof path, "%s/ONEBANK.PROG", root);
+    make_prog(path, leave_only, 1);
+    check(nd100_run_load(path, false, &loaded, why, sizeof why) == ND100_LOAD_ARMED &&
+              loaded.notice[0] == '\0',
+          "a 1-bank :PROG: no notice");
+    unlink(path);
+}
+
 static void start_registers_and_subsystem(const char *root)
 {
     char path[600], why[512];
@@ -736,6 +786,7 @@ int main(void)
     }
 
     start_registers_and_subsystem(root);
+    prog_bank2_not_on_file(root);
     binary_memory();
     rt_image(); /* last: its fault writes a dump, which the dump checks above do not expect */
 

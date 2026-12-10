@@ -230,8 +230,40 @@ static void test_two_bank_load(void)
         unlink(p);
     }
 
-    /* Truncated Bank 2: an error, not a short load passed off as good. */
+    /* A Bank 2 in the header and no page of it in the file: the file ends before page 64
+     * (byte 0x20000), the page that holds the first Bank 2 word. SINTRAN III VSX/500 L gets
+     * NO SUCH PAGE (22B) reading it, gives MON 64B with error 310B and starts the program as a
+     * 1-bank program (resident code 013727B..013774B, load_prog.c top). MAC:PROG and FTN:PROG
+     * in the owner's test root are such files. Nothing is written. */
     p = make_prog(0, 0, 0, 0, 077777, one, 1);
+    g_writes = 0;
+    CHECK(p && prog_load_bank2(p, 0x10000u, false) == PROG_BANK2_NOT_ON_FILE && g_writes == 0,
+          "Bank 2 not on the file: PROG_BANK2_NOT_ON_FILE, nothing written");
+    CHECK(strcmp(prog_last_error(), PROG_BANK2_NOT_ON_FILE_TEXT) == 0,
+          "the text is SINTRAN's error 310B: %s", prog_last_error());
+    if (p)
+    {
+        unlink(p);
+    }
+    /* The same with header words 4 to 7 all 0 (MAC:PROG): Last >= First, word 6 is 0, so the
+     * header asks for a Bank 2 of one word at 0. */
+    p = make_prog(0, 0, 0, 0, 0, one, 1);
+    CHECK(p && prog_load_bank2(p, 0x10000u, false) == PROG_BANK2_NOT_ON_FILE,
+          "words 4 to 7 all 0, file ends after Bank 1: PROG_BANK2_NOT_ON_FILE");
+    if (p)
+    {
+        unlink(p);
+    }
+
+    /* Truncated Bank 2 (the file holds its first words, not all of them): still an error, not a
+     * short load passed off as good. What SINTRAN does with a Bank 2 cut in the middle of a
+     * page run was not measured. */
+    p = make_prog_two_bank(0101, 0100, 0102, b1, 040, 043, b2);
+    if (p)
+    {
+        /* cut the file after the first two of the four Bank 2 words */
+        CHECK(truncate(p, 0x20200 + 4) == 0, "truncate");
+    }
     CHECK(p && prog_load_bank2(p, 0x10000u, false) == -1, "truncated Bank 2 must return -1");
     if (p)
     {

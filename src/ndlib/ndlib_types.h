@@ -197,10 +197,19 @@ int prog_load(const char *filename, bool verbose);
  * @param filename  Path of the :PROG file.
  * @param phys_base Physical word address that Bank 2 virtual address 0 maps to.
  * @param verbose   true logs the loaded range.
- * @return Words written; 0 for a 1-bank file; -1 on an open, header, seek or
- *         short-read error.
+ * @return Words written; 0 for a 1-bank file; PROG_BANK2_NOT_ON_FILE when the
+ *         header asks for a Bank 2 and the file ends before its first page
+ *         (nothing written, prog_last_error() gives SINTRAN's warning); -1 on an
+ *         open, header, seek or short-read error.
  */
 int prog_load_bank2(const char *filename, uint32_t phys_base, bool verbose);
+
+/* prog_load_bank2(): the header asks for a Bank 2, and the file ends before page 64 (byte
+ * 0x20000), the page that holds the first Bank 2 word. SINTRAN III VSX/500 L gets NO SUCH PAGE
+ * (22B) reading it, gives MON 64B with error 310B and starts the program as a 1-bank program
+ * (load_prog.c top). The text is SINTRAN's message 310B (ndmonlib mon_error_text.c). */
+#define PROG_BANK2_NOT_ON_FILE      (-2)
+#define PROG_BANK2_NOT_ON_FILE_TEXT "WARNING; NO SUCH PAGE IN DATA BANK, PROGRAM STARTS AS 1-BANK"
 
 /**
  * @brief Put the console into cbreak mode so keys arrive one at a time without

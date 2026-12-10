@@ -511,6 +511,12 @@ static int load_program_path(const char *filepath)
         return -1;
     }
 
+    if (ld.notice[0] != '\0')
+    {
+        /* A warning SINTRAN III prints with MON 64B while it loads (nd100_run.h) */
+        printf("%s\n", ld.notice);
+    }
+
     if (ld.is_prog && ld.two_bank)
     {
         char b2a[24];

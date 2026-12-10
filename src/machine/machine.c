@@ -921,7 +921,10 @@ static int tape_leader_load(const char *path, bool verbose)
  * image_file NULL: no file with a Bank 2 (a :BPUN, which SINTRAN places in the same background
  * segment); the 64K words behind page table 2 are zero, as for a one-bank :PROG.
  *
- * Returns 0, or -1 when the 64K words at phys_base are not all memory.
+ * Returns 0; 1 when the file's header asks for a Bank 2 that the file does not hold (the page
+ * tables are set as for a 1-bank file; SINTRAN III starts such a program as a 1-bank program
+ * with warning 310B, prog_load_bank2 in load_prog.c); -1 when the 64K words at phys_base are not
+ * all memory or Bank 2 could not be read.
  */
 int machine_prog_map_two_bank(const char *image_file, uint32_t phys_base, bool verbose)
 {
@@ -950,10 +953,22 @@ int machine_prog_map_two_bank(const char *image_file, uint32_t phys_base, bool v
     {
         mms_write_physical_memory((int)(phys_base + a), 0, false);
     }
-    if (image_file != NULL && prog_load_bank2(image_file, phys_base, verbose) < 0)
+    int result = 0;
+    if (image_file != NULL)
     {
-        LOG(LOG_CAT_MACHINE, LOG_ERROR, "Error loading Bank 2 of '%s'\n", image_file);
-        return -1;
+        const int bank2 = prog_load_bank2(image_file, phys_base, verbose);
+        if (bank2 == PROG_BANK2_NOT_ON_FILE)
+        {
+            /* The header asks for a Bank 2 the file does not hold: SINTRAN III starts the
+             * program as a 1-bank program with warning 310B (load_prog.c). The 64K words behind
+             * page table 2 stay zero, as for a 1-bank file. */
+            result = 1;
+        }
+        else if (bank2 < 0)
+        {
+            LOG(LOG_CAT_MACHINE, LOG_ERROR, "Error loading Bank 2 of '%s'\n", image_file);
+            return -1;
+        }
     }
 
     for (uint32_t vpn = 0; vpn < pages; vpn++)
@@ -966,7 +981,7 @@ int machine_prog_map_two_bank(const char *image_file, uint32_t phys_base, bool v
     g_reg->reg_PCR[CURR_LEVEL] = (uint16_t)((pit_normal << 9) | (pit_alternate << 7));
     g_reg->reg[gPIL][_STS] &= (uint16_t)~1u; /* PTM = 0 until MON 33B */
     cpu_setbit_sts_msb(STS_PAGING_ON, 1);
-    return 0;
+    return result;
 }
 
 int machine_rt_map_segment(const uint16_t *words, unsigned low, unsigned high, unsigned ring)
