@@ -35,7 +35,14 @@ def main():
         print("TPE floppy image not found (%s) - skipping." % tpe)
         return 2
 
-    with Nd100x(boot="floppy", image=tpe, cputype="ND120CX", echo=True) as vm:
+    # --rtc=ticks: the clock counts instructions, not PC time. TPE Monitor B01 starts the
+    # clock card (IOX 13 at 000163B), counts level-13 interrupts in its own handler
+    # (002433B-002444B, counter at 002430B) and tests the count after 152,001 instructions
+    # (read at 056347B, tested at 030566B). At full speed those take about 8 ms, so the
+    # default 20 ms PC-time clock may give no pulse and TPE stops with "TPE42 The clock
+    # does not work" (BUGS.md I2). The same setting in an .ini: [machine] rtc = ticks.
+    with Nd100x(boot="floppy", image=tpe, cputype="ND120CX", echo=True,
+                extra_args=["--rtc=ticks"]) as vm:
         # 1) wait for the TPE monitor prompt
         vm.expect("TPE>", timeout=60, abort=["HALT", "malfunction"])
         # 2) load + run the INSTRUCTION test

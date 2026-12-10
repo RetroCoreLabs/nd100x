@@ -818,6 +818,12 @@ way, and nd100x cannot tell a stand-alone program from SINTRAN; with the instruc
 own clock runs as many times too fast as the CPU does. Which clock a booted machine gets by default is the owner's to
 decide.
 
+Owner's decision, 2026-12-10: the default clock stays the wall clock at full speed. The TPE test
+(`nd120_tpe_pipe`, the only ctest that boots TPE or a stand-alone test floppy) passes `--rtc=ticks`
+(`tools/examples/tpe_instruction_nd120.py`); 12 of 12 runs passed with it (Debug, `HOUSE_WERROR=ON`). A TPE floppy
+booted by hand uses the same setting: `--rtc=ticks` or `[machine] rtc = ticks` (docs/TPE-AUTORUN.md, "The clock
+setting for a TPE floppy"). Still open for a hand boot of a TPE floppy without that setting: it can stop with TPE42.
+
 ### I4. `mfbus_bridge_tests` failed once, cause unknown
 
 Seen once, in a full ctest at `-j6` on 2026-12-03 (working tree on 56f0dcf with the clock change of I2); which check

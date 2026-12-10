@@ -186,6 +186,25 @@ printf '\rinstr\rset-para,N,N,Y,N,Y\rrun\r' | \
 runner waits for the prompt instead of relying on `printf` timing, which is why it is more
 reliable.)
 
+### The clock setting for a TPE floppy
+
+Give a TPE floppy the instruction-counted clock: `--rtc=ticks` on the command line, or
+`rtc = ticks` under `[machine]` in the .ini (the command line wins over the .ini). Example:
+
+```bash
+build/bin/nd100x --boot=floppy --image=FLOPPY.IMG --cputype=ND120CX --rtc=ticks
+python3 tools/tpe_autorun.py --image FLOPPY.IMG --nd100x-arg=--rtc=ticks
+```
+
+Why: the default clock (`--rtc=wall`) gives one pulse per 20 ms of PC time while the CPU runs at
+full speed. TPE Monitor B01 starts the clock card (IOX 13 at 000163B), counts level-13
+interrupts in its own handler (002433B-002444B, counter at 002430B) and tests the count after
+152,001 instructions (read at 056347B, tested at 030566B). At full speed those take about 8 ms,
+so a pulse may not fall inside them and TPE stops with "TPE42 The clock does not work"
+(BUGS.md I2). With `--rtc=ticks` the clock pulses every 20 ms of instructions at the speed
+setting, so the count does not depend on the host. The `nd120_tpe_pipe` ctest passes
+`--rtc=ticks`. The default clock of nd100x stays the wall clock (owner decision 2026-12-10).
+
 ## 7. DISC-TEMA
 
 DISC-TEMA, the disk test program, has its own command set and no `run`, so
