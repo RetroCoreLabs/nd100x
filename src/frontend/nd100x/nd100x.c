@@ -2295,11 +2295,12 @@ int main(int argc, char *argv[])
             }
             ndlib_unsetcbreak();
             setvbuf(stdout, NULL, _IOLBF, 0);
-            if (!s_ndmon_at_line_start)
-            {
-                printf("\n");
-                s_ndmon_at_line_start = true;
-            }
+            // SINTRAN III gives CR LF before its "@" after every program, also when the program
+            // ended its own last line: then an empty line shows (lane 2, nd-lang
+            // docs/measurements/shell-mode-oracle-2026-12-11.md section 6: "98.750\r\n@" after a
+            // last OUTPUT without $, "\r\n\r\n@" after one with $).
+            printf("\r\n");
+            s_ndmon_at_line_start = true;
             const int shell_result = nd100x_shell_continue();
             if (shell_result != SHELL_RESULT_RUN)
             {

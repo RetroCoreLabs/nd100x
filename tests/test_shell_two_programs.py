@@ -27,6 +27,9 @@ READS_ONE = [0o171001, 0o153001, 0o124001, 0o171001, 0o153002, 0o124001, 0o15300
 # runs; writes "A" (2B), 0B. From lane-2 probe TWOA (counts in the two last words).
 COUNTS = [0o170760, 0o004014, 0o170400, 0o004013, 0o040012, 0o124377, 0o040007, 0o124373,
           0o171001, 0o170501, 0o153002, 0o124001, 0o153000, 0, 0]
+# Writes "Q", CR, LF (2B each), 0B: a program whose last line is ended, as PLANC's OUTPUT with $.
+LINE = [0o171001, 0o170521, 0o153002, 0o124001, 0o171001, 0o170415, 0o153002, 0o124001,
+        0o171001, 0o170412, 0o153002, 0o124001, 0o153000]
 # MON 377B: not carried out, the shell stops the program by name.
 STOPS = [0o153377, 0o153000]
 # The calls of lane-2 probe MONOV (nd-lang docs/measurements/terminal-numbers-2026-12-02.md,
@@ -55,34 +58,48 @@ class ShellTwoPrograms(unittest.TestCase):
         self.dir = tempfile.TemporaryDirectory()
         os.mkdir(os.path.join(self.dir.name, "SYSTEM"))
         for name, words in (("READS", READS_ONE), ("COUNTS", COUNTS), ("STOPS", STOPS),
-                            ("CAPS", CAPITALS)):
+                            ("CAPS", CAPITALS), ("LINE", LINE)):
             with open(os.path.join(self.dir.name, name + ".PROG"), "wb") as f:
                 f.write(prog(words))
 
     def tearDown(self):
         self.dir.cleanup()
 
-    def run_shell(self, typed, *args):
+    def run_shell(self, typed, *args, raw=False):
         r = subprocess.run([EXE, "--shell", "--nd100-root=" + self.dir.name] + list(args),
                            input=typed.encode("ascii"), stdout=subprocess.PIPE,
                            stderr=subprocess.DEVNULL, timeout=60, cwd=self.dir.name)
-        out = r.stdout.decode("latin-1").replace("\r", "")
+        out = r.stdout.decode("latin-1")
+        if not raw:
+            out = out.replace("\r", "")
         self.assertEqual(r.returncode, 0, out)
         return out
+
+    def test_back_at_the_prompt_as_sintran(self):
+        # SINTRAN III VSX/500 L on nd100x (lane 2) ends every program's output with CR LF and "@",
+        # with no blank after it, also when the program ended its own last line: "98.750\r\n@"
+        # after a last OUTPUT without $, "\r\n\r\n@" after one with $ (nd-lang
+        # docs/measurements/shell-mode-oracle-2026-12-11.md section 6, probes RM01, FO1, FO2,
+        # R8N14; the raw bytes in the SINTRAN lane's session log).
+        out = self.run_shell("RUN-PROGRAM LINE\nRUN-PROGRAM COUNTS\nEXIT\n", raw=True)
+        self.assertEqual(out.count("handing control to the ND-100"), 2, out)
+        self.assertIn("Q\r\n\r\n@", out)
+        self.assertIn("A\r\n@", out)
+        self.assertNotIn("@ ", out)
 
     def test_the_second_program_starts_when_the_first_has_read_its_input(self):
         out = self.run_shell("RUN-PROGRAM READS\nXRUN-PROGRAM READS\nYRADIX\nEXIT\n")
         self.assertEqual(out.count("handing control to the ND-100"), 2, out)
-        self.assertIn("XX\n@ ", out)
-        self.assertIn("YY\n@ ", out)
+        self.assertIn("XX\n@", out)
+        self.assertIn("YY\n@", out)
         self.assertIn("Radix: octal", out)
         self.assertIn("Shell exited.", out)
 
     def test_lines_typed_while_a_program_runs_are_the_next_commands(self):
         out = self.run_shell("RUN-PROGRAM COUNTS\nRUN-PROGRAM READS\nZRADIX\nEXIT\n")
         self.assertEqual(out.count("handing control to the ND-100"), 2, out)
-        self.assertIn("A\n@ RUN-PROGRAM READS\n", out)
-        self.assertIn("ZZ\n@ ", out)
+        self.assertIn("A\n@RUN-PROGRAM READS\n", out)
+        self.assertIn("ZZ\n@", out)
         self.assertIn("Radix: octal", out)
 
     def test_a_line_typed_ahead_and_not_ended_is_the_last_command(self):
@@ -92,7 +109,7 @@ class ShellTwoPrograms(unittest.TestCase):
     def test_after_a_program_stopped_by_name(self):
         out = self.run_shell("RUN-PROGRAM STOPS\nRUN-PROGRAM READS\nXEXIT\n")
         self.assertEqual(out.count("handing control to the ND-100"), 2, out)
-        self.assertIn("XX\n@ ", out)
+        self.assertIn("XX\n@", out)
 
     def test_a_script_goes_on_after_its_program(self):
         script = os.path.join(self.dir.name, "two.txt")
@@ -115,7 +132,7 @@ class ShellTwoPrograms(unittest.TestCase):
         time.sleep(0.5)   # the key comes half a second later
         out, _ = p.communicate(b"XTIME-USED\nEXIT\n", timeout=60)
         out = out.decode("latin-1").replace("\r", "")
-        self.assertIn("XX\n@ ", out)
+        self.assertIn("XX\n@", out)
         self.assertIn(" ND-100 CPU TIME USED IS    0 SECS\n", out)
 
     def test_the_scratch_file_is_under_the_root_and_not_in_the_working_folder(self):

@@ -82,7 +82,7 @@ class ShellCommands(unittest.TestCase):
         # SET-AVAILABLE prints an empty line (lane 2, SYSTEM on terminal 1: nd-lang
         # docs/measurements/operator-available-schedule-2026-12-09.md section 2); ndmonlib 5cbb3a6
         out = self.shell("SET-AVAILABLE\nEXIT\n")
-        self.assertIn("@ \n@ Exiting shell.", out)
+        self.assertIn("@\n@Exiting shell.", out)
         self.assertNotIn("not carried out", out)
 
     def mode_file(self, name, text):

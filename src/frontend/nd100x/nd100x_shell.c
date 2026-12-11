@@ -55,6 +55,9 @@
 #include <readline/history.h>
 #endif
 
+/* SINTRAN III's prompt: "@" and nothing after it, the command typed right behind it (lane 2:
+ * "\r\n@ORM01" in the SINTRAN lane's session log, nd-lang
+ * docs/measurements/shell-mode-oracle-2026-12-11.md section 6, probe NINB). */
 #define SHELL_PROMPT "@"
 
 /* The radix the shell prints numbers in (ndlib/nd_radix.h forms: 177773B, -5, 0FFFBH). Octal
@@ -1075,7 +1078,7 @@ static int execute_script(const char *nd100_root, const char *script_path)
             continue;
         }
 
-        printf("%s %s\n", SHELL_PROMPT, line);
+        printf("%s%s\n", SHELL_PROMPT, line);
         int result = execute_command(nd100_root, line);
         if (result == 1)
         {
@@ -1167,7 +1170,7 @@ static int shell_loop(const char *nd100_root, const char *script_path)
     /* Main REPL loop */
     while (1)
     {
-        char *line = stop_asked() ? NULL : read_line(SHELL_PROMPT " ");
+        char *line = stop_asked() ? NULL : read_line(SHELL_PROMPT);
         if (!line)
         {
             printf("\n");
