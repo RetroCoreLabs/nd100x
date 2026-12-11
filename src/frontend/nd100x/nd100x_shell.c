@@ -756,13 +756,19 @@ static int execute_ndmon_command(const char *nd100_root, char *line)
  */
 static int execute_command(const char *nd100_root, char *line)
 {
-    if (!line || *line == '\0')
+    if (!line)
     {
         return 0;
     }
+    /* an empty line goes to ndmonlib's command line too: SINTRAN III ends it with CR LF (lane 2,
+     * "@\r\n\r\n@"; ndmonlib 8999875) */
     if (nd100x_ndmon_commands_on())
     {
         return execute_ndmon_command(nd100_root, line);
+    }
+    if (*line == '\0')
+    {
+        return 0;
     }
 
     (void)snprintf(s_line, sizeof s_line, "%s", line); /* the line as typed, before the cut */
@@ -918,7 +924,9 @@ static char *read_line(const char *prompt)
     static char ahead[MAX_CMD_LEN];
     if (take_typed_ahead(ahead, sizeof ahead))
     {
-        printf("%s%s\n", prompt, ahead);
+        /* SINTRAN III echoes the CR that ends a command line as CR LF (lane 2, 2026-12-11:
+         * "@LIST-FILES\r\n", "@\r\n\r\n@" for an empty line) */
+        printf("%s%s\r\n", prompt, ahead);
         return strdup(ahead);
     }
     if (ahead[0])
@@ -938,7 +946,7 @@ static char *read_line(const char *prompt)
     static char buffer[MAX_CMD_LEN];
     const bool whole = take_typed_ahead(buffer, sizeof buffer);
     const size_t start = strlen(buffer);
-    printf("%s%s%s", prompt, buffer, whole ? "\n" : "");
+    printf("%s%s%s", prompt, buffer, whole ? "\r\n" : "");
     fflush(stdout);
     if (whole)
     {

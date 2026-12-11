@@ -87,6 +87,16 @@ class ShellTwoPrograms(unittest.TestCase):
         self.assertIn("A\r\n@", out)
         self.assertNotIn("@ ", out)
 
+    def test_an_empty_line_left_by_a_program_is_an_empty_command(self):
+        # SINTRAN III VSX/500 L on nd100x (lane 2, 2026-12-11): a CR the program did not read
+        # stays in the terminal's input buffer; the command processor takes it as an empty
+        # command, echoes it as CR LF and prompts again with CR LF "@": "34\r\n@\r\n\r\n@"
+        # (nd-lang probe NINB, INPUT I4 of "0034" CR), and the same "@\r\n\r\n@" for an empty
+        # line typed at the prompt (lane2-commands.sh, raw session log). COUNTS runs long enough
+        # for the empty line and EXIT to be typed ahead, as NINB's CR was.
+        out = self.run_shell("RUN-PROGRAM COUNTS\n\nEXIT\n", raw=True)
+        self.assertIn("A\r\n@\r\n\r\n@EXIT\r\n", out)
+
     def test_the_second_program_starts_when_the_first_has_read_its_input(self):
         out = self.run_shell("RUN-PROGRAM READS\nXRUN-PROGRAM READS\nYRADIX\nEXIT\n")
         self.assertEqual(out.count("handing control to the ND-100"), 2, out)
