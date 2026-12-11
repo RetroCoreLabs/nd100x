@@ -1786,6 +1786,15 @@ int main(int argc, char *argv[])
             fprintf(stderr, "nd100x: invalid [runtime] log = %s in the .ini\n", rt->log_spec);
             exit(1);
         }
+        if (!config.monLogFile && rt->mon_log[0])
+        {
+            config.monLogFile = strdup(rt->mon_log);
+            if (!config.monLogFile)
+            {
+                fprintf(stderr, "nd100x: out of memory\n");
+                exit(1);
+            }
+        }
         if (!config.traceFloat && rt->trace_float[0])
         {
             config.traceFloat = true;
@@ -2212,6 +2221,11 @@ int main(int argc, char *argv[])
         if (!nd100x_ndmon_enable(ndmon_console_write, terminal, config.nd100Root, NULL))
         {
             printf("Note: built without ndmonlib - a monitor call stops the program.\n");
+        }
+        if (config.monLogFile && nd100x_ndmon_call_log(config.monLogFile) != 0)
+        {
+            fprintf(stderr, "nd100x: cannot write the --mon-log file %s\n", config.monLogFile);
+            exit(1);
         }
         nd100x_ndmon_set_input(ndmon_console_read, ndmon_console_char_available, ndmon_console_input_ended,
                                ndmon_console_peek);

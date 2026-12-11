@@ -46,6 +46,7 @@
 #include <ndmon/mon_parity.h>
 #include <ndmon/mon_password.h>
 #include <ndmon/mon_session.h>
+#include <ndmon/mon_call_log.h>
 #include <ndmon/mon_mode.h>
 #endif
 
@@ -960,6 +961,29 @@ int nd100x_ndmon_job_next(char *line, size_t max)
     return 0;
 }
 
+/* The sink of the call log: each call's text to the file, flushed, so a program that hangs or is
+ * killed leaves every call it made in the log. */
+static void call_log_write(void *host, const char *text, size_t n)
+{
+    FILE *f = host;
+    (void)fwrite(text, 1, n, f);
+    (void)fflush(f);
+}
+
+int nd100x_ndmon_call_log(const char *path)
+{
+    FILE *f;
+    if (!path || !path[0]) return -1;
+    f = fopen(path, "w");
+    if (!f) return -1;
+    if (mon_call_log_on(mon_session(), "ND-100", call_log_write, f) != 0)
+    {
+        (void)fclose(f);
+        return -1;
+    }
+    return 0;
+}
+
 #else /* no ndmonlib in this build */
 
 /* No ndmonlib: no SINTRAN to take the fault (nd100x_ndmon.h). */
@@ -1110,6 +1134,12 @@ void nd100x_ndmon_set_input(Nd100xNdmonReadChar read_char, Nd100xNdmonCharAvaila
     (void)char_available;
     (void)input_ended;
     (void)peek_input;
+}
+
+int nd100x_ndmon_call_log(const char *path)
+{
+    (void)path;
+    return -1;
 }
 
 

@@ -1659,6 +1659,18 @@ bool mc_load_file(MachineConfig *cfg, const char *path, char *err, size_t errlen
                     str_copy(cfg->runtime.trace_nd110, MC_PATH_LEN, b == 1 ? "on" : val);
                 }
             }
+            else if (str_ieq(keyl, "mon_log"))
+            {
+                /* the monitor-call log of shell mode (same as --mon-log=FILE); off = none */
+                if (parse_bool(val) == 0)
+                {
+                    cfg->runtime.mon_log[0] = 0;
+                }
+                else
+                {
+                    str_copy(cfg->runtime.mon_log, MC_PATH_LEN, val);
+                }
+            }
             else if (str_ieq(keyl, "trace_float"))
             {
                 /* on = stdout, off = none, anything else = output file (same as --trace-float). */
@@ -2387,6 +2399,10 @@ bool mc_write_file(const MachineConfig *cfg, const char *path, char *err, size_t
     if (cfg->runtime.trace_nd110[0])
     {
         fprintf(f, "trace_nd110 = %s\n", cfg->runtime.trace_nd110);
+    }
+    if (cfg->runtime.mon_log[0])
+    {
+        fprintf(f, "mon_log = %s\n", cfg->runtime.mon_log);
     }
     if (cfg->runtime.trace_float[0])
     {

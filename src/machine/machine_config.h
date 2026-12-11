@@ -132,6 +132,7 @@ typedef struct
     char script[MC_PATH_LEN];      /* script file to load in shell; "" = none */
     char log_spec[128];            /* log levels, e.g. "smd:debug,*:warn"; "" = defaults */
     char trace_nd110[MC_PATH_LEN]; /* "" = off, "on" = stdout, else the output file */
+    char mon_log[MC_PATH_LEN];     /* shell mode monitor-call log file: "" = off */
     char trace_float[MC_PATH_LEN]; /* float instruction log: "" = off, "on" = stdout, else file */
     long ring_at_pf;               /* instruction ring dump at the N'th page fault; 0 = off */
     long ring_at_clpt;             /* same at the N'th CLPT; 0 = off */

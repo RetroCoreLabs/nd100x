@@ -62,6 +62,12 @@ typedef struct Nd100MonGlue {
  * call. */
 void nd100_mon_glue_input_ended(Nd100MonGlue *glue);
 
+/* The monitor-call log of the console session (--mon-log=FILE, [runtime] mon_log = FILE): every
+ * call of the program, its registers in and out, the words it read and wrote and its return, as
+ * ndmonlib writes it (mon_call_log.h). Call after nd100x_ndmon_enable. 0: on; -1: the file could
+ * not be made or the log not switched on; without ndmonlib in the build: -1. */
+int nd100x_ndmon_call_log(const char *path);
+
 /* The MON handler with a context (CpuMonHandlerCtx): the CPU's registers into ndmonlib's call
  * and back. context is an Nd100MonGlue*, or NULL (the console session, notices on stderr).
  * sintranx gives its own handler and calls this one on its SINTRAN thread. */
