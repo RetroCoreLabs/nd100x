@@ -1201,6 +1201,18 @@ trace a byte with its `C` line and no `R` after it is one the card held and SINT
 the `I` lines show whether input interrupts were on at the time. Test `terminal_trace_tests`.
 Not run against a stall yet: none has been seen since the change.
 
+**A real way to lose console text, found and fixed 2026-12-11 (not the --pipe stalls above).** The
+card's input queue is filled on other host threads too: the telnet server's client thread
+(`src/ndlib/telnetserver.c` client_thread_func, through inputFunc = terminal_queue_key_code) and the
+DAP thread (`src/debugger/debugger.c`), while the CPU thread empties it (terminal_tick,
+terminal_take_queued_key). Its count was a plain `volatile size_t`, so a `count++` on one thread and a
+`count--` on the other could lose one of the two. New test `terminal_queue_threads` (one thread puts in
+2,000,000 bytes, the other takes them): on the old code byte 160 came out as 0 instead of 160 and the
+putting thread then waited for room forever; with `count` made `_Atomic` every byte comes out once, in
+order (5 runs, 0.2 s each). This does NOT explain the stalls above: those runs used `--pipe` with no
+telnet and no debugger client, and with `--pipe` the main loop puts keys in and runs the CPU on the
+same thread (host_tick after machine_run in main). D5 stays open for them.
+
 ### D6. Setting the breakpoints of one source file removed those of every other file (fixed)
 
 **Found by:** the two-unit debug test of nd-lang (`tests/nd100debug/planc_dap_units_test.js`, MA1 +

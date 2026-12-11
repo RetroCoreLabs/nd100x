@@ -1406,4 +1406,21 @@ target_link_libraries(test_terminal_trace PRIVATE m)
 add_dependencies(test_terminal_trace devices)
 
 add_test(NAME terminal_trace_tests COMMAND test_terminal_trace)
+
+# The input queue filled on one thread (telnet, DAP) and emptied on another (the CPU).
+add_executable(test_terminal_queue_threads
+    test_terminal_queue_threads.c
+    ${ND100X_SOURCE_DIR}/src/devices/terminal/device_terminal.c
+)
+target_include_directories(test_terminal_queue_threads PRIVATE
+    ${ND100X_SOURCE_DIR}/src/devices/terminal
+    ${ND100X_SOURCE_DIR}/src/devices
+    ${ND100X_SOURCE_DIR}/src/ndlib
+    ${ND100X_SOURCE_DIR}/src/cpu
+)
+find_package(Threads REQUIRED)
+target_link_libraries(test_terminal_queue_threads PRIVATE m Threads::Threads)
+add_dependencies(test_terminal_queue_threads devices)
+add_test(NAME terminal_queue_threads COMMAND test_terminal_queue_threads)
+set_tests_properties(terminal_queue_threads PROPERTIES TIMEOUT 90)
 endif()

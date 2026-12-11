@@ -48,7 +48,13 @@ typedef struct
     uint8_t buffer[TERMINAL_QUEUE_SIZE];
     size_t head;
     size_t tail;
-    volatile size_t count; /* written by DAP thread, read by CPU thread */
+    /* Keys are put in on one host thread (the telnet client thread, the DAP thread, the main
+     * loop) and taken off on the CPU's. tail is moved only by the side that puts in, head only by
+     * the side that takes off; count is moved by both, so every ++ and -- on it is one atomic
+     * step (an _Atomic object's ++/-- is, C11 6.5.2.4). As a plain volatile size_t one thread's
+     * ++ and the other's -- could lose one of the two: a key left in the buffer that the count
+     * did not cover, or a slot counted that was never written (test terminal_queue_threads). */
+    _Atomic size_t count;
 } CircularBuffer;
 
 // Terminal registers
