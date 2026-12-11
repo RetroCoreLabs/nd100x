@@ -1251,7 +1251,7 @@ failing run is gone. If it fails again, keep the output (`ctest -R shell_command
 Checked again the same day, after that session had committed: three full `ctest` runs in a row
 passed 130 of 130. Not seen since. Close this entry if it does not come back.
 
-### T3. `dump_dap` fails now and then in a parallel `ctest`, passes alone
+### T3. `dump_dap` fails now and then in a parallel `ctest`, passes alone (fixed)
 
 **Shows up as:** `ctest -j8` in `build/` on 2026-12-11: test 24 `dump_dap` (`tests/dump_dap.py` against
 `test_dap_dump`) failed once in a full run of 133 tests; `ctest -R dump_dap` straight after passed. The same
@@ -1261,3 +1261,17 @@ runs of nd100x (134 tests) passed.
 **What is known:** the failure output was not kept, so the message has not been read here. Another session
 reported "connection reset" as the message: NOT VALIDATED. If it fails again, keep the output
 (`ctest -R dump_dap --output-on-failure`) and look at which TCP port the test uses while other tests run.
+
+**Reproduced and fixed 2026-12-11.** 64 copies of `tests/dump_dap.py` side by side, 4 to 8 rounds: 3 of
+768 runs failed with `ConnectionResetError: [Errno 104] Connection reset by peer` on the first read of a
+client, while nd100x was still running (its exit status read as None). The port is not the cause: each run
+takes its own free port. **Cause:** when a client left, the DAP thread (`src/debugger/debugger.c`, the loop
+after `debugger_ndx_server_init`) took the next one by `dap_server_stop` + `dap_server_start`. Stop closes
+the client socket and then the LISTENING socket. A client that connected between those two closes sat in
+the old listening socket's queue, and the kernel reset it when that socket was closed. Under load the gap
+grows. nd500x (`src/debugger/dap_adapter.c`) did the same. **Fix:** libdap 449ee5d adds
+`dap_server_end_client` (closes the client socket only; the listening socket stays open, so a waiting
+client is the next one accepted); nd100x and nd500x d9ce300 call it. Test: libdap
+`tests/test_transport_reconnect.c` puts the second client in the queue before the first is ended; with
+stop + start it reads "Connection reset by peer", with the new call it is accepted and reads the reply.
+After the fix: 640 of 640 runs of 64 side by side passed, full ctest 134 of 134.

@@ -855,13 +855,15 @@ static void *debugger_thread(void *arg)
 
         if (!g_dap_server->is_running || s_client_left)
         {
-            // debugger_serve(): the client has left, another one may come
+            // debugger_serve(): the client has left, another one may come.
+            // Only the client socket is closed: stopping and starting the server also
+            // closed the listening socket, and a client that had connected in that
+            // moment was reset ("Connection reset by peer", BUGS T3).
             s_client_left = false;
-            dap_server_stop(g_dap_server);
             g_dap_server->attached = false;
-            if (dap_server_start(g_dap_server) != 0)
+            if (dap_server_end_client(g_dap_server) != 0)
             {
-                LOG(LOG_CAT_DAP, LOG_ERROR, "Error: DAP server restart failed.\n");
+                LOG(LOG_CAT_DAP, LOG_ERROR, "Error: DAP server could not end the client.\n");
                 break;
             }
         }
