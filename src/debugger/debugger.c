@@ -5934,11 +5934,59 @@ static int radix_console_command(DAPServer *server, const char *expr)
     return 1;
 }
 
+/* The debug-console command "floattrace FILE" (log every float instruction to FILE, see
+ * cpu_trace_float_set) or "floattrace off". Only from the debug console (context "repl"), and
+ * only while the CPU is stopped: the CPU thread writes the log, so the file must not be opened
+ * or closed under it. Returns 1 when expr was the command (the result is set), 0 when not. */
+static int floattrace_console_command(DAPServer *server, const char *expr)
+{
+    const char *ctx = server->current_command.context.evaluate.context;
+    if (!ctx || strcmp(ctx, "repl") != 0 || strncasecmp(expr, "floattrace", 10) != 0 ||
+        (expr[10] != '\0' && expr[10] != ' '))
+    {
+        return 0;
+    }
+    const char *w = expr + 10;
+    while (*w == ' ')
+    {
+        w++;
+    }
+    char buf[320];
+    if (*w == '\0')
+    {
+        snprintf(buf, sizeof buf, "Error: floattrace FILE or floattrace off");
+    }
+    else if (cpu_get_run_mode() == CPU_RUNNING)
+    {
+        snprintf(buf, sizeof buf, "Error: pause the CPU first (floattrace switches only while stopped)");
+    }
+    else if (strcasecmp(w, "off") == 0)
+    {
+        cpu_trace_float_close();
+        snprintf(buf, sizeof buf, "floattrace off");
+    }
+    else if (cpu_trace_float_set(w) != 0)
+    {
+        snprintf(buf, sizeof buf, "Error: cannot open %.200s", w);
+    }
+    else
+    {
+        snprintf(buf, sizeof buf, "floattrace to %.200s", w);
+    }
+    server->current_command.context.evaluate.result = strdup(buf);
+    server->current_command.context.evaluate.type = strdup(buf[0] == 'E' ? "error" : "string");
+    return 1;
+}
+
 /* evaluate: in hex when the request has format {"hex": true}, else in the session's radix */
 static int cmd_evaluate(DAPServer *server)
 {
     const char *expr = server->current_command.context.evaluate.expression;
     if (expr && radix_console_command(server, expr))
+    {
+        return 0;
+    }
+    if (expr && floattrace_console_command(server, expr))
     {
         return 0;
     }
