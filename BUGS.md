@@ -1250,3 +1250,14 @@ failing run is gone. If it fails again, keep the output (`ctest -R shell_command
 
 Checked again the same day, after that session had committed: three full `ctest` runs in a row
 passed 130 of 130. Not seen since. Close this entry if it does not come back.
+
+### T3. `dump_dap` fails now and then in a parallel `ctest`, passes alone
+
+**Shows up as:** `ctest -j8` in `build/` on 2026-12-11: test 24 `dump_dap` (`tests/dump_dap.py` against
+`test_dap_dump`) failed once in a full run of 133 tests; `ctest -R dump_dap` straight after passed. The same
+day nd500x's `dump_dap` (test 100 of 103) did the same: failed in `ctest -j8`, passed alone. Two later full
+runs of nd100x (134 tests) passed.
+
+**What is known:** the failure output was not kept, so the message has not been read here. Another session
+reported "connection reset" as the message: NOT VALIDATED. If it fails again, keep the output
+(`ctest -R dump_dap --output-on-failure`) and look at which TCP port the test uses while other tests run.
