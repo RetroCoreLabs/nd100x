@@ -534,7 +534,8 @@ int main(void)
         return 1;
     }
     char user_dir[600], dump[700];
-    snprintf(user_dir, sizeof user_dir, "%s/SYSTEM", root);
+    /* the dumps: the user's dump folder beside the SINTRAN root (ndmonlib docs/dump-files.md) */
+    snprintf(user_dir, sizeof user_dir, "%s-DUMPS/SYSTEM", root);
     snprintf(dump, sizeof dump, "%s/USERS.JSON", root);
     FILE *const users = fopen(dump, "w");
     if (!users)
@@ -828,8 +829,8 @@ int main(void)
     {
         perror("chdir");
     }
-    char cmd[700];
-    snprintf(cmd, sizeof cmd, "rm -rf '%s'", root);
+    char cmd[1400];
+    snprintf(cmd, sizeof cmd, "rm -rf '%s' '%s-DUMPS'", root, root);
     if (system(cmd) != 0)
     {
         fprintf(stderr, "could not remove %s\n", root);

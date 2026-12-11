@@ -231,7 +231,7 @@ static int fault_and_dump(Told *live)
     check(nd100_run_execute(&req, &res) == ND100_RUN_FAULT &&
               strstr(res.text, "page fault at P=001001B, address 150000B") != NULL,
           "the program faults");
-    (void)snprintf(made, sizeof made, "%s/SYSTEM/%.*s.DUMP", g_root, (int)strcspn(res.dump.name, ":"),
+    (void)snprintf(made, sizeof made, "%s-DUMPS/SYSTEM/%.*s.DUMP", g_root, (int)strcspn(res.dump.name, ":"),
                    res.dump.name);
     static uint8_t b[4u << 20];
     const size_t n = read_whole(made, b, sizeof b);
@@ -398,7 +398,8 @@ int main(int argc, char **argv)
     }
     dap_server_free(g_srv);
     nd100_run_machine_stop();
-    (void)snprintf(path, sizeof path, "rm -rf '%s'", g_root);
+    /* the root and the dump folder beside it (ndmonlib docs/dump-files.md) */
+    (void)snprintf(path, sizeof path, "rm -rf '%s' '%s-DUMPS'", g_root, g_root);
     if (chdir("/") != 0 || system(path) != 0)
     {
         fprintf(stderr, "could not remove %s\n", g_root);
