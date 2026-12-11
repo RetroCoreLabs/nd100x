@@ -152,6 +152,10 @@ int main(void)
     CHECK((input_status(dev) & BIT11) == 0, "carrier back (input status)");
     CHECK((output_status(dev) & BIT11) == 0, "carrier back (output status)");
 
+    /* The fakes have no dev_destroy; free the two blocks terminal_create_device allocated
+     * (LeakSanitizer in CI reports them once no pointer to them is left on the stack). */
+    free(dev->deviceData);
+    free(dev);
     printf("%d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
 }
