@@ -499,9 +499,9 @@ static int load_program_path(const char *filepath)
             char lo[24];
             char hi[24];
             fprintf(stderr,
-                    "BPUN '%s' gives no start address (empty preamble): loaded %s..%s, not "
-                    "running.\n",
-                    filepath, shell_word(lo, sizeof lo, ld.first_bank2),
+                    "The :BPUN file gives no start address (empty preamble): loaded %s..%s, "
+                    "not running.\n",
+                    shell_word(lo, sizeof lo, ld.first_bank2),
                     shell_word(hi, sizeof hi, ld.last_bank2));
         }
         else

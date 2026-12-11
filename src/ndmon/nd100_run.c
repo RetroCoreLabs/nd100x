@@ -40,7 +40,7 @@ bool nd100_run_can_open(const char *path, char *why, size_t whyn)
     FILE *probe = ndlib_open_image(path, &reason);
     if (!probe)
     {
-        snprintf(why, whyn, "Cannot open '%s': %s", path, reason);
+        snprintf(why, whyn, "Cannot open the program file: %s", reason);
         return false;
     }
     fclose(probe);
@@ -113,7 +113,7 @@ Nd100LoadResult nd100_run_load(const char *path, bool verbose, Nd100Loaded *out,
         if (machine_program_load(BOOT_PROG, 0, path, verbose, 0, false) < 0)
         {
             const char *short_file = prog_last_error();
-            snprintf(why, whyn, "Could not load :PROG '%s' - not running.%s%s%s", path,
+            snprintf(why, whyn, "Could not load the :PROG file - not running.%s%s%s",
                      short_file[0] ? " " : "", short_file, short_file[0] ? "." : "");
             return ND100_LOAD_FAILED;
         }
@@ -134,7 +134,7 @@ Nd100LoadResult nd100_run_load(const char *path, bool verbose, Nd100Loaded *out,
         if (mapped < 0)
         {
             const char *short_file = prog_last_error();
-            snprintf(why, whyn, "Could not load Bank 2 of '%s' - not running.%s%s%s", path,
+            snprintf(why, whyn, "Could not load Bank 2 of the :PROG file - not running.%s%s%s",
                      short_file[0] ? " " : "", short_file, short_file[0] ? "." : "");
             return ND100_LOAD_FAILED;
         }
@@ -161,7 +161,7 @@ Nd100LoadResult nd100_run_load(const char *path, bool verbose, Nd100Loaded *out,
      * genuinely corrupt image makes the load fail. */
     if (machine_program_load(BOOT_BPUN, 0, path, verbose, 0, false) < 0)
     {
-        snprintf(why, whyn, "Could not load BPUN '%s' - not running.", path);
+        snprintf(why, whyn, "Could not load the :BPUN file - not running.");
         return ND100_LOAD_FAILED;
     }
 
@@ -190,7 +190,7 @@ Nd100LoadResult nd100_run_load(const char *path, bool verbose, Nd100Loaded *out,
         out->no_start = true;
         out->first_bank2 = hdr.address;
         out->last_bank2 = (uint16_t)(hdr.address + hdr.count - 1u);
-        snprintf(why, whyn, "BPUN '%s' gives no start address (empty preamble), not running.", path);
+        snprintf(why, whyn, "The :BPUN file gives no start address (empty preamble), not running.");
         return ND100_LOAD_FAILED;
     }
 
@@ -200,7 +200,7 @@ Nd100LoadResult nd100_run_load(const char *path, bool verbose, Nd100Loaded *out,
      * @LOAD-BINARY of a file that starts at 177770B ran from there (TBOOT2, the note above). */
     if (machine_prog_map_two_bank(NULL, ND100_RUN_BANK2_PHYS_BASE, verbose) < 0)
     {
-        snprintf(why, whyn, "Could not set up page tables for '%s' - not running.", path);
+        snprintf(why, whyn, "Could not set up page tables for the :BPUN file - not running.");
         return ND100_LOAD_FAILED;
     }
 

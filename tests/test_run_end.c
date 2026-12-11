@@ -781,8 +781,35 @@ int main(void)
         check(nd100_run_load(fifo, false, &loaded, load_why, sizeof load_why) == ND100_LOAD_FAILED &&
                   strstr(load_why, "not a plain file") != NULL,
               names[i]);
+        /* The text is shown to SINTRAN users (sintranx prints it on the terminal): no host path
+         * in it (sintranx BUGS S75). */
+        check(strstr(load_why, root) == NULL, "no host path in the refusal");
         check(i == 0 ? bpun_load(fifo, false) <= 0 : prog_load(fifo, false) == -1, "the loader alone");
         alarm(0);
+    }
+
+    {
+        /* A :BPUN that is no :BPUN (text, no '!' block) and one that is empty: refused, and the
+         * refusal names no host path (sintranx BUGS S75: "Could not load BPUN '/tmp/...'" was
+         * printed on the user's terminal). */
+        static const char *const bad[] = {"TEXT.BPUN", "EMPTY.BPUN"};
+        for (int i = 0; i < 2; i++)
+        {
+            char path[600], load_why[512] = "";
+            Nd100Loaded loaded;
+            snprintf(path, sizeof path, "%s/%s", root, bad[i]);
+            FILE *f = fopen(path, "wb");
+            check(f != NULL, "write the bad file");
+            if (f)
+            {
+                if (i == 0) fputs("not a program\r\n", f);
+                fclose(f);
+            }
+            const Nd100LoadResult lr = nd100_run_load(path, false, &loaded, load_why, sizeof load_why);
+            printf("    %s: %s\n", bad[i], load_why);
+            check(lr == ND100_LOAD_FAILED, "a bad :BPUN is refused");
+            check(strstr(load_why, root) == NULL, "no host path in the refusal");
+        }
     }
 
     start_registers_and_subsystem(root);
