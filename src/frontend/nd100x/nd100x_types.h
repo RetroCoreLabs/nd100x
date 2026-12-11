@@ -177,6 +177,8 @@ typedef struct {
     char *logSpec;           // --log=SPEC: per-category log levels, applied after the .ini [runtime] log key
     bool traceNd110;         // --trace-nd110[=FILE]: ND-110-only opcode trace
     char *traceNd110File;    // its output file; NULL = stdout
+    bool traceFloat;         // --trace-float[=FILE]: one log line per float instruction
+    char *traceFloatFile;    // its output file; NULL = stdout
     long ringAtPf;           // --ring-at-pf=N: dump the instruction ring at the N'th page fault; -1 = not given
     long ringAtClpt;         // --ring-at-clpt=N: same at the N'th CLPT; -1 = not given
 } Config;

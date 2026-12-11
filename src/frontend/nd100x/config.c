@@ -119,6 +119,7 @@ static struct option long_options[] = {
     {"no-boot-status", no_argument,   0, 0x163}, // --no-boot-status : no "Booting from ..." line at start-up
     {"log",        required_argument, 0, 0x154}, // --log=SPEC : per-category log levels, e.g. smd:debug,*:warn
     {"trace-nd110", optional_argument, 0, 0x155}, // --trace-nd110[=FILE] : trace ND-110-only opcodes
+    {"trace-float", optional_argument, 0, 0x16A}, // --trace-float[=FILE] : log every float instruction
     {"ring-at-pf", required_argument, 0, 0x156}, // --ring-at-pf=N : instruction ring dump at the N'th page fault
     {"ring-at-clpt", required_argument, 0, 0x157}, // --ring-at-clpt=N : instruction ring dump at the N'th CLPT
     {0, 0, 0, 0}
@@ -226,6 +227,8 @@ void config_init(Config *config)
     config->logSpec = NULL;
     config->traceNd110 = false;
     config->traceNd110File = NULL;
+    config->traceFloat = false;
+    config->traceFloatFile = NULL;
     config->ringAtPf = -1;
     config->ringAtClpt = -1;
 }
@@ -1090,6 +1093,19 @@ bool config_parse_command_line(Config *config, int argc, char *argv[])
             }
             break;
 
+        case 0x16A: /* --trace-float[=FILE] : float instruction log, to stdout or FILE */
+            config->traceFloat = true;
+            if (optarg)
+            {
+                config->traceFloatFile = strdup(optarg);
+                if (!config->traceFloatFile)
+                {
+                    fprintf(stderr, "Out of memory\n");
+                    return false;
+                }
+            }
+            break;
+
         case 0x156: /* --ring-at-pf=N   */
         case 0x157:
         { /* --ring-at-clpt=N */
@@ -1454,6 +1470,10 @@ void config_print_help(const char *prog_name)
     printf(
         "           --trace-nd110[=FILE]  Trace every ND-110-only opcode, page fault and CLPT\n");
     printf("                          to stdout or FILE ([runtime] trace_nd110 = on|FILE).\n");
+    printf(
+        "           --trace-float[=FILE]  Log every float instruction (FAD FSB FMU FDV LDF STF\n");
+    printf("                          NLZ DNZ) with operands, result and status bits, to stdout\n");
+    printf("                          or FILE ([runtime] trace_float = on|FILE).\n");
     printf("           --ring-at-pf=N   Dump the instruction ring at the N'th page fault\n");
     printf("                          ([runtime] ring_at_pf = N).\n");
     printf("           --ring-at-clpt=N Dump the instruction ring at the N'th CLPT\n");
@@ -1537,7 +1557,8 @@ void config_print_help(const char *prog_name)
     printf("                            [runtime]               telnet, throttle, charset,\n");
     printf("                                                    console_lf,\n");
     printf("                                                    printdir, tapedir, debugger,\n");
-    printf("                                                    trace, trace_nd110, ring_at_pf,\n");
+    printf("                                                    trace, trace_nd110, trace_float,\n");
+    printf("                                                    ring_at_pf,\n");
     printf("                                                    ring_at_clpt, log, drum, cdc,\n");
     printf("                                                    memory, shell, nd100_root, "
            "script\n");

@@ -943,6 +943,22 @@ typedef enum
 int cpu_trace_nd110_set(const char *);
 
 /**
+ * @brief Turn the float instruction log on ([runtime] trace_float, --trace-float=FILE).
+ *
+ * One line per executed FAD, FSB, FMU, FDV, LDF, STF, NLZ and DNZ with the operands, the
+ * result and the status bits; the line format is described at s_float_trace_fp in cpu.c.
+ *
+ * @param path File to write the log to; NULL or empty string writes to stdout.
+ * @return 0 on success, or -1 if the file could not be opened (the log stays off).
+ */
+int cpu_trace_float_set(const char *path);
+
+/**
+ * @brief Turn the float instruction log off and close its file.
+ */
+void cpu_trace_float_close(void);
+
+/**
  * @brief Advance P (unless executed via EXR) and dispatch one opcode through g_instr_funcs,
  * calling illegal_instr() if no handler is registered, and logging ND-110-only opcodes
  * (VERSN, the 1403xx S3SEG group, the 14050x/14051x group, the 14070x bank group) to the

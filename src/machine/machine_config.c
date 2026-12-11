@@ -1659,6 +1659,19 @@ bool mc_load_file(MachineConfig *cfg, const char *path, char *err, size_t errlen
                     str_copy(cfg->runtime.trace_nd110, MC_PATH_LEN, b == 1 ? "on" : val);
                 }
             }
+            else if (str_ieq(keyl, "trace_float"))
+            {
+                /* on = stdout, off = none, anything else = output file (same as --trace-float). */
+                int b = parse_bool(val);
+                if (b == 0)
+                {
+                    cfg->runtime.trace_float[0] = '\0';
+                }
+                else
+                {
+                    str_copy(cfg->runtime.trace_float, MC_PATH_LEN, b == 1 ? "on" : val);
+                }
+            }
             else if (str_ieq(keyl, "ring_at_pf") || str_ieq(keyl, "ring_at_clpt"))
             {
                 char *ep;
@@ -2374,6 +2387,10 @@ bool mc_write_file(const MachineConfig *cfg, const char *path, char *err, size_t
     if (cfg->runtime.trace_nd110[0])
     {
         fprintf(f, "trace_nd110 = %s\n", cfg->runtime.trace_nd110);
+    }
+    if (cfg->runtime.trace_float[0])
+    {
+        fprintf(f, "trace_float = %s\n", cfg->runtime.trace_float);
     }
     if (cfg->runtime.ring_at_pf)
     {

@@ -367,6 +367,11 @@ EMSCRIPTEN_EXPORT const char *InitWithConfig(const char *iniText)
             (void)cpu_trace_nd110_set(
                 strcmp(mc.runtime.trace_nd110, "on") == 0 ? NULL : mc.runtime.trace_nd110);
         }
+        if (mc.runtime.trace_float[0])
+        {
+            (void)cpu_trace_float_set(
+                strcmp(mc.runtime.trace_float, "on") == 0 ? NULL : mc.runtime.trace_float);
+        }
         if (mc.runtime.ring_at_pf > 0)
         {
             mms_cpu_set_ring_at_pf(mc.runtime.ring_at_pf);

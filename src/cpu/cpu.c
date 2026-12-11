@@ -256,6 +256,149 @@ int cpu_trace_nd110_set(const char *path)
     return 0;
 }
 
+/*
+ * Float instruction log ([runtime] trace_float = FILE, --trace-float=FILE).
+ *
+ * One line for every FAD, FSB, FMU, FDV, LDF, STF, NLZ and DNZ the guest executes, with the
+ * operands going in and the result coming out, so every float result can be worked out again
+ * from the log alone and compared with the manual (ND-06.014). Written to find out why
+ * NOTIS-BG plots every numeric category at X = 0. NULL = off; when off the only cost is one
+ * pointer test per instruction.
+ *
+ * Line format (all numbers octal except n and sc, which are decimal):
+ *   FLT n=<instructions so far> pil=<level> pcr=<paging control register of the level>
+ *       p=<address of the instruction> op=<instruction word> <name>
+ *       ea=<effective address> apt=<0|1: alternative page table used>   (not for NLZ/DNZ)
+ *       sc=<signed scale>                                               (NLZ/DNZ only)
+ *       mem=<the words at ea after the instruction; 3, or 2 for 32-bit arithmetic>
+ *       in=<T A D before> out=<T A D after> sts=<low status byte before>,<after>
+ * In the low status byte TG (the rounding indicator) is bit 1 and Z (error) is bit 3.
+ *
+ * A float instruction that page-faults leaves through longjmp() before its line is written
+ * and is logged when it runs again, so each logged line is one finished instruction.
+ */
+static FILE *s_float_trace_fp = NULL;
+
+/**
+ * @brief Turn the float instruction log on ([runtime] trace_float, --trace-float).
+ * @param path File to write to; NULL or "" writes to stdout.
+ * @return 0, or -1 if the file could not be opened (the log stays off).
+ */
+int cpu_trace_float_set(const char *path)
+{
+    FILE *fp = stdout;
+
+    cpu_trace_float_close();
+    if (path != NULL && path[0] != '\0')
+    {
+        fp = fopen(path, "w");
+        if (fp == NULL)
+        {
+            return -1;
+        }
+        /* Line buffered: the file is complete up to the last instruction at any moment, so
+         * its size can be noted before a guest action and the new lines read after it. */
+        setvbuf(fp, NULL, _IOLBF, 0);
+    }
+    s_float_trace_fp = fp;
+    return 0;
+}
+
+/**
+ * @brief Turn the float instruction log off and close its file.
+ */
+void cpu_trace_float_close(void)
+{
+    if (s_float_trace_fp != NULL && s_float_trace_fp != stdout)
+    {
+        fclose(s_float_trace_fp);
+    }
+    s_float_trace_fp = NULL;
+}
+
+/* The name of a float instruction word, or NULL when the word is not one. The encodings are
+ * the ones cpu_instructions() registers: the six memory-reference instructions have their
+ * opcode in the top five bits, NLZ and DNZ in the top eight (the low byte is the scale). */
+static const char *float_trace_name(uint16_t operand)
+{
+    switch (operand & 0xF800)
+    {
+    case 0030000:
+        return "STF";
+    case 0034000:
+        return "LDF";
+    case 0100000:
+        return "FAD";
+    case 0104000:
+        return "FSB";
+    case 0110000:
+        return "FMU";
+    case 0114000:
+        return "FDV";
+    default:
+        break;
+    }
+    if ((operand & 0xFF00) == 0151400)
+    {
+        return "NLZ";
+    }
+    if ((operand & 0xFF00) == 0152000)
+    {
+        return "DNZ";
+    }
+    return NULL;
+}
+
+/* Runs one float instruction and writes its log line. */
+static void float_trace_run(uint16_t operand, const char *name)
+{
+    int pil = gPIL;
+    uint16_t p = (uint16_t)(gPC - 1);
+    uint16_t t0 = gT;
+    uint16_t a0 = gA;
+    uint16_t d0 = gD;
+    unsigned sts0 = gSTSr & 0xFF;
+    bool conversion = (operand & 0xF800) == 0150000; /* NLZ / DNZ: no memory operand */
+
+    g_instr_funcs[operand](operand);
+
+    if (conversion)
+    {
+        fprintf(s_float_trace_fp,
+                "FLT n=%llu pil=%d pcr=%06o p=%06o op=%06o %s sc=%d in=%06o %06o %06o "
+                "out=%06o %06o %06o sts=%03o,%03o\n",
+                (unsigned long long)g_instr_counter, pil, g_reg->reg_PCR[pil], p, operand, name,
+                (int)(signed char)(operand & 0xFF), t0, a0, d0, gT, gA, gD, sts0, gSTSr & 0xFF);
+        return;
+    }
+
+    /* The words at the effective address. The instruction has just read or written them, so
+     * reading them again cannot fault. With the 32-bit float option the four arithmetic
+     * instructions use two words only; the third is NOT read here, because it may sit on a
+     * page the instruction never touched. LDF and STF always move three words. */
+    bool three = g_current_fpp_type == FPP48 || (operand & 0xF000) == 0030000;
+    uint16_t m0 = cpu_memory_read(gEA + 0, gUseAPT);
+    uint16_t m1 = cpu_memory_read(gEA + 1, gUseAPT);
+
+    if (three)
+    {
+        uint16_t m2 = cpu_memory_read(gEA + 2, gUseAPT);
+        fprintf(s_float_trace_fp,
+                "FLT n=%llu pil=%d pcr=%06o p=%06o op=%06o %s ea=%06o apt=%d mem=%06o %06o %06o "
+                "in=%06o %06o %06o out=%06o %06o %06o sts=%03o,%03o\n",
+                (unsigned long long)g_instr_counter, pil, g_reg->reg_PCR[pil], p, operand, name,
+                gEA, gUseAPT ? 1 : 0, m0, m1, m2, t0, a0, d0, gT, gA, gD, sts0, gSTSr & 0xFF);
+    }
+    else
+    {
+        fprintf(s_float_trace_fp,
+                "FLT n=%llu pil=%d pcr=%06o p=%06o op=%06o %s ea=%06o apt=%d mem=%06o %06o "
+                "in=%06o %06o %06o out=%06o %06o %06o sts=%03o,%03o\n",
+                (unsigned long long)g_instr_counter, pil, g_reg->reg_PCR[pil], p, operand, name,
+                gEA, gUseAPT ? 1 : 0, m0, m1, t0, a0, d0, gT, gA, gD, sts0, gSTSr & 0xFF);
+    }
+}
+
 void cpu_do_op(uint16_t operand, bool is_exr)
 {
 
@@ -287,6 +430,17 @@ void cpu_do_op(uint16_t operand, bool is_exr)
                     "CMBUK=%06o\n",
                     operand, (uint16_t)(gPC - 1), gA, gT, gX, gD, gB, gSTBNK, gSTSRT, gCMBUK);
             fflush(g_nd110_trace_fp);
+        }
+    }
+
+    /* Float instruction log ([runtime] trace_float): run the instruction through the logger. */
+    if (s_float_trace_fp != NULL)
+    {
+        const char *float_name = float_trace_name(operand);
+        if (float_name != NULL)
+        {
+            float_trace_run(operand, float_name);
+            return;
         }
     }
 

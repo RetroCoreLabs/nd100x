@@ -1786,6 +1786,19 @@ int main(int argc, char *argv[])
             fprintf(stderr, "nd100x: invalid [runtime] log = %s in the .ini\n", rt->log_spec);
             exit(1);
         }
+        if (!config.traceFloat && rt->trace_float[0])
+        {
+            config.traceFloat = true;
+            if (strcmp(rt->trace_float, "on") != 0)
+            {
+                config.traceFloatFile = strdup(rt->trace_float);
+                if (!config.traceFloatFile)
+                {
+                    fprintf(stderr, "nd100x: out of memory\n");
+                    exit(1);
+                }
+            }
+        }
         if (!config.traceNd110 && rt->trace_nd110[0])
         {
             config.traceNd110 = true;
@@ -1934,6 +1947,11 @@ int main(int argc, char *argv[])
     if (config.traceNd110 && cpu_trace_nd110_set(config.traceNd110File) != 0)
     {
         fprintf(stderr, "nd100x: cannot open the --trace-nd110 file %s\n", config.traceNd110File);
+        exit(1);
+    }
+    if (config.traceFloat && cpu_trace_float_set(config.traceFloatFile) != 0)
+    {
+        fprintf(stderr, "nd100x: cannot open the --trace-float file %s\n", config.traceFloatFile);
         exit(1);
     }
     if (config.ringAtPf > 0)

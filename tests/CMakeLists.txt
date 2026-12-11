@@ -1241,6 +1241,28 @@ add_dependencies(test_cpu_ring cpu devices)
 
 add_test(NAME cpu_ring_tests COMMAND test_cpu_ring)
 
+# The float instruction log ([runtime] trace_float): one line per float instruction,
+# with operands, result and status bits; the real cpu_run().
+add_executable(test_float_trace
+    test_float_trace.c
+)
+
+target_include_directories(test_float_trace PRIVATE
+    ${ND100X_SOURCE_DIR}/src
+    ${ND100X_SOURCE_DIR}/src/cpu
+    ${ND100X_SOURCE_DIR}/src/machine
+    ${ND100X_SOURCE_DIR}/src/devices
+    ${ND100X_SOURCE_DIR}/src/ndlib
+)
+
+target_link_libraries(test_float_trace PRIVATE
+    ${ND_LINK_GROUP_BEGIN} cpu machine devices debugger ndlib ${ND_LINK_GROUP_END}
+    cjson_objects m)
+
+add_dependencies(test_float_trace cpu devices)
+
+add_test(NAME float_trace_tests COMMAND test_float_trace)
+
 # The code this test drives (the DAP step and breakpoint logic in debugger.c) is
 # built only with the debugger and libdap: debugger.c is empty without
 # WITH_DEBUGGER, and the top CMakeLists.txt turns the debugger off on Windows.
