@@ -1328,7 +1328,11 @@ the run went through.
 data address the program reaches through the alternative page table (`STF ,X`). GUESS, NOT VALIDATED:
 a read of a page the normal table does not map goes into the page-fault path while the debugger
 runs, and that path overwrites the stack. Not yet reproduced on its own; the core file was not kept.
-Open.
+**Second time, 2026-12-12:** a write watch `V:020104@1` stopped (PCR 004404, P 143452, after
+`STA ,B -156` wrote 020104 through the alternative page table); `PCR` and `P` were answered, then
+`evaluate [020104]` got no answer and nd100x ended with the same "stack smashing detected". Both
+times the crashing request was a `[ ... ]` memory read while the CPU was stopped by the debugger;
+`[020104]` at an instruction breakpoint earlier the same day was answered. Open.
 
 ## Test suite
 
