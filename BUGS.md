@@ -1251,6 +1251,48 @@ its list is empty. Tests: `tests/test_bkpt_context.c` ("setBreakpoints of one so
 breakpoints of another") and the nd-lang test above, which failed with the stop in MA2 before the
 fix and passes 13 of 13 checks after.
 
+### D7. A hit condition never fires: the hit counter is never counted
+
+**Found by:** reading the code, 2026-12-12 (debugger capability review).
+
+**Shows up as:** a breakpoint with a `hitCondition` of N (1 or more) never stops; `"0"` or any
+non-number stops every time. The DAP server advertises `supportsHitConditionalBreakpoints`.
+
+**Cause:** `entry->hitCount` is set to 0 when the breakpoint is added (`src/cpu/cpu_bkpt.c:296`)
+and only compared afterwards (`cpu_bkpt.c:579`, `hit_ok = (bp->hitCount == hit_cond_val)`);
+nothing increments it. `setInstructionBreakpoints` also passes NULL as the hit condition
+(`src/debugger/debugger.c` ~4720). Open.
+
+### D8. Reading virtual memory fails at an address the CPU is executing
+
+**Found by:** a live run on SINTRAN L07, 2026-12-12 (own nd100x on port 4719, copy of
+`SMD0-org.IMG`).
+
+**Shows up as:** stopped at a breakpoint at PC=057173 (`GFILI`, PIL 1, PCR 021606),
+`readMemory` of `0x5E7B`, `ispace:0x5E7B` and `0x5E7B@1` all answered "unreadable" (0 bytes),
+and `disassemble` at the same address gave `??????`. The reply for `0x5E7B@1` echoed the address
+without `@1`. `phys:0x0` read correctly in the same session. Cause not found. Open.
+
+### D9. A memory watchpoint silently drops its condition
+
+**Found by:** reading the code, 2026-12-12.
+
+**Shows up as:** `setDataBreakpoints` with a `condition` or `hitCondition` is answered verified,
+and then stops on every access: libdap parses both (`external/libdap/libdap/src/dap_server_cmds.c`
+~1154-1214) but `cmd_set_data_breakpoints` (`src/debugger/debugger.c` 4926-5062) never reads them,
+and the watchpoint entry has no condition field. So "watch this word, but only when PCR selects
+page table 4" cannot be set. An access type other than read / readWrite also becomes write
+without a message (~5008-5019). Open.
+
+### D10. A condition with a syntax error is answered "verified" and then never stops
+
+**Found by:** reading the code, 2026-12-12.
+
+**Shows up as:** the breakpoint is listed as verified; on each hit the evaluator fails, a WARN is
+logged and the CPU does not stop (`src/cpu/cpu_bkpt.c` ~561-572). The condition is not parsed
+when the breakpoint is set (~292), so the client is never told. A silent run then looks like
+"the code was not reached". Open.
+
 ## Test suite
 
 ### T2. `shell_commands` failed once in a full `ctest` run, cause not found
