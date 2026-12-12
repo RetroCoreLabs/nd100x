@@ -1213,6 +1213,24 @@ order (5 runs, 0.2 s each). This does NOT explain the stalls above: those runs u
 telnet and no debugger client, and with `--pipe` the main loop puts keys in and runs the CPU on the
 same thread (host_tick after machine_run in main). D5 stays open for them.
 
+**Not reproduced again (2026-12-11 and 2026-12-12).** What was tried, in short, so the next try does not
+repeat it:
+
+- 2026-12-11: nd-lang `planc100-oracle.sh` runs the ND-100 shell lane by default now (no SINTRAN boot,
+  no console), so a D5 run needs `ORACLE_SHELL=0`. It also takes the ND-100 lane lock
+  (`/tmp/nd100-lane.lock`): sessions started side by side wait for it one after the other, and when a
+  time limit stops them they end in the same second with exit 2 and no text. That was a false alarm, not
+  D5 (nd-lang ec9832d7 makes the script say it waits and why it exits 2).
+- 2026-12-11: 8 sessions really side by side (each its own `ND100_LANE_LOCK`), 40 sources of
+  `tests/oracle100` each, nd100x 6d1564b Release, `ND100X_INPUT_TRACE` on: 320 compiles, loads and
+  runs, the same results in all 8, no step waited in vain.
+- 2026-12-12: the trigger of the first report once more: nd100x 6e7846b built Release,
+  `planc-run --on 100 --debug PORT tests/oracle100/DA3.PLNC` with `ORACLE_SHELL=0` and the input trace on.
+  The linker took `PROGRAM-FILE "DA3"` and every command after it (load.log ends with `Brl: EXIT` and `@`),
+  and the run reached "attach now". Not reproduced.
+
+Cause still unknown. Open until a failing run's input trace (K/Q/C/R/I lines) is caught.
+
 ### D6. Setting the breakpoints of one source file removed those of every other file (fixed)
 
 **Found by:** the two-unit debug test of nd-lang (`tests/nd100debug/planc_dap_units_test.js`, MA1 +
