@@ -76,7 +76,7 @@ jobs:
             external/Musashi \
             external/nd500x \
             external/ndmonlib \
-            template-glass/external/RetroTermWeb
+            template-glass/external/ndtermx
 
       - name: Show toolchain versions
         run: |
@@ -320,13 +320,13 @@ jobs:
       - name: Initialise submodules (tolerate libdap pin drift)
         run: |
           set -e
-          # cJSON / RetroTermWeb pins are intact — initialise normally.
+          # cJSON / ndtermx pins are intact — initialise normally.
           # No --recursive: see the note in build-linux.
           git submodule update --init \
             external/cJSON \
             external/Musashi \
             external/nd500x \
-            template-glass/external/RetroTermWeb
+            template-glass/external/ndtermx
           # libdap and libsymbols are skipped by CMake on Windows until their
           # own Windows ports land; best-effort init so CI on Linux and any
           # later Windows re-enable still works without changing the workflow.
@@ -460,7 +460,7 @@ jobs:
       - name: Initialise submodules
         run: |
           set -euo pipefail
-          # Same set as the Linux job, minus RetroTermWeb (no web UI in the
+          # Same set as the Linux job, minus ndtermx (no web UI in the
           # RISC-V build).
           # No --recursive: see the note in build-linux.
           git submodule update --init \
@@ -560,7 +560,7 @@ jobs:
             external/Musashi \
             external/nd500x \
             external/ndmonlib \
-            template-glass/external/RetroTermWeb
+            template-glass/external/ndtermx
 
       - name: Show toolchain versions
         run: |

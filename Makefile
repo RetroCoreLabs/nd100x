@@ -104,17 +104,17 @@ mkptypes:
 	$(MAKE) -C tools/mkptypes
 
 # Build targets
-# Build RetroTermWeb from submodule and copy dist to lib
+# Build ndtermx from submodule and copy dist to lib
 .PHONY: retroterm-build
 retroterm-build:
-	@if [ -f template-glass/external/RetroTermWeb/package.json ]; then \
-		echo "Building RetroTermWeb from submodule..."; \
-		cd template-glass/external/RetroTermWeb && npm install --silent && npm run build; \
-		echo "Copying RetroTermWeb dist to template-glass/lib/retroterm/..."; \
+	@if [ -f template-glass/external/ndtermx/package.json ]; then \
+		echo "Building ndtermx from submodule..."; \
+		cd template-glass/external/ndtermx && npm install --silent && npm run build; \
+		echo "Copying ndtermx dist to template-glass/lib/retroterm/..."; \
 		mkdir -p ../../lib/retroterm; \
 		cp -r dist/* ../../lib/retroterm/; \
 	else \
-		echo "Error: RetroTermWeb submodule not found. Run: git submodule update --init --recursive"; \
+		echo "Error: ndtermx submodule not found. Run: git submodule update --init --recursive"; \
 		exit 1; \
 	fi
 

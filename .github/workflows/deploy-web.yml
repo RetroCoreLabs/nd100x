@@ -78,7 +78,7 @@ jobs:
           set -euo pipefail
           # cJSON/libdap/libsymbols: the emulator. nd500x: the ND-500 (built
           # with ND500X_WITH_NDMON=OFF, so its private ndmonlib is not needed
-          # and NOT recursed into). RetroTermWeb and norskdata-ndfs: the two
+          # and NOT recursed into). ndtermx and norskdata-ndfs: the two
           # browser bundles make wasm-glass builds into template-glass/lib/.
           git submodule update --init \
             external/cJSON \
@@ -86,7 +86,7 @@ jobs:
             external/libsymbols \
             external/Musashi \
             external/nd500x \
-            template-glass/external/RetroTermWeb \
+            template-glass/external/ndtermx \
             template-glass/external/norskdata-ndfs
 
       - name: Set up Node ${{ env.NODE_VERSION }}
@@ -108,7 +108,7 @@ jobs:
           # globally: typescript for `npx tsc` (ts-compile target, local
           # version 6.0.2) and esbuild for `npx esbuild` (ndfs-build target;
           # not in the submodule's own package.json, so npx would otherwise
-          # stop to ask). RetroTermWeb installs its own tools in its build.
+          # stop to ask). ndtermx installs its own tools in its build.
           npm install -g --no-audit --no-fund typescript@6 esbuild
 
       - name: Show toolchain versions

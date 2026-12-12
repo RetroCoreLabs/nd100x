@@ -31,7 +31,7 @@ the C toolchain it needs two things from the operating system:
 | HTTP/HTTPS client | downloading the floppy-database catalog and images (`src/ndlib/download.c`) | libcurl from the OS or distro | WinHTTP, part of Windows, nothing to install |
 | ncurses | the F12 floppy-database browser (`src/frontend/nd100x/menu.c`) | ncurses from the OS or distro | not used, the browser is compiled out on Windows |
 
-Everything else (cJSON, Musashi, nd500x, RetroTermWeb, libdap, libsymbols,
+Everything else (cJSON, Musashi, nd500x, ndtermx, libdap, libsymbols,
 mkptypes) is a git submodule or is built from the tree. The exact package
 names per OS are in each platform section.
 
@@ -62,7 +62,7 @@ only what differs (which packages to install, which shell to use).
 
    ```bash
    git submodule update --init external/cJSON external/libdap external/libsymbols \
-       external/Musashi external/nd500x template-glass/external/RetroTermWeb
+       external/Musashi external/nd500x template-glass/external/ndtermx
    ```
 
 2. Build. The Makefile wraps CMake and puts each configuration in its own
@@ -457,7 +457,7 @@ Environment variables understood by the Makefile (see `make help`):
 
 Other targets: `make dap-tools` builds the libdap test tools
 (`dap_debugger`, `dap_mock_server`; Linux only), `make retroterm-build`
-builds the RetroTermWeb submodule, the `gateway*` targets run the terminal
+builds the ndtermx submodule, the `gateway*` targets run the terminal
 gateway server for the glass UI.
 
 Direct CMake, for people who do not want the Makefile:

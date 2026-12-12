@@ -10,9 +10,9 @@
 	path = external/libsymbols
 	url = https://github.com/RetroCoreLabs/libsymbols
 	branch = main
-[submodule "template-glass/external/RetroTermWeb"]
-	path = template-glass/external/RetroTermWeb
-	url = ../RetroTermWeb
+[submodule "template-glass/external/ndtermx"]
+	path = template-glass/external/ndtermx
+	url = ../ndtermx
 [submodule "template-glass/external/norskdata-ndfs"]
 	path = template-glass/external/norskdata-ndfs
 	url = https://github.com/RetroCoreLabs/norskdata-ndfs.git

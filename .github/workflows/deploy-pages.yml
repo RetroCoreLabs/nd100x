@@ -74,7 +74,7 @@ jobs:
             external/libsymbols \
             external/Musashi \
             external/nd500x \
-            template-glass/external/RetroTermWeb \
+            template-glass/external/ndtermx \
             template-glass/external/norskdata-ndfs
 
       - name: Set up Node ${{ env.NODE_VERSION }}
@@ -93,7 +93,7 @@ jobs:
           set -euo pipefail
           # The repo root has no tracked package.json; typescript for
           # `npx tsc` (ts-compile) and esbuild for `npx esbuild` (ndfs-build)
-          # are installed globally. RetroTermWeb installs its own.
+          # are installed globally. ndtermx installs its own.
           npm install -g --no-audit --no-fund typescript@6 esbuild
 
       - name: Show toolchain versions

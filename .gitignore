@@ -70,7 +70,7 @@ SMD0.IMG
 # is stale relative to its source — leading to "conflicting types" build errors.
 *_protos.h
 
-# RetroTermWeb build output (rebuilt from submodule)
+# ndtermx build output (rebuilt from submodule)
 template-glass/lib/retroterm/
 template-glass/lib/ndfs/
 
