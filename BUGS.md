@@ -1293,6 +1293,25 @@ logged and the CPU does not stop (`src/cpu/cpu_bkpt.c` ~561-572). The condition 
 when the breakpoint is set (~292), so the client is never told. A silent run then looks like
 "the code was not reached". Open.
 
+### D11. A debugger read at a breakpoint stopped nd100x: "stack smashing detected"
+
+**Found by:** a live run of NOTIS-BG on a copy of D102 (`BIGDISK0-K-102.IMG`), 2026-12-12,
+`build/bin/nd100x --boot=smd --cputype=ND120CX --fpp=48 --port=4793`.
+
+**Shows up as:** an instruction breakpoint at 017757 with the condition `PIL == 1 && PCR == 004404`
+stopped; the client then sent `evaluate` (context `watch`) for `PCR`, `[017755]`, `X`, `[X]`, ...
+The first three were answered (004404, 050127, 032640). There was no answer to `[X]`; nd100x printed
+`*** stack smashing detected ***: terminated` and ended with "Aborted (core dumped)". In earlier runs
+the same day `[017755]` and `[020104]` were answered without trouble; with `[X]` left out of the list
+the run went through.
+
+**What is known:** the `[ ... ]` code in `src/cpu/expr_eval.c` (~414-424) calls
+`mms_read_virtual_memory(val, false)`, that is, it reads through the normal page table. 032640 is a
+data address the program reaches through the alternative page table (`STF ,X`). GUESS, NOT VALIDATED:
+a read of a page the normal table does not map goes into the page-fault path while the debugger
+runs, and that path overwrites the stack. Not yet reproduced on its own; the core file was not kept.
+Open.
+
 ## Test suite
 
 ### T2. `shell_commands` failed once in a full `ctest` run, cause not found
