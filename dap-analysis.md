@@ -10,9 +10,7 @@ The ND100X emulator implements a sophisticated Microsoft Debug Adapter Protocol 
 
 The DAP integration has been significantly enhanced to support mixed C and assembly debugging. See new documentation:
 
-- **`docs/DAP_UPDATES_README.md`** - Start here for overview of changes
-- **`docs/DAP_CAPABILITIES_ANALYSIS.md`** - Complete capability audit
-- **`docs/DAP_IMPLEMENTATION_SUMMARY.md`** - Implementation details
+- **`docs/DAP_CAPABILITIES_ANALYSIS.md`** - Start here: the capabilities today, and the 2025 audits and changes
 - **`docs/DAP_INTEGRATION_GUIDE.md`** - Complete integration guide
 - **`docs/VSCODE_EXTENSION_UPDATES.md`** - VS Code extension changes
 - **`docs/STABS_PARSER_IMPLEMENTATION.md`** - Remaining work (STABS parser)

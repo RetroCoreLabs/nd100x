@@ -792,8 +792,7 @@ Already optimized with hash table:
 ## Related Documents
 
 - `dap-analysis.md` - Original DAP analysis
-- `DAP_IMPLEMENTATION_SUMMARY.md` - Implementation summary
-- `DAP_CAPABILITIES_ANALYSIS.md` - Capability audit
+- `DAP_CAPABILITIES_ANALYSIS.md` - The capabilities today, and the 2025 audits and changes
 - `VSCODE_EXTENSION_UPDATES.md` - VS Code extension guide
 
 ## References

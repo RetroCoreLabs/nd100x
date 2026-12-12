@@ -227,10 +227,12 @@ Traced candidate BPUNs (`--trace`, 2s window) to see what each actually issues:
 | `IRW.BPUN`          | NONE                                      | none                    |
 | `TWO-CHECK-1190A`   | NONE                                      | none                    |
 | `DITAP-1880D.BPUN`  | 0,1,2,7,43,50,65,77,143                   | MON-based               |
+| `MAC.PROG` (the SINTRAN MAC, not a BPUN) | 2 (OUTBT); zero IOX | loads 0145000..0177777 (13824 words = the file size), enters at 0177777 (a JMP) |
 
 **Conclusion:** `MAC.BPUN` is the STANDALONE paper-tape MAC - it reads source
 from the paper-tape reader (`IOX 400/402/403`, `BSKP ONE 30` ready-poll) and
-punches object out; it never uses MON/SINTRAN. It therefore **cannot validate
+punches object out; it never uses MON/SINTRAN. Of the 26 different instructions it ran, none
+reads the operator switches (no TRA/TRR/OPR). It therefore **cannot validate
 MON emulation** and is not a suitable MON test binary. (It IS a good future test
 for IOX paper-tape device emulation - separate track.)
 

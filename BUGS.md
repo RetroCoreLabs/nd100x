@@ -865,6 +865,24 @@ message says a flag was ignored.
 attach the drive. Workaround used: none in the repo; the Backup Manager check runs of
 2026-11-08 wrote the tape into the INI.
 
+### L2. A BPUN given with `--image` (or as a floppy) starts at the Boot field, not the Start field
+
+**Found by:** the hand-over of 2026-07-26 on the shell's program loader (deleted 2026-12-12,
+this entry keeps the point); checked again in the code 2026-12-12. Not run.
+
+**What the code does:** `bpun_load()` (`src/ndlib/load_bpun.c`) returns `bpun.boot`, and the
+`BOOT_BPUN` and `BOOT_FLOPPY` cases of `src/machine/machine.c` set `g_start_addr` to it. The
+BPUN format (`docs/BPUN-FILE-FORMAT.md`, "Loader rules") says the entry point is the Start
+field; Boot is the address of the old bootstrap loader, often 0, and Action decides whether
+the program starts (0) or stops in OPCOM with P = Start. The shell's `RUN-PROGRAM` path already
+uses the Start field and Action through `GetLastBPUNHeader()`. The comment above the
+`return` in `load_bpun.c` calls `bpun.boot` "the program's start address", which the format
+document contradicts.
+
+**Not known:** whether any image booted this way has Boot different from Start (if they are
+equal for every BPUN used so far, nothing has shown it). A test that loads a BPUN with
+Boot 0 and Start non-zero through `--image` would show it.
+
 ## ND product installers (`tools/installs/`)
 
 ### P1. Backup Manager B02 reinstall: "Filename syntax error" joining BM-OPERATOR

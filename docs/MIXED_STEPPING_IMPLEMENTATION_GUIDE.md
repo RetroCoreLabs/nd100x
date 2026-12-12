@@ -1039,7 +1039,7 @@ assert(stack_trace.frame_count > 0);
 
 **Ready to implement:** Start with Phase 1 (helper functions), then Phase 2 (Step Over fix). These give immediate value with minimal risk.
 
-**Documentation:** `STEPPING_ANALYSIS.md`, `CRITICAL_ISSUES_FOUND.md`
+**Documentation:** `STEPPING_ANALYSIS.md`, `DAP_CAPABILITIES_ANALYSIS.md` (the C-debugging issues of 2025 and their state)
 
 **Next Step:** Apply quick wins from this guide!
 

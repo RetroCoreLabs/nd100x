@@ -1,6 +1,75 @@
-# DAP Capabilities Analysis & Implementation Status
+# DAP capabilities of the nd100x debugger, and how they got there
 
-## Overview
+This is the one summary of the nd100x DAP server's capabilities and of the 2025 audits. It
+replaces four notes that repeated each other (deleted 2026-12-12: the implementation
+summary, the "updates" report, the protocol compliance audit of 2025-03-15 and the list of
+critical C-debugging issues); their facts that still matter are in the sections below. Open
+defects are in `BUGS.md` (section "DAP debugger"); later work is in
+`docs/DAP_DEBUGGER_UPDATE_2026-05.md` and `docs/DAP_DEBUGGER_UPDATE_2026-07.md`; how to use
+it is in `docs/DAP_INTEGRATION_GUIDE.md`.
+
+## What the server says it supports (read from the code, 2026-12-12)
+
+`src/debugger/debugger.c`, the `dap_server_set_capabilities()` call. "Live only" means the
+capability is offered while a live program is attached and not when only a dump is served:
+
+| Capability | Offered |
+|---|---|
+| configurationDone, terminate, terminateDebuggee, valueFormattingOptions (VS Code "View as hex"), readMemory, disassemble, evaluateForHovers | always |
+| restart, writeMemory, logPoints, steppingGranularity, instructionBreakpoints, dataBreakpoints (memory watchpoints), setVariable, conditionalBreakpoints, hitConditionalBreakpoints, functionBreakpoints | live only |
+
+The tables further down ("The capability audit of 2025") show the state of 2025, when
+several of these were not there yet. Do not read them as today's state.
+
+## The C-debugging issues of 2025, checked against `debugger.c` on 2026-12-12
+
+| Issue (2025) | Now |
+|---|---|
+| Step over looked only at the MAP line table, never STABS | Fixed: the line step tries STABS first, then MAP. |
+| Step in was one instruction with no source awareness | Fixed: a line-level step in follows its source line (`s_line_step`), and stops in the callee after a call; it steps over a function's prologue. |
+| The stack trace knew only JPL and EXIT | Fixed: ENTR (0140135) is a call, LEAVE (0140136) and ELEAV (0140137) are returns, as well as JPL and EXIT (0146142). |
+| C local variables were never filled in | Fixed: `add_local_variables()` takes them from the program's debug information. |
+| C / assembly view switching never tested | Not a defect; nothing recorded since. |
+
+None of them is open, so none went into `BUGS.md`.
+
+## The protocol compliance audit of 2025-03-15
+
+Scope: libdap, the MCP Python bridge, nd100x. Result: 28 PASS, 6 spec violations and 5
+bugs, all fixed then:
+
+- V1 breakpoint ids not stable across `setBreakpoints`; V2 `stopped` without
+  `allThreadsStopped`; V3 `stopped` without `hitBreakpointIds`; V4 `continue` sometimes
+  without `allThreadsContinued`.
+- B1 the MCP bridge sent `stepBack`, which the server has no handler for; B2 `evaluate`
+  with frameId 0 was not sent (Python treats 0 as false); B3 `breakpoint_manager_clear()`
+  removed breakpoints of every type; B4 instruction breakpoints were made as USER type
+  instead of INSTRUCTION; B5 `check_for_breakpoint` gave the wrong stop reason for non-USER
+  types; B6 the dap-tools programs did not link (cJSON not passed on in CMake).
+
+Kept on purpose (deviations): the MCP bridge waits 2 s for a step's event and then asks
+for the stack instead; its `pause` returns at once; it decodes memory as hex first, then
+base64 (the server always sends base64); the disassembly field is `address` (that is the
+spec's name); the console output event carries a `data` field of its own (the spec allows
+any type). Not done and not needed then: `attach`, terminate/restart through the MCP
+bridge, `setExceptionBreakpoints` through the MCP bridge, `breakpointLocations`, step-in
+targets, reverse execution, `breakpoint` change events.
+
+## The mixed-language round of 2025 (C and assembly)
+
+- The false claims of the time (setVariable, writeMemory, evaluateForHovers) were taken
+  out of the capability list, and logPoints, steppingGranularity, instructionBreakpoints
+  and terminateDebuggee - which already worked - were put in.
+- Source references: a source file that is not on disk gets a `sourceReference`, and the
+  DAP `source` request (`cmd_source`) sends its text.
+- Line and file for a stack frame or a stop are looked up in the symbol tables in turn;
+  a breakpoint in a source file is resolved through STABS, then MAP, then (for `.s`
+  files) the a.out symbols.
+- Facts noted on the way: in the ND-100 a.out header every size is in 16-bit words except
+  `a_syms`, which is in bytes; breakpoints live in a hash table (`src/cpu/cpu_bkpt.c`,
+  `address % HASH_SIZE`, chained, several per address).
+
+## The capability audit of 2025 (the state then, not now)
 
 This document provides a comprehensive analysis of all DAP (Debug Adapter Protocol) capabilities advertised by the ND100X emulator, verifying actual implementation against [DAP specification requirements](https://microsoft.github.io/debug-adapter-protocol/specification).
 
