@@ -7143,13 +7143,15 @@ uint16_t g_guest_mon_d = 0;
 uint16_t g_guest_mon_t = 0;
 
 /* ND100X_GUEST_MON_TRACE, MON 200B (XMSG): the user buffer of XFWRI (function 7, at the call) and
- * XFREA (function 6, at the answer): D bytes at A, as the level-1 program's data references see
- * them (D space). Function number = T bits 5-0, A the buffer, D the byte count (ndmonlib
- * mon_200B_XMSGFunction.c, XFWRI/XFREA; COSMOS Programmer Guide ND-60.164.3 appendix A). At most
- * 256 bytes are printed; a page not there prints as "--". */
+ * XFREA (function 6, at the answer), and of XFABR (function 18, at the answer: the block read from
+ * XMSG's area, address in X, bank in T bits 14-8, as XMSG-COMMAND L03 calls it on lane 2, nd-lang
+ * docs/measurements/xfabr-lane2-2026-12-13.md): D bytes at A, as the level-1 program's data
+ * references see them (D space). Function number = T bits 5-0, A the buffer, D the byte count
+ * (ndmonlib mon_200B_XMSGFunction.c, XFWRI/XFREA; COSMOS Programmer Guide ND-60.164.3 appendix A).
+ * At most 1024 bytes are printed; a page not there prints as "--". */
 void cpu_guest_mon_xmsg_bytes(const char *tag, uint16_t a, uint16_t d)
 {
-    const uint16_t n = (d > 256u) ? 256u : d;
+    const uint16_t n = (d > 1024u) ? 1024u : d;
     fprintf(stderr, "[%s] %u bytes at %06o:", tag, (unsigned)d, (unsigned)a);
     for (uint16_t i = 0; i < n; i++)
     {

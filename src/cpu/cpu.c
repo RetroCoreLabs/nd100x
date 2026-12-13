@@ -1409,6 +1409,10 @@ int cpu_run(int ticks_arg)
                     {
                         cpu_guest_mon_xmsg_bytes("GXFREA", g_guest_mon_a, g_guest_mon_d);
                     }
+                    if (g_guest_mon_number == 0200 && (g_guest_mon_t & 077u) == 022u)
+                    {
+                        cpu_guest_mon_xmsg_bytes("GXFABR", g_guest_mon_a, g_guest_mon_d);
+                    }
                     g_guest_mon_number = -1;
                 }
                 private_cpu_tick();
