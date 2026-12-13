@@ -1038,6 +1038,9 @@ int machine_program_load(BOOT_TYPE boot_type, int boot_unit, const char *image_f
         break;
     case BOOT_AOUT:
 #ifdef _WIN32
+        /* load_aout is not built on Windows, so these two are not read here (MinGW -Werror=unused-parameter). */
+        (void)text_start;
+        (void)overlay_deposit;
         LOG(LOG_CAT_MACHINE, LOG_ERROR,
             "Error: AOUT boot not available on Windows (libsymbols not ported yet)\n");
         return PROGRAM_LOAD_ERR_LOAD;
