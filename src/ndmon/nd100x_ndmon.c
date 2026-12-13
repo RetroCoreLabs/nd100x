@@ -65,6 +65,8 @@ bool nd100x_ndmon_available(void)
 /* The stop notice: on stderr, or into glue->stop_text when the glue collects it (the run call,
  * src/ndmon/nd100_run.c, gives it back to its caller). */
 static void ndmon_say(Nd100MonGlue *glue, const char *fmt, ...)
+    __attribute__((format(printf, 2, 3)));
+static void ndmon_say(Nd100MonGlue *glue, const char *fmt, ...)
 {
     va_list ap;
     va_start(ap, fmt);
