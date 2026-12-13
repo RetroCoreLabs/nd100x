@@ -881,6 +881,44 @@ static void test_own_commands(void)
     CHECK(clash == 0, "no own command is, or fits, a SINTRAN III command");
 }
 
+/* The stop notice in lines of 80 columns at most (nd100x_stop_wrap): a 321B reason of 104 characters
+ * was cut off at the edge of an 80-column console. */
+static char s_wrap[8][96];
+static int s_wrap_n;
+static void wrap_line(void *arg, const char *s)
+{
+    (void)arg;
+    if (s_wrap_n < 8)
+    {
+        (void)snprintf(s_wrap[s_wrap_n++], sizeof s_wrap[0], "%s", s);
+    }
+}
+
+static void test_stop_wrap(void)
+{
+    static const char why[] = "UEAdministrator (321B) function 7 after a program that ended neither by 0B, "
+                              "65B nor a user break: not measured";
+    char back[256] = "";
+    printf("\n-- stop text wrapped at 80 columns --\n");
+    s_wrap_n = 0;
+    nd100x_stop_wrap(why, wrap_line, NULL);
+    CHECK(s_wrap_n == 2, "the 321B reason is two lines");
+    for (int i = 0; i < s_wrap_n; i++)
+    {
+        CHECK(strlen(s_wrap[i]) <= 80u, "a line is 80 columns at most");
+        CHECK(strncmp(s_wrap[i], "[STOP] ", 7) == 0, "each line starts [STOP]");
+        if (i > 0)
+        {
+            strcat(back, " ");
+        }
+        strcat(back, s_wrap[i] + 7);
+    }
+    CHECK(strcmp(back, why) == 0, "the lines hold the whole reason, word for word");
+    s_wrap_n = 0;
+    nd100x_stop_wrap("short", wrap_line, NULL);
+    CHECK(s_wrap_n == 1 && strcmp(s_wrap[0], "[STOP] short") == 0, "a short reason is one line");
+}
+
 int main(void)
 {
     printf("=== MON through ndmonlib in shell mode ===\n");
@@ -921,6 +959,7 @@ int main(void)
     test_1b_device0_command_line();
     test_310b_waits_for_line();
     test_shell_parity();
+    test_stop_wrap();
 
     /* Back to normal: the handler is gone again. */
     test_normal_mode_traps_to_level_14();

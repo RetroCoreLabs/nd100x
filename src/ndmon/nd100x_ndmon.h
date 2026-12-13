@@ -62,6 +62,11 @@ typedef struct Nd100MonGlue {
  * call. */
 void nd100_mon_glue_input_ended(Nd100MonGlue *glue);
 
+/* A stop reason in lines of at most 80 characters, each "[STOP] " and part of the text, broken at a
+ * space; line is called once per line. The run's stop notice uses it, so a reason is never cut off at
+ * the edge of an 80-column console. */
+void nd100x_stop_wrap(const char *text, void (*line)(void *arg, const char *s), void *arg);
+
 /* The monitor-call log of the console session (--mon-log=FILE, [runtime] mon_log = FILE): every
  * call of the program, its registers in and out, the words it read and wrote and its return, as
  * ndmonlib writes it (mon_call_log.h). Call after nd100x_ndmon_enable. 0: on; -1: the file could

@@ -85,16 +85,62 @@ static void ndmon_say(Nd100MonGlue *glue, const char *fmt, ...)
     va_end(ap);
 }
 
+/* The stop reason in lines of at most ND100X_STOP_COLUMNS characters, each starting "[STOP] ", broken
+ * at a space (a word longer than a line is cut where the line is full). The consoles are 80 columns
+ * wide; a longer line was cut off at the edge of the screen and the end of the reason was lost. */
+#define ND100X_STOP_COLUMNS 80u
+void nd100x_stop_wrap(const char *text, void (*line)(void *arg, const char *s), void *arg)
+{
+    static const char prefix[] = "[STOP] ";
+    const size_t room = ND100X_STOP_COLUMNS - (sizeof prefix - 1u);
+    char out[ND100X_STOP_COLUMNS + 1u];
+    while (*text == ' ')
+    {
+        text++;
+    }
+    do
+    {
+        size_t n = strlen(text);
+        if (n > room)
+        {
+            n = room;
+            while (n > 0u && text[n] != ' ')
+            {
+                n--;
+            }
+            if (n == 0u)
+            {
+                n = room;
+            }
+        }
+        (void)snprintf(out, sizeof out, "%s%.*s", prefix, (int)n, text);
+        line(arg, out);
+        text += n;
+        while (*text == ' ')
+        {
+            text++;
+        }
+    } while (*text != '\0');
+}
+
+static void stop_line(void *arg, const char *s)
+{
+    ndmon_say((Nd100MonGlue *)arg, "%s\n", s);
+}
+
 static void ndmon_stop(Nd100MonGlue *glue, uint16_t mon_number, const char *why, bool names_call)
 {
+    char reason[1024];
     if (names_call)
     {
-        ndmon_say(glue, "\n[STOP] %s\n", why ? why : "stopped");
+        (void)snprintf(reason, sizeof reason, "%s", why ? why : "stopped");
     }
     else
     {
-        ndmon_say(glue, "\n[STOP] MON %oB: %s\n", (unsigned)mon_number, why);
+        (void)snprintf(reason, sizeof reason, "MON %oB: %s", (unsigned)mon_number, why ? why : "stopped");
     }
+    ndmon_say(glue, "\n");
+    nd100x_stop_wrap(reason, stop_line, glue);
     /* The registers as the program had them at the MON (the call's parameters on the ND-100),
      * and P of the MON: what a call that is not carried out yet was asked to do. */
     ndmon_say(glue, "[STOP] at P=%06o: A=%06o D=%06o T=%06o X=%06o B=%06o L=%06o\n",
