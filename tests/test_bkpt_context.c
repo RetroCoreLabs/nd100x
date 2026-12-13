@@ -27,6 +27,10 @@
  *   - a user breakpoint inside the routine ends that step, and a continue after it does
  *     not stop at a temporary breakpoint the step had armed.
  *   - clearing the breakpoints of one source file leaves those of another source file.
+ *   - a [address] in a condition reads through the page table without the CPU's own
+ *     read: a page with no permission bits leaves PGS and the internal interrupt
+ *     detect register (IID) as they were, and the condition is an error, not 0
+ *     (BUGS.md D11); a mapped word is read and compared.
  *
  * The program, physical words, paging off, interrupt system on:
  *   level 0:  0: SAA 2      A = 2
@@ -47,6 +51,7 @@
 #include "cpu_types.h"
 #include "dap_server.h"
 #include "debugger.h"
+#include "expr_eval.h"
 
 // clang-format off
 #define OP_SAA_2   0170402
@@ -152,6 +157,24 @@ static void fixture_call(uint16_t return_op)
     mms_write_physical_memory(010, OP_SAA_5, true);
     mms_write_physical_memory(011, return_op, true);
     mms_write_physical_memory(012, OP_COPY_SX_DP, true);
+}
+
+/* fixture_call with paging on, page table 0 (the PT field of PCR_L0 is 0), MMS-1, 16-bit
+ * entries: page 0 -> physical page 0 (read, write, fetch; the program), page 1 (002000) ->
+ * physical page 2, which holds 001234 in its first word, page 5 (012000) an entry with no
+ * permission bits (not in memory). */
+#define PTE_RWF (UINT32_C(7) << 29)
+static void fixture_call_paged(void)
+{
+    fixture_call(OP_SKIP_RET);
+    g_reg->reg_STS = (uint16_t)(1u << STS_PAGING_ON);
+    mms_update_page_table_entry(0, 0, Four, PTE_RWF | 0);
+    mms_update_page_table_entry(0, 1, Four, PTE_RWF | 2);
+    mms_update_page_table_entry(0, 5, Four, 0);
+    mms_write_physical_memory(2u << 10, 01234, true);
+    gPGS = 0;
+    gIID = 0;
+    gPID = 0;
 }
 
 /* Step over the instruction at pc as the debugger front end does (next, instruction
@@ -297,6 +320,34 @@ int main(void)
     cpu_set_run_mode(CPU_RUNNING);
     cpu_run(20);
     CHECK(cpu_get_stop_reason() == STOP_REASON_NONE, "the breakpoint of A.PLNC at word 2 is gone");
+
+    /* ---- [address] in a condition: no guest fault, an error for an absent page (D11) ---- */
+    fixture_call_paged();
+    bkpt_manager_add(010, BP_TYPE_INSTRUCTION, "[012000] == 0", NULL, NULL);
+    cpu_run(20);
+    printf("  absent page: PGS=%06o IID=%06o stop=%d P=%06o A=%06o\n", gPGS, gIID,
+           (int)cpu_get_stop_reason(), gPC, gA);
+    CHECK(gPGS == 0, "a condition reading an absent page leaves PGS as it was");
+    CHECK(gIID == 0, "a condition reading an absent page raises no internal interrupt");
+    CHECK(cpu_get_stop_reason() == STOP_REASON_NONE,
+          "the condition is an error (the page is absent), so it does not stop as if [P] were 0");
+    CHECK(gPC == 3 && gA == 3, "the program ran on to the JMP at word 3");
+    {
+        const char *err = NULL;
+        gPGS = 0;
+        gIID = 0;
+        (void)expr_eval_value("[012000]", &err);
+        CHECK(err != NULL && strcmp(err, "address is not in memory or not in the page table") == 0,
+              "evaluating [012000] outside cpu_run returns (no longjmp) with the error text");
+        CHECK(gPGS == 0 && gIID == 0, "an evaluate of the absent page leaves PGS and IID");
+    }
+
+    fixture_call_paged();
+    bkpt_manager_add(010, BP_TYPE_INSTRUCTION, "[02000] == 01234", NULL, NULL);
+    cpu_run(20);
+    CHECK(cpu_get_stop_reason() == STOP_REASON_INSTRUCTION_BREAKPOINT && gPC == 010,
+          "a condition comparing a mapped word (002000 -> physical 004000) equal stops");
+    CHECK(gPGS == 0 && gIID == 0, "reading a mapped word leaves PGS and IID");
 
     printf("\n%d checks, %d failed\n", s_checks, s_failed);
     mms_destroy_paging_tables();

@@ -1311,7 +1311,7 @@ logged and the CPU does not stop (`src/cpu/cpu_bkpt.c` ~561-572). The condition 
 when the breakpoint is set (~292), so the client is never told. A silent run then looks like
 "the code was not reached". Open.
 
-### D11. A debugger read at a breakpoint stopped nd100x: "stack smashing detected"
+### D11. A debugger read at a breakpoint stopped nd100x: "stack smashing detected" (fixed)
 
 **Found by:** a live run of NOTIS-BG on a copy of D102 (`BIGDISK0-K-102.IMG`), 2026-12-12,
 `build/bin/nd100x --boot=smd --cputype=ND120CX --fpp=48 --port=4793`.
@@ -1332,7 +1332,25 @@ runs, and that path overwrites the stack. Not yet reproduced on its own; the cor
 `STA ,B -156` wrote 020104 through the alternative page table); `PCR` and `P` were answered, then
 `evaluate [020104]` got no answer and nd100x ended with the same "stack smashing detected". Both
 times the crashing request was a `[ ... ]` memory read while the CPU was stopped by the debugger;
-`[020104]` at an instruction breakpoint earlier the same day was answered. Open.
+`[020104]` at an instruction breakpoint earlier the same day was answered.
+
+**Cause:** the `[ ... ]` read in `src/cpu/expr_eval.c` was the CPU's own read
+(`mms_read_virtual_memory`). For a page whose entry has no permission bits it went through
+`mms_check_page_protection`, which updated PGS and called `mms_handle_pf` -> `cpu_interrupt(14,
+1 << 3)`; that sets IID and does `longjmp(ND100_CPU->trap)` (`src/cpu/cpu.c`). From a debugger
+request that jump leaves the debugger thread for the CPU thread's `setjmp` in `cpu_run`. A ring
+violation goes the same way through `mms_handle_mpv`. `src/debugger/debugger.c` already warns of
+this jump for its own reads (~1385, ~4155, ~5877). The carving session ran the case under gdb 4
+times of 4. Measured in `tests/test_bkpt_context.c` before the fix (paging on, page 5 with no
+permission bits, condition `[012000] == 0`): PGS 040005, IID 000010 after the breakpoint check.
+
+**Fix:** the read goes through `Dbg_ReadVirtualMemoryISpace` (`src/cpu/cpu_mms.c`): the same
+page table (PT field of the PCR of the current level), no PGS update, no interrupt, no jump. An
+address that is not mapped or not in memory is the error "address is not in memory or not in the
+page table": a breakpoint condition is then a condition error (logged, no stop, see D10), and
+`evaluate` answers the error. Test: PGS and IID stay 0, an evaluate outside `cpu_run` returns with
+the error, a mapped word compares equal and stops.
+
 
 ## Test suite
 

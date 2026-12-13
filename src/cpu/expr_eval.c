@@ -419,7 +419,20 @@ static uint16_t parse_primary(Parser *p)
         }
         if (!has_error(p))
         {
-            return (uint16_t)mms_read_virtual_memory(val, false);
+            /* The debugger's own read (cpu_mms.c, Dbg_ReadVirtualMemoryISpace): the same
+             * page table as the CPU's read with no alternative page table (the PT field of
+             * the PCR of the current level), but no PGS update, no page-fault or protection
+             * interrupt and no longjmp to the CPU's trap point. The CPU's own read
+             * (mms_read_virtual_memory) did all three from inside a breakpoint condition and
+             * gave 0 for an absent page; a longjmp from the debugger thread into the CPU
+             * thread's setjmp ended nd100x with "stack smashing detected" (BUGS.md D11). */
+            int word = Dbg_ReadVirtualMemoryISpace(val);
+            if (word < 0)
+            {
+                set_error(p, "address is not in memory or not in the page table");
+                return 0;
+            }
+            return (uint16_t)word;
         }
         return 0;
     }
