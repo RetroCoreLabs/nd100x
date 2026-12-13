@@ -123,6 +123,15 @@ void nd100_mon_glue_call(void *context, uint16_t mon_number);
  * mon_enter). */
 int nd100_mon_glue_protect_violation(Nd100MonGlue *glue, uint16_t pgs, char *why, size_t why_max);
 
+/* A page fault the program stopped at, given to SINTRAN III's level 14 routine as ndmonlib has it
+ * (mon_nd100_page_fault: a page in no active segment of the program after MON 205B function 0 made
+ * the debugger data segment its first one). pgs as above; at: the P the fault stopped at
+ * (cpu_get_memory_fault_stop). 1: the program is ended with ERROR 14, text holds the terminal lines;
+ * 0: not that case (the program stops as before); -1: that case and not measured, why says what.
+ * Without ndmonlib in the build: 0. On the thread that owns the SINTRAN state. */
+int nd100_mon_glue_page_fault(Nd100MonGlue *glue, uint16_t pgs, uint16_t at, char *text, size_t text_max,
+                              char *why, size_t why_max);
+
 /* Where ndmonlib writes the terminal bytes of a program (2B, 22B, 162B to the own terminal):
  * called once per byte. NULL leaves ndmonlib's own console (stdout). */
 typedef void (*Nd100xNdmonWriteChar)(void *ctx, int ch);

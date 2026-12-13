@@ -535,6 +535,31 @@ static int run_fault_call(void *arg)
     return 0;
 }
 
+/* A page fault the CPU stopped at, given to ndmonlib's level 14 routine (nd100_mon_glue_page_fault),
+ * on the thread that owns the SINTRAN state. */
+typedef struct RunPageFault
+{
+    Nd100MonGlue *glue;
+    uint16_t pgs;
+    uint16_t at;
+    int result;
+    char text[160];
+    char why[200];
+} RunPageFault;
+
+static int run_page_fault_call(void *arg)
+{
+    RunPageFault *f = (RunPageFault *)arg;
+    f->result = nd100_mon_glue_page_fault(f->glue, f->pgs, f->at, f->text, sizeof f->text, f->why, sizeof f->why);
+    return 0;
+}
+
+/* run_mon under another name, for the run loop, whose own variable is called run_mon */
+static int run_mon_enter(const Nd100RunRequest *req, int (*fn)(void *arg), void *arg)
+{
+    return run_mon(req, fn, arg);
+}
+
 /* true: taken, the program goes on; false: the program stops as before, with why (when not empty)
  * added to its stop text. */
 static bool run_fault_taken(const Nd100RunRequest *req, Nd100MonGlue *glue, char *why, size_t why_max)
@@ -784,7 +809,38 @@ static Nd100RunEnd run_bound(const Nd100RunRequest *req, Nd100RunResult *res)
     uint16_t fault_p = 0;
     uint32_t fault_address = 0;
     const uint16_t fault = cpu_get_memory_fault_stop(&fault_p, &fault_address);
+#ifdef ND100X_WITH_NDMON
+    const uint16_t fault_pgs = cpu_get_memory_fault_pgs(); /* 0 once the stop below is cleared */
+#endif
     cpu_set_privileged_stop(false);
+#ifdef ND100X_WITH_NDMON
+    if (fault == (1u << 3u) && end != ND100_RUN_ABORTED && run_mon.glue != NULL)
+    {
+        /* A page fault on a page in no active segment of the program (ndmonlib mon_nd100_page_fault:
+         * after MON 205B function 0). SINTRAN III VSX/500 L printed CR LF, "  ERROR 14 AT <P>;
+         * OUTSIDE SEGMENT BOUNDS", CR LF, "PAGE NO.:     100", CR LF, CR LF and the @ (lane 2,
+         * nd-lang docs/measurements/error-device-report-faults-lane2-2026-12-11.md section 3, probe
+         * ERDB; round28-lane2-2026-12-13.md section 1, DEBUGGER). The text carries the lines up to
+         * PAGE NO.; the host gives the line ends after it, as for ERROR 24. */
+        RunPageFault pf;
+        memset(&pf, 0, sizeof pf);
+        pf.glue = run_mon.glue;
+        pf.pgs = fault_pgs;
+        pf.at = fault_p;
+        if (run_mon_enter(req, run_page_fault_call, &pf) == 0)
+        {
+            if (pf.result == 1)
+            {
+                snprintf(res->text, sizeof res->text, "%s", pf.text);
+                return run_finish(req, res, ND100_RUN_FAULT, fault_p, handler_before, context_before);
+            }
+            if (pf.result < 0)
+            {
+                snprintf(fault_why, sizeof fault_why, "%s", pf.why);
+            }
+        }
+    }
+#endif
     if (fault != 0 && end != ND100_RUN_ABORTED)
     {
         /* What SINTRAN III prints is not measured: no program on lane 2 gave one of these. */

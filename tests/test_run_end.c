@@ -284,6 +284,34 @@ static void make_prog(const char *path, const uint16_t *words, uint16_t n)
     fclose(f);
 }
 
+/* ---- MON 205B function 0: ERROR 14 OUTSIDE SEGMENT BOUNDS at the return (ndmonlib mon_205B_Debug.c) ----
+ * Lane 2 (nd-lang docs/measurements/round28-lane2-2026-12-13.md section 1, DEBUGGER:PROG, and
+ * error-device-report-faults-lane2-2026-12-11.md section 3, probe ERDB): function 0 makes the debugger
+ * data segment the program's first active segment, the call comes back at P+2, and the fetch there
+ * finds page 0 in no segment: "  ERROR 14 AT <P+2>; OUTSIDE SEGMENT BOUNDS", "PAGE NO.:     100".
+ * SAA 0, SAT 0, MON 205B at 2, MON 0B: the fault at 4. */
+static void debug_call_error14(const char *root)
+{
+    static const uint16_t words[] = {0170400, 0171000, 0153205, 0153000};
+    char path[600];
+    snprintf(path, sizeof path, "%s/DEBUGT.PROG", root);
+    make_prog(path, words, 4);
+    static const Mode modes[] = {NO_HANDLER, HOST_HANDLER};
+    for (int m = 0; m < 2; m++)
+    {
+        Nd100RunResult res;
+        alarm(10);
+        const Nd100RunEnd end = run(path, modes[m], &res);
+        alarm(0);
+        printf("  205B: end %d text '%s'\n", (int)end, res.text);
+        check(end == ND100_RUN_FAULT &&
+                  strcmp(res.text, "\n  ERROR 14 AT      4; OUTSIDE SEGMENT BOUNDS\nPAGE NO.:     100") == 0,
+              m == 0 ? "205B function 0: ERROR 14 AT 4, PAGE NO. 100 at the return's fetch"
+                     : "the same with the host's monitor call handler");
+    }
+    unlink(path);
+}
+
 /* A :PROG whose header asks for a Bank 2 the file does not hold: words 4 to 7 all 0 (Bank 2 0..0,
  * word 6 0), the file ending after Bank 1, as (SYSTEM)MAC:PROG of the owner's test root (93696
  * bytes: the header block and Bank 1 045000B..177777B). SINTRAN III VSX/500 L reads Bank 2, gets
@@ -832,6 +860,7 @@ int main(void)
     prog_bank2_not_on_file(root);
     binary_memory();
     rt_image(); /* last: its fault writes a dump, which the dump checks above do not expect */
+    debug_call_error14(root);
 
     pthread_mutex_lock(&g_thread.lock);
     g_thread.quit = 1;

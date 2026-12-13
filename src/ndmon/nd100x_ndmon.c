@@ -612,6 +612,22 @@ int nd100_mon_glue_protect_violation(Nd100MonGlue *glue, uint16_t pgs, char *why
     return r;
 }
 
+int nd100_mon_glue_page_fault(Nd100MonGlue *glue, uint16_t pgs, uint16_t at, char *text, size_t text_max,
+                              char *why, size_t why_max)
+{
+    Nd100Cpu *const before = cpu_bound();
+    if (glue && glue->cpu)
+    {
+        (void)cpu_bind(glue->cpu);
+    }
+    MonContext ctx;
+    memset(&ctx, 0, sizeof ctx);
+    ctx.session = glue ? glue->session : NULL; /* NULL: the console session */
+    const int r = mon_nd100_page_fault(&ctx, pgs, at, text, text_max, why, why_max);
+    (void)cpu_bind(before);
+    return r;
+}
+
 /* The pages of a reentrant subsystem (nd100x_ndmon.h): the same page-table hooks as 323B has, so the
  * segment is put in memory once (ndmon_segment_in_memory) and a write into one of its pages gets the
  * program its own copy (ndmon_pit_write keeps the program's own page for ndmon_page_own_copy). */
@@ -1009,6 +1025,19 @@ int nd100_mon_glue_protect_violation(Nd100MonGlue *glue, uint16_t pgs, char *why
     (void)pgs;
     (void)why;
     (void)why_max;
+    return 0;
+}
+
+int nd100_mon_glue_page_fault(Nd100MonGlue *glue, uint16_t pgs, uint16_t at, char *text, size_t text_max,
+                              char *why, size_t why_max)
+{
+    (void)glue;
+    (void)pgs;
+    (void)at;
+    (void)text_max;
+    (void)why_max;
+    text[0] = '\0';
+    why[0] = '\0';
     return 0;
 }
 
