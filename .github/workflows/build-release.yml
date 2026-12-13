@@ -77,6 +77,9 @@ jobs:
             external/nd500x \
             external/ndmonlib \
             template-glass/external/ndtermx
+          # ndmonlib's XMSG kernel tables live in libxmsg (ndmonlib BUGS.md M131): its
+          # external/libxmsg, and only that one of ndmonlib's submodules.
+          git -C external/ndmonlib submodule update --init external/libxmsg
 
       - name: Show toolchain versions
         run: |
@@ -216,6 +219,9 @@ jobs:
             external/Musashi \
             external/nd500x \
             external/ndmonlib
+          # ndmonlib's XMSG kernel tables live in libxmsg (ndmonlib BUGS.md M131): its
+          # external/libxmsg, and only that one of ndmonlib's submodules.
+          git -C external/ndmonlib submodule update --init external/libxmsg
 
       - name: Configure (Debug, -Werror, ASan + UBSan)
         run: |
@@ -561,6 +567,9 @@ jobs:
             external/nd500x \
             external/ndmonlib \
             template-glass/external/ndtermx
+          # ndmonlib's XMSG kernel tables live in libxmsg (ndmonlib BUGS.md M131): its
+          # external/libxmsg, and only that one of ndmonlib's submodules.
+          git -C external/ndmonlib submodule update --init external/libxmsg
 
       - name: Show toolchain versions
         run: |
