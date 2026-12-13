@@ -22,6 +22,8 @@
 
 #include <stdbool.h>
 
+#include "nd_printf.h"
+
 /// @brief Subsystem a message belongs to. Each has its own minimum level.
 typedef enum
 {
@@ -96,7 +98,7 @@ static inline bool Log_IsEnabled(LogCategory cat, LogLevel lvl)
  * @param ... Arguments consumed by the conversions in fmt.
  */
 void log_write(LogCategory cat, LogLevel lvl, const char *fmt, ...)
-    __attribute__((format(printf, 3, 4)));
+    ND_PRINTF_FUNC(3, 4);
 
 /**
  * @brief Set the minimum level of one category.

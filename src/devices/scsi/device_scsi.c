@@ -33,6 +33,7 @@
 #include "../devices_types.h"
 #include "../devices_protos.h"
 #include "nd3201_autoload_rom.h"
+#include "nd_printf.h"
 
 
 /* Read by the NCR 5386 port (ncr5386.c, vendored, not edited). The frontend
@@ -83,7 +84,7 @@ typedef struct
 } SCSIData;
 
 
-static void scsi_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+static void scsi_log(const char *fmt, ...) ND_PRINTF_FUNC(1, 2);
 
 static void scsi_log(const char *fmt, ...)
 {

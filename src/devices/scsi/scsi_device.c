@@ -22,6 +22,7 @@
 
 #include "../devices_types.h"
 #include "../devices_protos.h"
+#include "nd_printf.h"
 
 static void scsi_target_report_condition(SCSITarget *t, uint8_t sense_key, uint16_t sense_key_code,
                                          const SCSISenseData *data);
@@ -70,7 +71,7 @@ uint32_t scsi_device_scsi_get_u32_be(const uint8_t *buf)
 
 
 static void scsi_target_log(SCSITarget *t, const char *fmt, ...)
-    __attribute__((format(printf, 2, 3)));
+    ND_PRINTF_FUNC(2, 3);
 
 static void scsi_target_log(SCSITarget *t, const char *fmt, ...)
 {

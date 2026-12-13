@@ -25,6 +25,7 @@
 
 #include "../devices_types.h"
 #include "../devices_protos.h"
+#include "nd_printf.h"
 
 
 /* Sense keys this drive uses beyond those in scsi_device.h (SCSI-2 table 69;
@@ -122,7 +123,7 @@ static const uint8_t tdc_default_vendor[TDC_MODE_VENDOR_BYTES] = {
 
 
 static void tdc_log(SCSITapeDevice *tape, const char *fmt, ...)
-    __attribute__((format(printf, 2, 3)));
+    ND_PRINTF_FUNC(2, 3);
 
 static void tdc_log(SCSITapeDevice *tape, const char *fmt, ...)
 {

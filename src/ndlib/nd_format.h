@@ -36,6 +36,8 @@
 #include <stddef.h>
 #include <stdio.h>
 
+#include "nd_printf.h"
+
 /*
  * Compile-time check that the argument is an array and not a pointer. An array
  * and a pointer to its first element have different types; a pointer compares
@@ -88,7 +90,7 @@
  * @return true if the whole string fitted, false on truncation or error.
  */
 static inline bool nd_format_checked(char *buf, size_t size, const char *fmt, ...)
-    __attribute__((format(printf, 3, 4)));
+    ND_PRINTF_FUNC(3, 4);
 
 static inline bool nd_format_checked(char *buf, size_t size, const char *fmt, ...)
 {

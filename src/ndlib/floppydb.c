@@ -175,7 +175,7 @@ typedef struct
 
 /* Append printf-style text to a growing buffer. Sets t->failed on no memory. */
 #if defined(__GNUC__) || defined(__clang__)
-__attribute__((format(printf, 2, 3)))
+ND_PRINTF_FUNC(2, 3)
 #endif
 static void fdb_text_add(FdbText *t, const char *fmt, ...)
 {

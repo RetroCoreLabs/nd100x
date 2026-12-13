@@ -22,10 +22,11 @@
 
 #include "../devices_types.h"
 #include "../devices_protos.h"
+#include "nd_printf.h"
 
 
 static void scsihdd_log(SCSIHDDDevice *hdd, const char *fmt, ...)
-    __attribute__((format(printf, 2, 3)));
+    ND_PRINTF_FUNC(2, 3);
 
 static void scsihdd_log(SCSIHDDDevice *hdd, const char *fmt, ...)
 {

@@ -46,6 +46,10 @@ option(ND100X_CPU_LOCAL "As many ND-100 CPUs as the host makes, instead of one i
 if(WIN32)
     set(PLATFORM_WINDOWS TRUE)
     message(STATUS "Building for Windows")
+    # printf, snprintf, vsnprintf ... are MinGW's own C99 ones, not msvcrt.dll's, which knows no
+    # %zu, %lld or %hhu. Set before every add_subdirectory, so it reaches every target.
+    # src/ndlib/nd_printf.h ND_PRINTF_FUNC checks formats against this printf.
+    add_compile_definitions(__USE_MINGW_ANSI_STDIO=1)
     # Force-disable the debugger on Windows until libdap and libsymbols have
     # their own Windows ports — without those backends the debugger module
     # has no implementation to call into. Removing this override will work

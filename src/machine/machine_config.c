@@ -14,6 +14,7 @@
  */
 
 #include "machine_config.h"
+#include "nd_printf.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -331,7 +332,7 @@ typedef enum
 } SectionKind;
 
 static int mc_err(char *err, size_t errlen, const char *path, int line, const char *fmt, ...)
-    __attribute__((format(printf, 5, 6)));
+    ND_PRINTF_FUNC(5, 6);
 
 static int mc_err(char *err, size_t errlen, const char *path, int line, const char *fmt, ...)
 {

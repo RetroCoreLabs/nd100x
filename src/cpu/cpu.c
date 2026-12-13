@@ -96,7 +96,7 @@ static uint64_t throttle_get_ns(void)
  *         so the caller needs no length check of its own.
  */
 static int line_append(char *buf, size_t size, int at, const char *fmt, ...)
-    __attribute__((format(printf, 4, 5)));
+    ND_PRINTF_FUNC(4, 5);
 
 static int line_append(char *buf, size_t size, int at, const char *fmt, ...)
 {

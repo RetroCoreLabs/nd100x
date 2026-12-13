@@ -25,6 +25,7 @@
  */
 
 #include "dma_control_blocks.h"
+#include "nd_printf.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -47,7 +48,7 @@
 static void dma_control_blocks_dma_write(DMAControlBlocks *dma_cb, uint32_t address, uint16_t data);
 static int dma_control_blocks_dma_read(DMAControlBlocks *dma_cb, uint32_t address);
 static void dma_control_blocks_log(DMAControlBlocks *dma_cb, const char *format, ...)
-    __attribute__((format(printf, 2, 3)));
+    ND_PRINTF_FUNC(2, 3);
 
 void dmacb_init(DMAControlBlocks *dcbs, struct Device *hdlc_device)
 {

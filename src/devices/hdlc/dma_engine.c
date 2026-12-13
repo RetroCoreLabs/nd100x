@@ -25,6 +25,7 @@
  */
 
 #include "dma_engine.h"
+#include "nd_printf.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -46,7 +47,7 @@
 static void dma_engine_clear_dma_command(DMAEngine *);
 static int dma_engine_dma_read(DMAEngine *, uint32_t);
 static void dma_engine_dma_write(DMAEngine *, uint32_t, uint16_t);
-static void dma_engine_log(DMAEngine *, const char *, ...) __attribute__((format(printf, 2, 3)));
+static void dma_engine_log(DMAEngine *, const char *, ...) ND_PRINTF_FUNC(2, 3);
 static void dma_engine_on_set_interrupt_bit(DMAEngine *, uint8_t);
 
 

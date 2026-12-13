@@ -23,6 +23,7 @@
  * more than it saves.
  */
 #include "machine_config_json.h"
+#include "nd_printf.h"
 
 #include <stdio.h>
 #include <stdarg.h>
@@ -40,7 +41,7 @@ typedef struct
     int overflow;
 } Sink;
 
-static void put(Sink *s, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+static void put(Sink *s, const char *fmt, ...) ND_PRINTF_FUNC(2, 3);
 
 static void put(Sink *s, const char *fmt, ...)
 {
