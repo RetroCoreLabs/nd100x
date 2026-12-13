@@ -255,9 +255,37 @@ static void test_two_bank_load(void)
         unlink(p);
     }
 
-    /* Truncated Bank 2 (the file holds its first words, not all of them): still an error, not a
-     * short load passed off as good. What SINTRAN does with a Bank 2 cut in the middle of a
-     * page run was not measured. */
+    /* A Bank 2 cut in the middle at a page boundary: the file holds page 64 (Bank 2 words 0..)
+     * and ends there, while Bank 2 needs a page after it. SINTRAN III VSX/500 L gives warning
+     * 310B and starts the program as a 1-bank program: measured on lane 2 with
+     * INST-ENCRYPT-A01:PROG, 73 whole pages, Bank 2 000000B..062652B (load_prog.c,
+     * prog_load_bank2). Nothing is written. */
+    p = make_prog_two_bank(0101, 0100, 0102, b1, 040, 043, b2);
+    if (p)
+    {
+        /* Last Bank 2 (header word 5, byte 10) = 040 + 2000B: 1025 words, to byte 0x20A02. */
+        FILE *hf = fopen(p, "r+b");
+        CHECK(hf != NULL, "reopen");
+        if (hf)
+        {
+            fseek(hf, 10, SEEK_SET);
+            put_be16(hf, 040 + 02000);
+            fclose(hf);
+        }
+        CHECK(truncate(p, 0x20800) == 0, "truncate");
+    }
+    g_writes = 0;
+    CHECK(p && prog_load_bank2(p, 0x10000u, false) == PROG_BANK2_NOT_ON_FILE && g_writes == 0,
+          "Bank 2 needs a page past the file's last page: PROG_BANK2_NOT_ON_FILE, nothing written");
+    CHECK(strcmp(prog_last_error(), PROG_BANK2_NOT_ON_FILE_TEXT) == 0,
+          "the text is SINTRAN's error 310B: %s", prog_last_error());
+    if (p)
+    {
+        unlink(p);
+    }
+
+    /* Truncated Bank 2 inside the file's own last page (copied off its disc by its length):
+     * still an error, not a short load passed off as good. */
     p = make_prog_two_bank(0101, 0100, 0102, b1, 040, 043, b2);
     if (p)
     {

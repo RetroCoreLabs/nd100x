@@ -39,6 +39,20 @@ int main(void)
             printf("FAIL: 140133 is '%s'\n", text);
             failed++;
         }
+        /* Register codes are bits 0-3 (ND-06.014.2A section 3.3.4, page 176): 150102B is
+         * TRR LMP, 150122B (bit 4 set) is no instruction, as in the CPU's table. */
+        disasm_op_to_str(text, sizeof text, 0150102);
+        if (strcmp(text, "TRR LMP") != 0)
+        {
+            printf("FAIL: 150102 is '%s'\n", text);
+            failed++;
+        }
+        disasm_op_to_str(text, sizeof text, 0150122);
+        if (strcmp(text, "UNDEF") != 0)
+        {
+            printf("FAIL: 150122 is '%s'\n", text);
+            failed++;
+        }
     }
     printf("disasm: %d failed\n", failed);
     return failed ? 1 : 0;

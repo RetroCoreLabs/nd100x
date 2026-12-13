@@ -274,7 +274,7 @@ int prog_load(const char *filename, bool verbose)
  * phys_base + lastBank2, from file offset 0x20200 (no header there, see the layout at
  * the top). The caller maps virtual page n of the alternative page table onto physical
  * page (phys_base >> 10) + n. Returns the number of words written, 0 for a 1-bank
- * file, PROG_BANK2_NOT_ON_FILE when the file ends before the first Bank 2 page (nothing
+ * file, PROG_BANK2_NOT_ON_FILE when a page Bank 2 needs is past the file's last page (nothing
  * written; prog_last_error() gives SINTRAN's warning 310B), -1 on an error (open, short
  * header, seek, truncated bank).
  */
@@ -305,10 +305,18 @@ int prog_load_bank2(const char *filename, uint32_t phys_base, bool verbose)
      * error return 013766B..013774B compare the error with 22B (NO SUCH PAGE); when equal they
      * load 310B and give MON 64B at 013721B, "WARNING; NO SUCH PAGE IN DATA BANK, PROGRAM STARTS
      * AS 1-BANK" (SINTRAN's error text 310B), and go on at 013742B, where a file with no Bank 2
-     * goes on too. Read from the code, not run on lane 2. The page that holds the first Bank 2
-     * word is page 64 (bytes 0x20000..0x207FF, the word at 0x20200); a file that ends at or
-     * before 0x20000 has none of it. A file that ends inside Bank 2 falls to load_bank below
-     * and is refused: what SINTRAN does with a Bank 2 cut in the middle was not measured. */
+     * goes on too. Read from the code. The page that holds the first Bank 2 word is page 64
+     * (bytes 0x20000..0x207FF, the word at 0x20200).
+     * A Bank 2 cut in the middle gets the same warning. Measured on lane 2 (SINTRAN III VSX/500 L
+     * on nd100x, 2026-12-13, sintranx BUGS S85 round 14): INST-ENCRYPT-A01:PROG, 149504 bytes
+     * (73 whole pages), Bank 2 000000B..062652B (needs bytes to 0x2CD56): SINTRAN printed
+     * "WARNING; NO SUCH PAGE IN DATA BANK, PROGRAM STARTS AS 1-BANK" and ran it (ESCAPE gave
+     * USER BREAK AT 145B). So a Bank 2 that needs a page past the file's last page is not loaded
+     * and the program starts as a 1-bank program. Not measured: whether SINTRAN reads the Bank 2
+     * pages that are on the file before it gives the warning; with 1 bank they are not mapped,
+     * so nothing is written here. A file that ends inside its own last page (copied off its disc
+     * by its length, not by its pages) still falls to load_bank below and is refused with the
+     * words-short text. */
     if (fseek(f, 0, SEEK_END) != 0)
     {
         LOG(LOG_CAT_LOADER, LOG_ERROR, "PROG load: cannot find the length of '%s'\n", filename);
@@ -316,11 +324,15 @@ int prog_load_bank2(const char *filename, uint32_t phys_base, bool verbose)
         return -1;
     }
     const long file_bytes = ftell(f);
-    if (file_bytes >= 0 && file_bytes <= (long)(PROG_BANK2_DATA_OFFSET & ~0x7FF))
+    /* Bytes Bank 2 needs, and the end of the file's last page (pages of 1K words, 2048 bytes). */
+    const long need_bytes =
+        (long)PROG_BANK2_DATA_OFFSET + 2L * ((long)hdr.lastBank2 - (long)hdr.firstBank2 + 1L);
+    const long page_end = (file_bytes + 0x7FFL) & ~0x7FFL;
+    if (file_bytes >= 0 && page_end < need_bytes)
     {
         LOG(LOG_CAT_LOADER, LOG_INFO,
-            "PROG load: '%s' asks for Bank 2 %06o..%06o and ends at byte %ld, before its first "
-            "page: started as a 1-bank program (SINTRAN error 310B)\n",
+            "PROG load: '%s' asks for Bank 2 %06o..%06o and ends at byte %ld, a page short of "
+            "it: started as a 1-bank program (SINTRAN error 310B)\n",
             filename, (unsigned)hdr.firstBank2, (unsigned)hdr.lastBank2, file_bytes);
         snprintf(s_last_error, sizeof s_last_error, "%s", PROG_BANK2_NOT_ON_FILE_TEXT);
         fclose(f);

@@ -1186,6 +1186,15 @@ static uint16_t decode_150k(uint16_t instr)
     case 0150100: /* TRR */
     case 0150200: /* MCL */
     case 0150300: /* MST */
+        /* The register code is bits 0-3: ND-06.014.2A ND-100 Reference Manual section 3.3.4,
+         * register table on page 176, lists codes 0 to 17B only. A word with bit 4 or 5 set
+         * (150122B, say) names no register in that table, and the CPU's instruction table
+         * (cpu_instr.c, mask 0xFFF0 at 150000B..150300B) has no entry for it: UNDEF, not
+         * "TRR LMP". */
+        if ((instr & 0x0030) != 0)
+        {
+            return instr;
+        }
         return instr & (0xFFFF << 6);
     default:
         break;
