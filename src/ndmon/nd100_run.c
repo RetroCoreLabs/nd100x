@@ -666,6 +666,10 @@ static int run_poll(const Nd100RunRequest *req)
     gT = poll.ctx.escape_t;
     gX = poll.ctx.escape_x;
     gL = poll.ctx.escape_l;
+    if (poll.ctx.escape_set_d)
+    {
+        gD = poll.ctx.escape_d;   /* ESCAPE in MONED: D as ETCI left it (ndmonlib MonContext.escape_set_d) */
+    }
     gPC = poll.ctx.escape_p;
     return 1;
 }

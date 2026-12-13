@@ -439,6 +439,12 @@ static void glue_call(Nd100MonGlue *glue, uint16_t mon_number)
         gT = ctx.escape_t;
         gX = ctx.escape_x;
         gL = ctx.escape_l;
+        if (ctx.escape_set_d)
+        {
+            /* ESCAPE while MONED read device 0: D as MONED's ETCI left it, 026125B (ndmonlib
+             * MonContext.escape_set_d; nd-lang probe MPAC on lane 2) */
+            gD = ctx.escape_d;
+        }
         gPC = ctx.escape_p;
         return;
     }
