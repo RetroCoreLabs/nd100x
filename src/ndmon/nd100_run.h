@@ -247,6 +247,10 @@ int nd100_run_machine_start(const Nd100MachineSettings *s, char *why, size_t why
 /* Take the machine down again (machine_cleanup). With ND100X_CPU_LOCAL nothing: free the CPUs. */
 void nd100_run_machine_stop(void);
 
+/* An empty line, then reason in lines of at most 80 characters, each "[STOP] " and part of it, broken
+ * at a space, each ending in a new line: the stop text a run gives back (Nd100RunResult.text). */
+void nd100_run_stop_text(char *out, size_t size, const char *reason);
+
 #ifdef __cplusplus
 }
 #endif

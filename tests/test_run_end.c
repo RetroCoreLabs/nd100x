@@ -447,6 +447,21 @@ static void rt_image(void)
     img.high = 02001;
     check(nd100_run_load_rt(&img, why, sizeof why) == ND100_LOAD_ARMED, "loads a third time");
     check(nd100_run_execute(&req, &res) == ND100_RUN_FAULT, "a store to page 0, outside the segment's words: a fault");
+    check(strncmp(res.text, "\n[STOP] ", 8) == 0, "the fault's stop text starts with an empty line and [STOP]");
+    {
+        /* a long fault reason in lines of 80 columns at most, each "[STOP] " (nd100_run_stop_text) */
+        char text[512];
+        nd100_run_stop_text(text, sizeof text,
+                            "page fault at P=002001B, address 001777B: the program's page table has no page "
+                            "for this address in the segment it runs in");
+        int lines = 0;
+        int ok = text[0] == '\n';
+        for (char *p = text + 1, *e; *p && (e = strchr(p, '\n')) != NULL; p = e + 1, lines++)
+        {
+            ok = ok && (size_t)(e - p) <= 80u && strncmp(p, "[STOP] ", 7) == 0;
+        }
+        check(ok && lines == 2, "a fault reason of 128 characters is two lines of 80 columns at most");
+    }
 
     /* Started again (REPEAT, MONYJ): P := start, the memory and the other registers as the run
      * left them. MIN 3 counts word 2003B, LDA 2 reads it, MON 0B. */

@@ -19,6 +19,8 @@
 #ifndef ND100X_NDMON_H
 #define ND100X_NDMON_H
 
+#include <stdio.h>
+#include <string.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -62,10 +64,44 @@ typedef struct Nd100MonGlue {
  * call. */
 void nd100_mon_glue_input_ended(Nd100MonGlue *glue);
 
-/* A stop reason in lines of at most 80 characters, each "[STOP] " and part of the text, broken at a
- * space; line is called once per line. The run's stop notice uses it, so a reason is never cut off at
- * the edge of an 80-column console. */
-void nd100x_stop_wrap(const char *text, void (*line)(void *arg, const char *s), void *arg);
+/* The stop reason in lines of at most ND100X_STOP_COLUMNS characters, each starting "[STOP] ", broken
+ * at a space (a word longer than a line is cut where the line is full). The consoles are 80 columns
+ * wide; a longer line was cut off at the edge of the screen and the end of the reason was lost. */
+#define ND100X_STOP_COLUMNS 80u
+static inline void nd100x_stop_wrap(const char *text, void (*line)(void *arg, const char *s), void *arg)
+{
+    static const char prefix[] = "[STOP] ";
+    const size_t room = ND100X_STOP_COLUMNS - (sizeof prefix - 1u);
+    char out[ND100X_STOP_COLUMNS + 1u];
+    while (*text == ' ')
+    {
+        text++;
+    }
+    do
+    {
+        size_t n = strlen(text);
+        if (n > room)
+        {
+            n = room;
+            while (n > 0u && text[n] != ' ')
+            {
+                n--;
+            }
+            if (n == 0u)
+            {
+                n = room;
+            }
+        }
+        (void)snprintf(out, sizeof out, "%s%.*s", prefix, (int)n, text);
+        line(arg, out);
+        text += n;
+        while (*text == ' ')
+        {
+            text++;
+        }
+    } while (*text != '\0');
+}
+
 
 /* The monitor-call log of the console session (--mon-log=FILE, [runtime] mon_log = FILE): every
  * call of the program, its registers in and out, the words it read and wrote and its return, as

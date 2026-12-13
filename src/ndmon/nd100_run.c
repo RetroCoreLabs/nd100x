@@ -27,6 +27,35 @@
 #include "ndlib_types.h"
 #include "ndlib_protos.h"
 
+/* A stop text for res->text: an empty line, then the reason in lines of at most 80 characters, each
+ * "[STOP] " and part of the reason (nd100x_stop_wrap), each ending in a new line. */
+typedef struct StopText
+{
+    char *out;
+    size_t size;
+} StopText;
+
+static void stop_text_line(void *arg, const char *s)
+{
+    StopText *t = (StopText *)arg;
+    const size_t n = strlen(t->out);
+    if (n + 1u < t->size)
+    {
+        (void)snprintf(t->out + n, t->size - n, "%s\n", s);
+    }
+}
+
+void nd100_run_stop_text(char *out, size_t size, const char *reason)
+{
+    StopText t = {out, size};
+    if (size == 0u)
+    {
+        return;
+    }
+    (void)snprintf(out, size, "\n");
+    nd100x_stop_wrap(reason, stop_text_line, &t);
+}
+
 #ifdef ND100X_WITH_NDMON
 #include <ndmon/mon_file_table.h>
 #include <ndmon/mon_session.h>
@@ -755,11 +784,13 @@ static Nd100RunEnd run_bound(const Nd100RunRequest *req, Nd100RunResult *res)
     if (fault != 0 && end != ND100_RUN_ABORTED)
     {
         /* What SINTRAN III prints is not measured: no program on lane 2 gave one of these. */
-        snprintf(res->text, sizeof res->text, "\n[STOP] %s at P=%06oB, address %06oB%s%s\n",
+        char reason[sizeof fault_why + 80];
+        snprintf(reason, sizeof reason, "%s at P=%06oB, address %06oB%s%s",
                  fault == (1u << 3u)   ? "page fault"
                  : fault == (1u << 2u) ? "protect violation"
                                        : "memory out of range",
                  (unsigned)fault_p, (unsigned)fault_address, fault_why[0] ? ": " : "", fault_why);
+        nd100_run_stop_text(res->text, sizeof res->text, reason);
         return run_finish(req, res, ND100_RUN_FAULT, fault_p, handler_before, context_before);
     }
     if (priv && end != ND100_RUN_ABORTED)

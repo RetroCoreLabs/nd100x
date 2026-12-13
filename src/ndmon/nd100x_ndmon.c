@@ -85,44 +85,6 @@ static void ndmon_say(Nd100MonGlue *glue, const char *fmt, ...)
     va_end(ap);
 }
 
-/* The stop reason in lines of at most ND100X_STOP_COLUMNS characters, each starting "[STOP] ", broken
- * at a space (a word longer than a line is cut where the line is full). The consoles are 80 columns
- * wide; a longer line was cut off at the edge of the screen and the end of the reason was lost. */
-#define ND100X_STOP_COLUMNS 80u
-void nd100x_stop_wrap(const char *text, void (*line)(void *arg, const char *s), void *arg)
-{
-    static const char prefix[] = "[STOP] ";
-    const size_t room = ND100X_STOP_COLUMNS - (sizeof prefix - 1u);
-    char out[ND100X_STOP_COLUMNS + 1u];
-    while (*text == ' ')
-    {
-        text++;
-    }
-    do
-    {
-        size_t n = strlen(text);
-        if (n > room)
-        {
-            n = room;
-            while (n > 0u && text[n] != ' ')
-            {
-                n--;
-            }
-            if (n == 0u)
-            {
-                n = room;
-            }
-        }
-        (void)snprintf(out, sizeof out, "%s%.*s", prefix, (int)n, text);
-        line(arg, out);
-        text += n;
-        while (*text == ' ')
-        {
-            text++;
-        }
-    } while (*text != '\0');
-}
-
 static void stop_line(void *arg, const char *s)
 {
     ndmon_say((Nd100MonGlue *)arg, "%s\n", s);
