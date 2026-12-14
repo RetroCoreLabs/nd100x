@@ -410,6 +410,77 @@ static void prog_two_bank_starts_with_ptm(const char *root)
     unlink(path);
 }
 
+/* Write a :PROG: start 0, Bank 1 words 0..n1-1; with b2 != NULL a Bank 2 of n2 words from 0. */
+static void make_prog_banks(const char *path, const uint16_t *b1, unsigned n1, const uint16_t *b2, unsigned n2)
+{
+    FILE *f = fopen(path, "wb");
+    if (!f)
+    {
+        perror(path);
+        return;
+    }
+    const uint16_t hdr[7] = {0, 0, 0, (uint16_t)(n1 - 1u), b2 ? 0u : 0xFFFFu, b2 ? (uint16_t)(n2 - 1u) : 0u, 0};
+    for (int i = 0; i < 7; i++)
+    {
+        put_be16(f, hdr[i]);
+    }
+    while (ftell(f) < 512L)
+    {
+        fputc(0, f);
+    }
+    for (unsigned i = 0; i < n1; i++)
+    {
+        put_be16(f, b1[i]);
+    }
+    if (b2)
+    {
+        while (ftell(f) < 0x20200L)
+        {
+            fputc(0, f);
+        }
+        for (unsigned i = 0; i < n2; i++)
+        {
+            put_be16(f, b2[i]);
+        }
+    }
+    while (ftell(f) % 2048L != 0)
+    {
+        fputc(0, f);
+    }
+    fclose(f);
+}
+
+/* The memory a :PROG finds: what the programs before it on the terminal left, in Bank 1 and in Bank 2,
+ * outside the words its own file loads. Lane 2 (SINTRAN III VSX/500 L on nd100x, nd-lang probes FL1, FL2,
+ * RD1, RD2, PP1, PP2, docs/measurements/test-system-layout-2026-12-13.md lane C round 4): after FL1 and
+ * FL2 had filled both banks, RD1 and RD2 read the fill in every page 1-77B, PP1 and PP2 the words of
+ * their own pages below and above what their files hold. Here W2 writes 033333B to Bank 2 and 044444B
+ * to Bank 1 at 12000B and R2 reads both back.
+ * (A 1-bank :PROG after MON 33B: open in BUGS.md, see machine_prog_map_two_bank.) */
+static void prog_memory_kept(const char *root)
+{
+    char path[600];
+    Nd100RunResult res;
+    uint16_t regs[8];
+    static const uint16_t w2[] = {0054007, 0044007, 0006000, 0174000, 0044005, 0006000, 0153000,
+                                  0012000, 0033333, 0044444};
+    static const uint16_t r2[] = {0054005, 0046000, 0174000, 0052000, 0153000, 0012000};
+    static const uint16_t zero[] = {0};
+    snprintf(path, sizeof path, "%s/W2.PROG", root);
+    make_prog_banks(path, w2, 10, zero, 1);
+    check(run(path, NO_HANDLER, &res) == ND100_RUN_ENDED, "W2:PROG ends with MON 0B");
+    snprintf(path, sizeof path, "%s/R2.PROG", root);
+    make_prog_banks(path, r2, 6, zero, 1);
+    check(run(path, NO_HANDLER, &res) == ND100_RUN_ENDED, "R2:PROG ends with MON 0B");
+    nd100_run_registers(regs);
+    check(regs[3] == 033333u, "Bank 2 kept the word the program before wrote (lane 2, FL2 then RD2)");
+    check(regs[2] == 044444u, "Bank 1 kept the word the program before wrote (lane 2, FL1 then RD1)");
+    unlink(path);
+    snprintf(path, sizeof path, "%s/W2.PROG", root);
+    unlink(path);
+
+}
+
 static void start_registers_and_subsystem(const char *root)
 {
     char path[600], why[512];
@@ -753,10 +824,13 @@ int main(void)
     }
 
     {
-        /* A program after one that used all of memory finds it zero */
+        /* A program after one that used memory finds it as that program left it, outside the words
+         * its own file loads (lane 2, nd-lang probes FL1/RD1 and FL2/RD2, lane C round 4 of
+         * docs/measurements/test-system-layout-2026-12-13.md); a new terminal memory is
+         * nd100_run_load_empty. Word 0 is the loaded program's own. */
         Nd100Loaded loaded;
         char load_why[512];
-        const uint32_t probes[] = {0, 0300000u, g_nd_memsize / 2u, g_nd_memsize - 1u};
+        const uint32_t probes[] = {0, 0100000u, g_nd_memsize / 2u, g_nd_memsize - 1u};
         int set = 0, zero = 0;
         for (int i = 0; i < 4; i++)
         {
@@ -765,9 +839,9 @@ int main(void)
         const Nd100LoadResult lr = nd100_run_load(leave, false, &loaded, load_why, sizeof load_why);
         for (int i = 0; i < 4; i++)
         {
-            zero += Dbg_ReadPhysicalMemory(probes[i]) == 0;
+            zero += i > 0 && Dbg_ReadPhysicalMemory(probes[i]) == 0123456;
         }
-        check(set == 4 && lr == ND100_LOAD_ARMED && zero == 4, "a load clears all the installed memory");
+        check(set == 4 && lr == ND100_LOAD_ARMED && zero == 3, "a load keeps the memory outside its own words");
         Nd100RunResult res;
         check(run(leave, NO_HANDLER, &res) == ND100_RUN_ENDED, "and the program runs");
     }
@@ -964,6 +1038,7 @@ int main(void)
     start_registers_and_subsystem(root);
     prog_bank2_not_on_file(root);
     prog_two_bank_starts_with_ptm(root);
+    prog_memory_kept(root);
     binary_memory();
     rt_image(); /* last: its fault writes a dump, which the dump checks above do not expect */
     debug_call_error14(root);

@@ -1192,6 +1192,7 @@ int cpu_init_debugger(void);
  * the instruction counter.
  */
 void cpu_reset(void);
+void cpu_reset_keep_memory(void);
 
 /**
  * @brief Clean up the CPU: destroy the paging tables and, if the debugger is enabled, stop

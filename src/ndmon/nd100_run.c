@@ -121,12 +121,14 @@ Nd100LoadResult nd100_run_load(const char *path, bool verbose, Nd100Loaded *out,
     /* Each program starts on the CPU as a fresh start leaves it: registers 0, paging off, PCR 0,
      * new empty page tables. Without this a 2-bank :PROG left paging on and its page tables
      * behind (machine_prog_map_two_bank), and the next 1-bank program ran through them.
-     * cpu_reset() is the reset nd100x already has (cpu.c); it sets the same state as cpu_init():
-     * local memory cleared to 0, the memory banks kept. The program is loaded after it. It also
-     * arms the CPU (CPU_RUNNING), so the run mode the caller had is put back: only a successful
-     * load below arms the CPU. */
+     * The memory is kept: on lane 2 (SINTRAN III VSX/500 L on nd100x, nd-lang probes FL1, FL2, RD1,
+     * RD2, PP1, PP2, docs/measurements/test-system-layout-2026-12-13.md lane C round 4) a :PROG found
+     * in both banks, outside the words its file loads, what the programs before it on the terminal
+     * left. A new terminal memory is nd100_run_load_empty (zero, as lane 2 gave the first program of a
+     * log-in). cpu_reset_keep_memory() also arms the CPU (CPU_RUNNING), so the run mode the caller had
+     * is put back: only a successful load below arms the CPU. */
     const CPURunMode mode_before = cpu_get_run_mode();
-    cpu_reset();
+    cpu_reset_keep_memory();
     cpu_set_run_mode(mode_before);
     nd100x_ndmon_reentrant_forget(); /* 323B: no reentrant segment in the cleared memory */
 
@@ -155,9 +157,8 @@ Nd100LoadResult nd100_run_load(const char *path, bool verbose, Nd100Loaded *out,
         }
         /* Every :PROG gets page tables 1 and 2, as SINTRAN gives a background program
          * (machine_prog_map_two_bank, machine.c, has the sources). Bank 2 of a two-bank
-         * file is put in the second 64K words of physical memory; for a one-bank file those
-         * 64K words are zero, as SINTRAN III showed a one-bank program through page table 2
-         * (measured with PED-ENG-J, see machine.c). A file whose header asks for a Bank 2 it
+         * file is put in the second 64K words of physical memory, over what earlier 2-bank
+         * programs left there; a one-bank file gets page table 2 = page table 1 (see machine.c). A file whose header asks for a Bank 2 it
          * does not hold is started as a 1-bank file, with SINTRAN's warning 310B in
          * out->notice (machine_prog_map_two_bank returns 1). */
         const int mapped = machine_prog_map_two_bank(path, ND100_RUN_BANK2_PHYS_BASE, verbose);

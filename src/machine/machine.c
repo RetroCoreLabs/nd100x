@@ -947,19 +947,20 @@ int machine_prog_map_two_bank(const char *image_file, uint32_t phys_base, bool v
             (unsigned)phys_base);
         return -1;
     }
-    /* The 64K words behind page table 2 start as zero; a 1-bank file (prog_load_bank2
-     * returns 0) leaves them so. Measured for a 1-bank program on SINTRAN III VSX/500 L
-     * (lane 2): PED-ENG-J at its MON 34B after MON 33B (status bit 0 set) saw all 64K words
-     * of its data space as 0 through the alternative page table, while its program stayed
-     * in page table 1; nd-lang docs/measurements/nd100-compilers-shell-2026-11-30.md
-     * section 14. Readable (an unmapped page dumps as 177777B) and written by PED-ENG-J,
-     * which clears words there that are code words in page table 1. */
-    for (uint32_t a = 0; a < 0x10000u; a++)
-    {
-        mms_write_physical_memory((int)(phys_base + a), 0, false);
-    }
+    /* The 64K words behind page table 2 of a 2-bank file are not cleared: Bank 2 is loaded over
+     * what the 2-bank programs before it left there. Lane 2 (SINTRAN III VSX/500 L on nd100x,
+     * nd-lang probes FL2, RD2, PP2, docs/measurements/test-system-layout-2026-12-13.md lane C
+     * round 4): RD2 read FL2's fill in every page 1-77B, PP2 the words of its own pages outside
+     * its Bank 2. A new terminal memory is zero (nd100_run_load_empty clears the whole memory).
+     * A 1-bank file (no Bank 2 loaded): the 64K words are cleared below, as before. Measured for
+     * a 1-bank program (lane 2): PED-ENG-J at its MON 34B after MON 33B saw all 64K words of its
+     * data space as 0 through the alternative page table (nd-lang
+     * docs/measurements/nd100-compilers-shell-2026-11-30.md section 14), and it runs as on lane 2
+     * only so. Open (BUGS.md): lane C's probes DMP33, PZ33, FL3 and RD3 read and wrote Bank 1
+     * through page table 2 after MON 33B, and FL2, RD3, RD2 kept the 2-bank area over a 1-bank
+     * program, which this clearing does not. */
     int result = 0;
-    bool bank2_loaded = false;
+    bool bank2_loaded = false; /* a Bank 2 was loaded: page table 2 maps the 2-bank area */
     if (image_file != NULL)
     {
         const int bank2 = prog_load_bank2(image_file, phys_base, verbose);
@@ -975,6 +976,14 @@ int machine_prog_map_two_bank(const char *image_file, uint32_t phys_base, bool v
         {
             LOG(LOG_CAT_MACHINE, LOG_ERROR, "Error loading Bank 2 of '%s'\n", image_file);
             return -1;
+        }
+    }
+
+    if (!bank2_loaded)
+    {
+        for (uint32_t a = 0; a < 0x10000u; a++)
+        {
+            mms_write_physical_memory((int)(phys_base + a), 0, false);
         }
     }
 

@@ -1352,6 +1352,29 @@ page table": a breakpoint condition is then a condition error (logged, no stop, 
 the error, a mapped word compares equal and stops.
 
 
+## Program start (`src/machine/machine.c` machine_prog_map_two_bank)
+
+### L1. Page table 2 of a 1-bank :PROG: zero memory here, Bank 1 in lane C's probes
+
+**Shows up as:** nd-lang lane C probes on lane 2 (SINTRAN III VSX/500 L on nd100x, round 4 of
+nd-lang `docs/measurements/test-system-layout-2026-12-13.md`): a 1-bank :PROG that gives MON 33B and
+then reads with LDA ,X reads Bank 1, its own code words included (DMP33: word 2000B gave 153033B, the
+MON 33B there; PZ33: words 12B, 1777B, 4000B gave FL0's and FL1's fill), and its writes through
+page table 2 reach Bank 1 (FL3, then DMP without MON 33B read FL3's fill) and not the 2-bank area
+(FL3, then RD2: 0). Here page table 2 of a 1-bank program is 64K words cleared to 0 at every start,
+so those probes read 0, and a 1-bank program between two 2-bank programs clears what the first left
+in the 2-bank area (lane 2 kept it: FL2, RD3, RD2 read the fill).
+
+**Against it:** PED-ENG-J (nd-lang `docs/measurements/nd100-compilers-shell-2026-11-30.md`
+section 14): lane 2, dumped at its MON 34B after MON 33B, showed its data space through page table 2
+as 0, and PED-ENG-J runs as on lane 2 only with the cleared table; with page table 2 = page table 1
+it ends with NO ROUTINEERROR HANDLER, ERRETURN=000005B (tried 2026-12-14). What makes the two cases
+differ is not known: PED-ENG-J gives MON 34B and 33B several times with other registers set (A 240B,
+T 17B); the probes give MON 33B once.
+
+**Next:** measure PED-ENG-J's own reads on lane 2 (a breakpoint at its first X-relative read after
+33B), or a probe that gives MON 34B then MON 33B with PED-ENG-J's registers.
+
 ## Test suite
 
 ### T2. `shell_commands` failed once in a full `ctest` run, cause not found

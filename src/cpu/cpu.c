@@ -1727,8 +1727,15 @@ int cpu_init_debugger(void)
 /// @details This function resets the CPU registers and memory. It also destroys the paging tables and recreates them.
 void cpu_reset(void)
 {
-
     clear_memory();
+    cpu_reset_keep_memory();
+}
+
+/* cpu_reset() without clearing memory: registers 0, paging off, new empty page tables, the memory
+ * as it is. For a program started on a terminal's memory (nd100_run_load): lane 2 kept the words the
+ * programs before left (nd-lang probes FL1/RD1, docs/measurements/test-system-layout-2026-12-13.md). */
+void cpu_reset_keep_memory(void)
+{
 
     // Reset registers (preserve debugger state across reset)
 #ifdef WITH_DEBUGGER
