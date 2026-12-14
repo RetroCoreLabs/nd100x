@@ -430,6 +430,25 @@ static void start_registers_and_subsystem(const char *root)
     snprintf(path, sizeof path, "%s/SEGMENTS.JSON", root);
     remove(path);
     mon_segments_forget();
+
+    /* An ESCAPE stop (the host's stop flag) of a program computing with no monitor call: the next
+     * program starts with the stopped program's registers (lane 2, probe REGSW, ndmonlib BUGS M99;
+     * L07 ESCOP 002170B stores the level-1 registers in the start block 144330B).
+     * SAX 33, SAT 44, SAA 11, SAB 66, JMP * */
+    static const uint16_t setloop[] = {0171433, 0171044, 0170411, 0170066, 0124000};
+    snprintf(path, sizeof path, "%s/SETLOOP.PROG", root);
+    make_prog(path, setloop, 5);
+    volatile int stop = 1;
+    g_stop = &stop;
+    check(run(path, NO_HANDLER, &res) == ND100_RUN_ABORTED, "SETLOOP:PROG is stopped by the stop flag");
+    g_stop = NULL;
+    remove(path);
+    snprintf(path, sizeof path, "%s/SHOWREG.PROG", root);
+    check(run(path, NO_HANDLER, &res) == ND100_RUN_ENDED, "SHOWREG:PROG ends with MON 0B");
+    nd100_run_registers(regs);
+    check(regs[1] == 033u && regs[2] == 044u && regs[3] == 011u && regs[7] == 066u,
+          "after an ESCAPE stop a :PROG starts with the stopped program's X T A B (lane 2, REGSW)");
+    remove(path);
 }
 
 /* ---- An RT program from a loader segment (nd100_run_load_rt) ----

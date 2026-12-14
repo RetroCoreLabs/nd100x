@@ -57,6 +57,7 @@ void nd100_run_stop_text(char *out, size_t size, const char *reason)
 }
 
 #ifdef ND100X_WITH_NDMON
+#include <ndmon/mon.h> /* mon_nd100_escape_registers */
 #include <ndmon/mon_file_table.h>
 #include <ndmon/mon_session.h>
 #include <ndmon/mon_terminal_state.h>
@@ -632,6 +633,32 @@ static int run_program_end(void *arg)
     return 0;
 }
 
+/* An ESCAPE stopped the program (USER BREAK in a wait, or the host's stop flag, which is how a host
+ * stops a computing program on ESCAPE, ndmonlib BUGS M82): the next program of the terminal starts
+ * with the stopped program's registers (lane 2, nd-lang probe REGSW; ndmonlib BUGS M99, SINTRAN III
+ * L07 ESCOP 002170B stores the level-1 registers in the start block 144330B). P X T A D L S B, as the
+ * CPU holds them. On the thread that makes the ndmonlib calls. */
+typedef struct RunEscapeRegisters
+{
+    const Nd100RunRequest *req;
+    uint16_t w[8];
+} RunEscapeRegisters;
+
+static int run_escape_registers_call(void *arg)
+{
+    const RunEscapeRegisters *e = (const RunEscapeRegisters *)arg;
+    MonSession *const before = mon_session_serve(e->req->session ? e->req->session : &mon_system()->console);
+    mon_nd100_escape_registers(e->w);
+    (void)mon_session_serve(before);
+    return 0;
+}
+
+static void run_escape_registers(const Nd100RunRequest *req)
+{
+    RunEscapeRegisters e = {req, {gPC, gX, gT, gA, gD, gL, gSTSr, gB}};
+    (void)run_mon(req, run_escape_registers_call, &e);
+}
+
 /* The run ended with SINTRAN III's ERROR 24 line (PRIVILEGED or ILLEGAL INSTRUCTION): the next
  * program's 321B function 7 reads "24" (031064B), 2 and the address the line printed (RERPR), then
  * 0 0 (nd-lang probes MONVA to MONVD on lane 2, docs/measurements/moncall-321b-fn7-2026-12-09.md;
@@ -716,6 +743,10 @@ static Nd100RunEnd run_finish(const Nd100RunRequest *req, Nd100RunResult *res, N
         (end == ND100_RUN_ABORTED && asked))
     {
         run_dump(req, res, at);
+    }
+    if (end == ND100_RUN_USER_BREAK || end == ND100_RUN_ABORTED)
+    {
+        run_escape_registers(req);
     }
     /* Every end puts the terminal's echo and break strategies back (ndmonlib BUGS.md M82). */
     (void)run_mon(req, run_program_end, (void *)req);
