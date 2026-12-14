@@ -151,6 +151,23 @@ static uint16_t ndmon_read_word(void *cpu, uint16_t word_addr)
     return word;
 }
 
+/* A word of a monitor call's parameter list (MonNd100.read_list_word, ndmonlib mon_calling.h): read as
+ * SINTRAN III's GET6 reads it, with status bit 0 (PTM) set, so a non-P-relative read goes through the
+ * level's alternative page table (ND-100 Functional Description ND-06.015.02 section 3.3.2). L07 resident
+ * 000645B-000673B: LDA I ,B n between BSET ONE SSPTM and BSET ZRO SSPTM (NDInsight
+ * tools/sintran-segment-carver/versions/L-VSX-500/resident/SINTRAN-DATA_commoncode.dis). Lane 2: after
+ * MON 33B a 1-bank program's list is taken from page table 2 (nd-lang probes ESPLG, ESPLH, ESPLI,
+ * docs/measurements/core-round30-2026-12-14.md section 1). The program's own PTM is put back after it. */
+static uint16_t ndmon_read_list_word(void *cpu, uint16_t word_addr)
+{
+    uint16_t *const sts = &g_reg->reg[gPIL][_STS];
+    const uint16_t ptm_before = (uint16_t)(*sts & (1u << STS_PAGE_TABLE_MODE));
+    *sts = (uint16_t)(*sts | (1u << STS_PAGE_TABLE_MODE));
+    const uint16_t word = ndmon_read_word(cpu, word_addr);
+    *sts = (uint16_t)((*sts & ~(1u << STS_PAGE_TABLE_MODE)) | ptm_before);
+    return word;
+}
+
 static void ndmon_write_word(void *cpu, uint16_t word_addr, uint16_t val)
 {
     const uint16_t before = ND100_CPU->mon_call_fault;
@@ -403,6 +420,7 @@ static void glue_call(Nd100MonGlue *glue, uint16_t mon_number)
     c.cpu = &fault;
     c.read_word = ndmon_read_word;
     c.write_word = ndmon_write_word;
+    c.read_list_word = ndmon_read_list_word;
 
     mon_wait_enter(glue ? &glue->call_wait : NULL, &ctx);
     ND100_CPU->mon_call_fault = 0;

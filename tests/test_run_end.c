@@ -530,6 +530,60 @@ static void prog_one_bank_keeps_two_bank_area(const char *root)
     unlink(path);
 }
 
+/* SINTRAN III reads a monitor call's parameters through the alternative page table: GET6 (L07 resident
+ * 000360B) sets the level's PCR from the program's ACTPRI (TRR PCR at 000406B), and the 6-word fetch at
+ * 000645B-000673B is LDA I ,B n with status bit 0 (PTM) 1 (BSET ONE SSPTM 174200B), cleared only around
+ * each STA into the working field (NDInsight tools/sintran-segment-carver/versions/L-VSX-500/resident/
+ * SINTRAN-DATA_commoncode.dis). So after MON 33B a 1-bank program's parameter list is read from page
+ * table 2, whatever the program's own PTM. Lane 2 (SINTRAN III VSX/500 L on nd100x, nd-lang probes ESPLG,
+ * ESPLH, ESPLI, docs/measurements/core-round30-2026-12-14.md section 1): ESPLG read 000001B 000003B 000002B
+ * ... behind page table 2 at its list; ESPLH copied its list there and 323B came back at P+1; ESPLE, with
+ * the list in page table 1 only, got ERROR 15 (ndmonlib BUGS M45).
+ * Here: MON 33B, PTM 1, the list at 040B written behind page table 2 (pointers 050B-055B, Page1A1 = 201B),
+ * PTM 0, SAA 40, MON 323B, MON 0B. Page table 1 holds a list of zeros at 040B. The call must take the
+ * words of page table 2: first page 201B, the measured ERROR 15 stop. */
+static void mon_parameters_through_alt_page_table(const char *root)
+{
+    char path[600];
+    Nd100RunResult res;
+    uint16_t code[56];
+    memset(code, 0, sizeof code);
+    static const uint16_t tmpl[7] = {050u, 051u, 052u, 053u, 054u, 055u, 0201u};
+    static const uint16_t to[7] = {0u, 1u, 2u, 3u, 4u, 5u, 011u};
+    unsigned k = 0;
+    code[k++] = 0153033u; /* MON 33B */
+    code[k++] = 0174200u; /* BSET ONE SSPTM */
+    code[k++] = 0171440u; /* SAX 40 */
+    for (unsigned i = 0; i < 7u; i++)
+    {
+        code[k] = (uint16_t)(0044000u | ((48u + i - k) & 0377u)); /* LDA template[i], P-relative: page table 1 */
+        k++;
+        code[k++] = (uint16_t)(0006000u | to[i]);                 /* STA ,X: page table 2 (PTM 1) */
+    }
+    code[k++] = 0174000u; /* BSET ZRO SSPTM */
+    code[k++] = 0170440u; /* SAA 40 */
+    code[k++] = 0153323u; /* MON 323B */
+    code[k++] = 0153000u; /* MON 0B */
+    for (unsigned i = 0; i < 6u; i++)
+    {
+        code[040u + i] = (uint16_t)(050u + i); /* page table 1: a list of zeros */
+    }
+    for (unsigned i = 0; i < 7u; i++)
+    {
+        code[48u + i] = tmpl[i];
+    }
+    snprintf(path, sizeof path, "%s/PTL.PROG", root);
+    make_prog_banks(path, code, 56, NULL, 0);
+    const Nd100RunEnd end = run(path, HOST_HANDLER, &res);
+    if (end != ND100_RUN_MON_STOP || strstr(res.text, "ERROR 15") == NULL)
+    {
+        printf("  PTL end %d: %s\n", (int)end, res.text);
+    }
+    check(end == ND100_RUN_MON_STOP && strstr(res.text, "ERROR 15") != NULL,
+          "after MON 33B the parameters of 323B are read through page table 2 (lane 2 ESPLH, ESPLI)");
+    unlink(path);
+}
+
 static void start_registers_and_subsystem(const char *root)
 {
     char path[600], why[512];
@@ -1090,6 +1144,7 @@ int main(void)
     prog_memory_kept(root);
     prog_one_bank_alt_page_table_keeps_ptm(root);
     prog_one_bank_keeps_two_bank_area(root);
+    mon_parameters_through_alt_page_table(root);
     binary_memory();
     rt_image(); /* last: its fault writes a dump, which the dump checks above do not expect */
     debug_call_error14(root);
