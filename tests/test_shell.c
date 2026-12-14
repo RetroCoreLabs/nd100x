@@ -93,7 +93,7 @@ int machine_prog_map_two_bank(const char *image_file, uint32_t phys_base, bool v
 /* SET-/GET-TERMINAL-TYPE go to ndmonlib (nd100x_ndmon.c); recorded here, tested in
  * test_ndmon_shell.c with ndmonlib. */
 static int g_set_term_calls = 0;
-static char g_set_term_last[64];
+static char g_set_term_last[MAX_CMD_LEN]; /* holds a whole shell line (s_line) */
 void nd100x_ndmon_set_terminal_type(const char *line, Nd100xNdmonAsk ask)
 {
     (void)ask;
@@ -101,7 +101,7 @@ void nd100x_ndmon_set_terminal_type(const char *line, Nd100xNdmonAsk ask)
     snprintf(g_set_term_last, sizeof g_set_term_last, "%s", line);
 }
 static int g_get_term_calls = 0;
-static char g_get_term_last[64];
+static char g_get_term_last[MAX_CMD_LEN]; /* holds a whole shell line (s_line) */
 void nd100x_ndmon_get_terminal_type(const char *line, Nd100xNdmonAsk ask)
 {
     (void)ask;
@@ -959,6 +959,17 @@ static void test_radix(void)
     nd100x_shell_set_radix(ND_RADIX_OCTAL); /* as --radix=octal */
     exec_out("SH-RE", out, sizeof out);
     CHECK(strstr(out, "  A:     177773B\n") != NULL, "nd100x_shell_set_radix (--radix) switches back");
+
+    /* nd_num_text knows 1 to 32 bits only; any other width is shown as a fault, not a number. */
+    char num[64];
+    nd_num_text(num, sizeof num, 5u, 0, false, ND_RADIX_OCTAL);
+    CHECK(strcmp(num, "<bad width 0>") == 0, "0 bits is a fault; got: %s", num);
+    nd_num_text(num, sizeof num, 5u, 33, false, ND_RADIX_HEX);
+    CHECK(strcmp(num, "<bad width 33>") == 0, "33 bits is a fault; got: %s", num);
+    nd_num_text(num, sizeof num, 0xFFFFFFFFu, 32, false, ND_RADIX_OCTAL);
+    CHECK(strcmp(num, "37777777777B") == 0, "32 bits in octal, 11 digits; got: %s", num);
+    nd_num_text(num, sizeof num, 0xFFFFFFFFu, 32, false, ND_RADIX_HEX);
+    CHECK(strcmp(num, "0FFFFFFFFH") == 0, "32 bits in hex, 8 digits; got: %s", num);
 }
 
 static const char *s_ahead_text;

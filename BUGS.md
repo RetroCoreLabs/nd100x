@@ -1432,3 +1432,24 @@ client is the next one accepted); nd100x and nd500x d9ce300 call it. Test: libda
 `tests/test_transport_reconnect.c` puts the second client in the queue before the first is ended; with
 stop + start it reads "Connection reset by peer", with the new call it is accepted and reads the reply.
 After the fix: 640 of 640 runs of 64 side by side passed, full ctest 134 of 134.
+
+### T4. A Release build with `-Werror` did not compile, and CI did not see it (build fixed; CI gap open)
+
+**Shows up as:** `cmake -DCMAKE_BUILD_TYPE=Release -DHOUSE_WERROR=ON` stops on four warnings that a
+Debug build never gives, because GCC's `-Wformat-truncation` and `-Wunused-result` checks need the
+optimiser's value ranges:
+
+- `tests/test_shell.c` lines 101 and 109: the SET-/GET-TERMINAL-TYPE stubs copied the whole shell
+  line (up to `MAX_CMD_LEN`, 256) into a 64-byte record. **Fix:** the records are `MAX_CMD_LEN` long.
+- `src/ndlib/nd_radix.h` lines 89 and 94: `nd_num_text` took any bit width, so the `%0*` field
+  width had no bound. **Fix:** a width outside 1 to 32 is written as `<bad width N>` and returns;
+  before, 0 bits printed `0B` and 33 bits printed `000000005H`. Test: `test_shell` `test_radix`
+  (failed on the old header, passes now).
+- `tests/test_winchester_units.c` line 219: `file_word` ignored a failed `fseek`/`fread` and
+  compared against a zero word. **Fix:** it stops the test with a message.
+
+After the fix: ctest Debug 134 of 134, Release with `-Werror` 134 of 134.
+
+**Still open:** `.github/workflows/build-release.yml` builds with `-Werror` only in Debug (the
+"Configure (Debug, -Werror, ASan + UBSan)" step), so a Release-only warning reaches master unseen.
+The workflow was not changed.

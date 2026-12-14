@@ -69,6 +69,14 @@ static inline const char *nd_radix_word(nd_radix r)
 static inline void nd_num_text(char *out, size_t cap, uint32_t v, int bits, bool is_signed,
                                nd_radix r)
 {
+    /* Only 1 to 32 bits have a meaning. A width outside that is a caller fault: it is shown
+     * as such, never printed as a number, and it bounds the field widths below (at most 8
+     * hex and 11 octal digits). */
+    if (bits < 1 || bits > 32)
+    {
+        snprintf(out, cap, "<bad width %d>", bits);
+        return;
+    }
     uint32_t mask = bits >= 32 ? 0xFFFFFFFFu : ((1u << bits) - 1u);
     v &= mask;
     switch (r)

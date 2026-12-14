@@ -215,8 +215,14 @@ static void close_units(void)
 static uint16_t file_word(int unit, uint32_t block, int word)
 {
     uint8_t b[2] = {0, 0};
-    fseek(s_units[unit].f, (long)block * BLOCK + 2L * word, SEEK_SET);
-    (void)fread(b, 1, 2, s_units[unit].f);
+    /* A failed seek or short read means the image file is not what the test wrote:
+     * stop the test there instead of comparing against a made-up word. */
+    if (fseek(s_units[unit].f, (long)block * BLOCK + 2L * word, SEEK_SET) != 0 || fread(b, 1, 2, s_units[unit].f) != 2)
+    {
+        fprintf(stderr, "file_word: unit %d block %u word %d cannot be read from the image file\n", unit,
+                (unsigned)block, word);
+        exit(1);
+    }
     return (uint16_t)((b[0] << 8) | b[1]);
 }
 
