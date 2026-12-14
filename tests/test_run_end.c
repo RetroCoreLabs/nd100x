@@ -603,6 +603,17 @@ static void start_registers_and_subsystem(const char *root)
     check(regs[1] == 011u && regs[2] == 022u && regs[3] == 044u && regs[7] == 055u,
           "a :PROG starts with X T A B the program before left at its MON 0B (lane 2, REGSA)");
 
+    /* A :BPUN started by LOAD-BINARY gets them too. Lane 2 (nd-lang docs/measurements/lane-c-round10-2026-12-14.md
+     * section 1): after PREGSA ended with X 11 T 22 A 44 D 33 L 64 B 55, LOAD-BINARY F32-MAC-1628C started at 0
+     * ran PREGSA's own words still in memory, and they printed 000011 000022 000044 000033 000064 000055. */
+    snprintf(path, sizeof path, "%s/SHOWREG.BPUN", root);
+    make_bpun(path, 0153000);
+    check(run(path, NO_HANDLER, &res) == ND100_RUN_ENDED, "SHOWREG:BPUN ends with MON 0B");
+    nd100_run_registers(regs);
+    check(regs[1] == 011u && regs[2] == 022u && regs[3] == 044u && regs[7] == 055u,
+          "a :BPUN starts with X T A B the program before left at its MON 0B (lane 2, PREGSA then LOAD-BINARY)");
+    unlink(path);
+
     /* A subsystem: segment 132B, one page at LOGAD 100B (program page 0), as SEGMENTS.JSON and
      * SEGMENTS/132.SEG keep it (ndmonlib mon_segments.h). LDA 2, MON 0B, 123456B. */
     snprintf(path, sizeof path, "%s/SEGMENTS.JSON", root);

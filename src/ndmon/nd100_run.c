@@ -82,7 +82,9 @@ bool nd100_run_can_open(const char *path, char *why, size_t whyn)
  * docs/measurements/reentrant-subsystem-start-2026-12-09.md section 5; ndmonlib
  * mon_nd100_start_registers). When no program left any (after a log-in, or the first program),
  * the reset's 0 stays: lane 2 showed the command processor's own values there, which are not
- * modelled (ndmonlib BUGS M99). A :BPUN is not given them: its start was not measured. */
+ * modelled (ndmonlib BUGS M99). A :BPUN started by LOAD-BINARY gets them the same way: lane 2, PREGSA then
+ * LOAD-BINARY F32-MAC-1628C, whose start 0 ran PREGSA's words still in memory and printed PREGSA's own end values
+ * (nd-lang docs/measurements/lane-c-round10-2026-12-14.md section 1). */
 static void start_registers(void)
 {
     uint16_t r[6];
@@ -237,6 +239,7 @@ Nd100LoadResult nd100_run_load(const char *path, bool verbose, Nd100Loaded *out,
 
     out->start = hdr.boot;
     out->action = hdr.action;
+    start_registers();
     gPC = hdr.boot;
     nd100x_ndmon_program_loaded(path, hdr.boot);
 
