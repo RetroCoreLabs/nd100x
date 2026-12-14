@@ -481,6 +481,55 @@ static void prog_memory_kept(const char *root)
 
 }
 
+/* MON 33B leaves status bit 0 (PTM) as it is. Lane 2 (SINTRAN III VSX/500 L on nd100x, nd-lang
+ * probes P33A and P33B, docs/measurements/lane-c-round5-2026-12-14.md): a 1-bank :PROG stopped by the
+ * debugger at the word after its MON 33B had PCR 004404B (alternative page table 2) and STS bit 0 = 0;
+ * PED-ENG-J at its MON 34B after MON 33B the same. So the program's X-relative reads still go
+ * through page table 1, and round 4's probe DMP33 read its own code words with LDA ,X after MON 33B.
+ * Here: MON 33B, SAX 4, LDA ,X 0, MON 0B, 012345B: A must be 012345B, the program's own word. */
+static void prog_one_bank_alt_page_table_keeps_ptm(const char *root)
+{
+    char path[600];
+    Nd100RunResult res;
+    uint16_t regs[8];
+    static const uint16_t code[] = {0153033, 0171404, 0046000, 0153000, 0012345};
+    snprintf(path, sizeof path, "%s/P33.PROG", root);
+    make_prog_banks(path, code, 5, NULL, 0);
+    check(run(path, NO_HANDLER, &res) == ND100_RUN_ENDED, "P33:PROG ends with MON 0B");
+    nd100_run_registers(regs);
+    check(regs[3] == 012345u, "after MON 33B a 1-bank :PROG reads its own words with LDA ,X (PTM 0, lane 2 P33A)");
+    unlink(path);
+}
+
+/* A 1-bank :PROG between two 2-bank programs leaves the 2-bank area as it was. Lane 2 (round 4,
+ * probes FL2, RD3, RD2, docs/measurements/lane-c-round4-2026-12-14.md section 3): RD2 read FL2's fill
+ * after RD3 had run. Here W2 writes 033333B to Bank 2, a 1-bank MON 0B runs, R2 reads it back. */
+static void prog_one_bank_keeps_two_bank_area(const char *root)
+{
+    char path[600];
+    Nd100RunResult res;
+    uint16_t regs[8];
+    static const uint16_t w2[] = {0054007, 0044007, 0006000, 0174000, 0044005, 0006000, 0153000,
+                                  0012000, 0033333, 0044444};
+    static const uint16_t leave_only[] = {0153000};
+    static const uint16_t r2[] = {0054005, 0046000, 0174000, 0052000, 0153000, 0012000};
+    static const uint16_t zero[] = {0};
+    snprintf(path, sizeof path, "%s/W2B.PROG", root);
+    make_prog_banks(path, w2, 10, zero, 1);
+    check(run(path, NO_HANDLER, &res) == ND100_RUN_ENDED, "W2B:PROG ends with MON 0B");
+    unlink(path);
+    snprintf(path, sizeof path, "%s/ONE.PROG", root);
+    make_prog_banks(path, leave_only, 1, NULL, 0);
+    check(run(path, NO_HANDLER, &res) == ND100_RUN_ENDED, "ONE:PROG ends with MON 0B");
+    unlink(path);
+    snprintf(path, sizeof path, "%s/R2B.PROG", root);
+    make_prog_banks(path, r2, 6, zero, 1);
+    check(run(path, NO_HANDLER, &res) == ND100_RUN_ENDED, "R2B:PROG ends with MON 0B");
+    nd100_run_registers(regs);
+    check(regs[3] == 033333u, "a 1-bank :PROG left the 2-bank area as it was (lane 2, FL2, RD3, RD2)");
+    unlink(path);
+}
+
 static void start_registers_and_subsystem(const char *root)
 {
     char path[600], why[512];
@@ -1039,6 +1088,8 @@ int main(void)
     prog_bank2_not_on_file(root);
     prog_two_bank_starts_with_ptm(root);
     prog_memory_kept(root);
+    prog_one_bank_alt_page_table_keeps_ptm(root);
+    prog_one_bank_keeps_two_bank_area(root);
     binary_memory();
     rt_image(); /* last: its fault writes a dump, which the dump checks above do not expect */
     debug_call_error14(root);

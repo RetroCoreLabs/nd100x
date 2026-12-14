@@ -1354,7 +1354,22 @@ the error, a mapped word compares equal and stops.
 
 ## Program start (`src/machine/machine.c` machine_prog_map_two_bank)
 
-### L1. Page table 2 of a 1-bank :PROG: zero memory here, Bank 1 in lane C's probes
+### L1. Page table 2 of a 1-bank :PROG: zero memory here, Bank 1 in lane C's probes (fixed)
+
+**Fixed 2026-12-14.** The cause was MON 33B, not page table 2. Measured on lane 2 with the DAP
+debugger (nd-lang `docs/measurements/lane-c-round5-2026-12-14.md`): at the first instruction a 1-bank
+:PROG (TAILT, PED-ENG-J) and a :BPUN from LOAD-BINARY (COS-FAU-VSX-E03, XMSG-XROUT-L03) have PCR
+004204B (page table 1, alternative page table 1) and status bit 0 (PTM) 0; the 2-bank PTMT has 004404B
+(alternative page table 2) and PTM 1. At the word after MON 33B (probes P33A and P33B, and PED-ENG-J at
+its MON 34B) PCR is 004404B and PTM is still 0, against the manual's "sets bit 0". So after MON 33B
+X-relative references still go through page table 1, which is why the probes read Bank 1, and
+page table 2 is a separate area (PED-ENG-J read 0 there through the debugger, its own code through
+page table 1). Here MON 33B set PTM (mms_alt_page_table, cpu_mms.c) and every 1-bank start cleared the
+2-bank area. Now MON 33B sets only the alternative page table, a 1-bank or :BPUN start has APT = PT =
+1, and the 2-bank area is no longer cleared at a 1-bank start (lane 2 kept it: FL2, RD3, RD2). Tests:
+test_run_end prog_one_bank_alt_page_table_keeps_ptm and prog_one_bank_keeps_two_bank_area failed before.
+PED-ENG-J in the shell prints the same banner and `PED:` as before. Not measured: whether a 1-bank
+program's page table 2 maps the same pages as a 2-bank program's Bank 2. The record follows.
 
 **Shows up as:** nd-lang lane C probes on lane 2 (SINTRAN III VSX/500 L on nd100x, round 4 of
 nd-lang `docs/measurements/test-system-layout-2026-12-13.md`): a 1-bank :PROG that gives MON 33B and

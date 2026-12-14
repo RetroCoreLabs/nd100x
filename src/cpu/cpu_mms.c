@@ -827,7 +827,11 @@ bool mms_check_page_protection(uint32_t vpn, uint32_t page_table, uint32_t page_
  *
  * MON 33B, SINTRAN III Monitor Calls ND-860228.2 page 76: "Background programs will get page
  * table 2. The parameter is ignored." and "This monitor call sets bit 0 in the status register
- * to 1." So: APT field of the PCR = 2, status bit 0 (PTM) = 1.
+ * to 1." So: APT field of the PCR = 2. Status bit 0 (PTM) is NOT set, against the manual's text:
+ * measured on lane 2 (SINTRAN III VSX/500 L on nd100x, nd-lang probes P33A and P33B and PED-ENG-J,
+ * docs/measurements/lane-c-round5-2026-12-14.md), a background program stopped by the debugger at
+ * the word after its MON 33B had PCR 004404B (APT 2) and status bit 0 still 0. A program that
+ * wants its data through the alternative table sets the bit itself (PLANC-100-C: BSET SSPTM).
  * MON 34B, same manual (NormalPageTable): "Sets the alternative page table equal to the
  * normal page table. All memory addresses are mapped through the normal page table after this
  * monitor call." So: APT field = PT field. Status bit 0 is not named by the manual for 34B
@@ -843,10 +847,6 @@ void mms_alt_page_table(bool on)
     uint16_t pt = (uint16_t)((pcr >> 9) & 0x3u);
     uint16_t apt = on ? 2u : pt;
     g_reg->reg_PCR[CURR_LEVEL] = (uint16_t)((pcr & ~(0x3u << 7)) | (apt << 7));
-    if (on)
-    {
-        g_reg->reg[gPIL][_STS] |= 1u; /* PTM */
-    }
 }
 
 // Check if address is in shadow memory

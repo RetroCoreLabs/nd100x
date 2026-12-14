@@ -901,16 +901,16 @@ static int tape_leader_load(const char *path, bool verbose)
  *    page 114 (PCR with PT and APT fields, PTM = 1, data through APT).
  *  - "User programs are operated in ring 0": ND-110 Functional Description ND-06.026.1
  *    (NDInsight line 3748).
- *  - MON 33B "sets bit 0 in the status register to 1"; so PTM is the program's own
- *    switch, made with that call (Monitor Calls page 76).
+ *  - MON 33B "sets bit 0 in the status register to 1" (Monitor Calls page 76), but on lane 2 it
+ *    does not: STS bit 0 was 0 at the word after MON 33B (probes P33A, P33B, PED-ENG-J, nd-lang
+ *    docs/measurements/lane-c-round5-2026-12-14.md). It sets APT = 2 only (mms_alt_page_table).
  *
  *  - A 2-bank :PROG starts with PTM 1, so its data references go to Bank 2 from its first
  *    instruction. Measured on lane 2 (SINTRAN III VSX/500 L on nd100x, nd-lang probe PTMT,
  *    docs/measurements/test-system-layout-2026-12-13.md, lane C round 4): LDA ,X of word
  *    2000B gave Bank 2's word before MON 33B as after it. PLANC-100-C clears PTM itself
  *    (BSET ZRO SSPTM) and gives MON 34B before its first X-relative read. A 1-bank program
- *    (no Bank 2 loaded) keeps PTM 0: not measured, and there APT and PT give the same words
- *    only when the program has not called MON 33B.
+ *    and a :BPUN start with PTM 0 and APT = PT = 1 (measured, round 5, same document).
  *
  * Inferred, not read from SINTRAN (2BDBRECOVER, the routine that does this in SINTRAN,
  * is not carved; prog-fileformat.md 2.1):
@@ -952,13 +952,9 @@ int machine_prog_map_two_bank(const char *image_file, uint32_t phys_base, bool v
      * nd-lang probes FL2, RD2, PP2, docs/measurements/test-system-layout-2026-12-13.md lane C
      * round 4): RD2 read FL2's fill in every page 1-77B, PP2 the words of its own pages outside
      * its Bank 2. A new terminal memory is zero (nd100_run_load_empty clears the whole memory).
-     * A 1-bank file (no Bank 2 loaded): the 64K words are cleared below, as before. Measured for
-     * a 1-bank program (lane 2): PED-ENG-J at its MON 34B after MON 33B saw all 64K words of its
-     * data space as 0 through the alternative page table (nd-lang
-     * docs/measurements/nd100-compilers-shell-2026-11-30.md section 14), and it runs as on lane 2
-     * only so. Open (BUGS.md): lane C's probes DMP33, PZ33, FL3 and RD3 read and wrote Bank 1
-     * through page table 2 after MON 33B, and FL2, RD3, RD2 kept the 2-bank area over a 1-bank
-     * program, which this clearing does not. */
+     * A 1-bank file: see below. Lane C's probes DMP33, PZ33, FL3 and RD3 read and wrote Bank 1
+     * after MON 33B because MON 33B leaves status bit 0 at 0 (BUGS.md L1, closed), not because
+     * page table 2 maps Bank 1. */
     int result = 0;
     bool bank2_loaded = false; /* a Bank 2 was loaded: page table 2 maps the 2-bank area */
     if (image_file != NULL)
@@ -979,13 +975,12 @@ int machine_prog_map_two_bank(const char *image_file, uint32_t phys_base, bool v
         }
     }
 
-    if (!bank2_loaded)
-    {
-        for (uint32_t a = 0; a < 0x10000u; a++)
-        {
-            mms_write_physical_memory((int)(phys_base + a), 0, false);
-        }
-    }
+    /* A 1-bank file (or a :BPUN): the 64K words behind page table 2 are left as they were. Lane 2
+     * (round 4, probes FL2, RD3, RD2): a 1-bank program between two 2-bank programs did not change
+     * what the first left there. They are zero after a log-in (nd100_run_load_empty), as PED-ENG-J
+     * saw them (section 14 of nd-lang docs/measurements/nd100-compilers-shell-2026-11-30.md: the
+     * first program after the log-in there). Whether a 1-bank program's page table 2 maps the same
+     * physical pages as a 2-bank program's Bank 2 on lane 2 is not measured. */
 
     for (uint32_t vpn = 0; vpn < pages; vpn++)
     {
@@ -993,15 +988,20 @@ int machine_prog_map_two_bank(const char *image_file, uint32_t phys_base, bool v
         mms_update_page_table_entry(pit_alternate, vpn, Four, pte_rwf | ((phys_base >> 10) + vpn));
     }
 
-    /* PCR: PT = 1 (bits 10:9), APT = 2 (bits 8:7), ring 0 (bits 1:0). */
-    g_reg->reg_PCR[CURR_LEVEL] = (uint16_t)((pit_normal << 9) | (pit_alternate << 7));
+    /* PCR: PT = 1 (bits 10:9), ring 0 (bits 1:0); APT (bits 8:7) = 2 for a 2-bank file, = 1 (the
+     * normal table) for a 1-bank file or a :BPUN until MON 33B. Measured on lane 2 with the debugger
+     * at the first instruction (nd-lang docs/measurements/lane-c-round5-2026-12-14.md): the 2-bank
+     * PTMT had PCR 004404B (PT 1, APT 2), the 1-bank TAILT and PED-ENG-J and the :BPUN COS-FAU-VSX-E03
+     * and XMSG-XROUT-L03 had 004204B (PT 1, APT 1), all with status bit 0 as set below. */
+    g_reg->reg_PCR[CURR_LEVEL] =
+        (uint16_t)((pit_normal << 9) | ((bank2_loaded ? pit_alternate : pit_normal) << 7));
     if (bank2_loaded)
     {
         g_reg->reg[gPIL][_STS] |= 1u; /* PTM = 1: a 2-bank :PROG starts on Bank 2 for data (lane 2, PTMT) */
     }
     else
     {
-        g_reg->reg[gPIL][_STS] &= (uint16_t)~1u; /* PTM = 0 until MON 33B */
+        g_reg->reg[gPIL][_STS] &= (uint16_t)~1u; /* PTM = 0 (lane 2: TAILT, PED-ENG-J, the :BPUN files); MON 33B does not set it */
     }
     cpu_setbit_sts_msb(STS_PAGING_ON, 1);
     return result;

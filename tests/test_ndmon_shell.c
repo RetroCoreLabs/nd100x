@@ -336,7 +336,7 @@ static void put_be16(FILE *f, uint16_t v)
  *   0100 SAX 0       X = 0
  *   0101 LDA ,X 40   PTM 1 from the start: through the alternative table, Bank 2 -> A = 022222B
  *   0102 STA ,X 42   Bank 2 042 = 022222B
- *   0103 MON 33      AltPageTable: APT = 2, PTM = 1
+ *   0103 MON 33      AltPageTable: APT = 2, PTM left as it is (lane 2, probes P33A, P33B)
  *   0104 LDA ,X 40   through the alternative table, Bank 2 -> A = 022222B
  *   0105 STA ,X 41   Bank 2 041 = 022222B
  *   0106 MON 0       ExitFromProgram: the run stops here
@@ -435,7 +435,7 @@ static void test_two_bank_prog(void)
     CHECK(mms_read_physical_memory(0x10000 + 041, true) == 022222,
           "after MON 33B, STA ,X wrote Bank 2");
     CHECK(mms_read_physical_memory(041, true) == 0, "Bank 1 041 untouched");
-    CHECK(STS_PAGE_TABLE_MODE_IS_SET, "MON 33B set PTM");
+    CHECK(STS_PAGE_TABLE_MODE_IS_SET, "PTM still 1 after MON 33B (set at the start, not changed by the call)");
 
     /* MON 34B: APT back to PT. */
     g_instr_funcs[OP_MON(034)](OP_MON(034));
