@@ -363,6 +363,15 @@ static Nd100xNdmonStartProgram s_starter; /* the shell's */
 static Nd100xNdmonInputEnded s_input_ended;
 static bool s_commands_on; /* the shell's lines go through ndmonlib's command list */
 
+/* MON 33B AltPageTable and 34B NormalPageTable as an ndmonlib host call (mon_calling.h): only the
+ * PCR of the current level changes; P+1, the registers as they were (mms_alt_page_table). */
+static MonResult ndmon_alt_page_table(MonContext *ctx, MonNd100 *cpu)
+{
+    (void)cpu;
+    mms_alt_page_table(ctx->mon_number == 033u);
+    return MON_SUCCESS;
+}
+
 /* The call, for the CPU this thread works with. */
 static void glue_call(Nd100MonGlue *glue, uint16_t mon_number)
 {
@@ -386,12 +395,21 @@ static void glue_call(Nd100MonGlue *glue, uint16_t mon_number)
             (void)mon_session_serve(before);
         }
     }
-    /* MON 33B and 34B change the CPU's page-table registers, which only the machine holds;
-     * they are done there (mms_alt_page_table, src/cpu/cpu_mms.c, with the manual text). */
+    /* MON 33B and 34B change the CPU's page-table registers, which only the machine holds
+     * (mms_alt_page_table, src/cpu/cpu_mms.c, with the manual text). They still go through
+     * ndmonlib's dispatcher, as a host call, so that they are what every other call is there:
+     * in the session's monitor-call log, the crash-dump ring and ND100X_MON_TRACE, with the typed
+     * bytes moved in and the refused-call check made first. Before, nd100x answered them here and
+     * ndmonlib never saw them: sintranx's log of a 34B/33B/27B/323B loop showed only 27B and 323B
+     * (nd-lang docs/measurements/lane-c-round13-2026-12-14.md, item 2). Set at every call, because
+     * mon_init empties the host-call table and sintranx calls mon_init itself. */
     if (mon_number == 033u || mon_number == 034u)
     {
-        mms_alt_page_table(mon_number == 033u);
-        return;
+        if (mon_nd100_set_host_call(mon_number, ndmon_alt_page_table) != 0)
+        {
+            ndmon_stop(glue, mon_number, "ndmonlib has a calling form of its own for this call; nd100x's is not used", false);
+            return;
+        }
     }
 
     MonContext ctx;

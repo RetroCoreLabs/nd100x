@@ -40,6 +40,7 @@
 #include <ndmon/mon_terminal_state.h>
 #include <ndmon/mon_config.h>
 #include <ndmon/mon_session.h>
+#include <ndmon/mon_call_log.h>
 
 static int s_failed = 0;
 static int s_passed = 0;
@@ -923,6 +924,40 @@ static void test_stop_wrap(void)
     CHECK(s_wrap_n == 1 && strcmp(s_wrap[0], "[STOP] short") == 0, "a short reason is one line");
 }
 
+/* MON 33B and 34B go through ndmonlib's dispatcher like every other call: they are in the session's
+ * monitor-call log (and the crash-dump ring, ND100X_MON_TRACE), and the PCR change is still made here
+ * (mms_alt_page_table). Before, nd100x answered both before ndmonlib saw them, so a 27B/323B loop
+ * with 34B and 33B in every turn showed only 27B and 323B in sintranx's log (nd-lang
+ * docs/measurements/lane-c-round13-2026-12-14.md, item 2; SINTRAN III's guest trace shows all four). */
+static void test_33b_34b_in_call_log(void)
+{
+    printf("\n-- 33B and 34B in the monitor-call log --\n");
+    char path[128];
+    snprintf(path, sizeof path, "%s/calls.log", s_dir);
+    CHECK(nd100x_ndmon_call_log(path) == 0, "call log on");
+    g_reg->reg_PCR[CURR_LEVEL] = (uint16_t)(1u << 9 | 1u << 7); /* PT 1, APT 1 */
+    uint16_t at = put_call_tail(PROG, 033);
+    (void)run_program();
+    CHECK(returned_where(at) == 'N', "33B: on at P+1");
+    CHECK((g_reg->reg_PCR[CURR_LEVEL] >> 7 & 3u) == 2u, "33B: APT = 2");
+    at = put_call_tail(PROG, 034);
+    (void)run_program();
+    CHECK(returned_where(at) == 'N', "34B: on at P+1");
+    CHECK((g_reg->reg_PCR[CURR_LEVEL] >> 7 & 3u) == 1u, "34B: APT = PT = 1");
+    mon_call_log_off(mon_session());
+    char text[8192] = "";
+    FILE *f = fopen(path, "r");
+    if (f)
+    {
+        size_t n = fread(text, 1, sizeof text - 1, f);
+        text[n] = '\0';
+        (void)fclose(f);
+    }
+    CHECK(strstr(text, "MON 33B") != NULL, "33B is in the call log");
+    CHECK(strstr(text, "MON 34B") != NULL, "34B is in the call log");
+    g_reg->reg_PCR[CURR_LEVEL] = 0;
+}
+
 int main(void)
 {
     printf("=== MON through ndmonlib in shell mode ===\n");
@@ -964,6 +999,7 @@ int main(void)
     test_310b_waits_for_line();
     test_shell_parity();
     test_stop_wrap();
+    test_33b_34b_in_call_log();
 
     /* Back to normal: the handler is gone again. */
     test_normal_mode_traps_to_level_14();
