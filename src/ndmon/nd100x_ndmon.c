@@ -308,6 +308,37 @@ static int ndmon_page_back(void *cpu, unsigned pit, unsigned page, char *why, si
     return 0;
 }
 
+/* Page table pit (1 or 2), entry page: back to the program's own page, the one ndmon_pit_write saw there before
+ * 323B or the subsystem start entered a segment's page, with the words of a swap area this run never wrote
+ * (ndmonlib nd100_page_unwritten; lane 2, nd-lang probes MONSV, MONSW and MONSX: such a page is usable and reads
+ * words no one in the run wrote). This machine keeps no swap area between runs, so those words are 0. The protect
+ * word is the own page's. */
+static int ndmon_page_unwritten(void *cpu, unsigned pit, unsigned page, char *why, size_t why_max)
+{
+    (void)cpu;
+    Nd100Cpu *const c = ND100_CPU;
+    if (pit < 1u || pit > 2u || page > 63u)
+    {
+        snprintf(why, why_max, "page table %u entry %o is not the program's", pit, page);
+        return -1;
+    }
+    const uint32_t i = (pit - 1u) * 64u + page;
+    const uint32_t own = c->overlay_saved[i] ? c->overlay_pte[i] : mms_get_page_table_entry(pit, page, Four);
+    if (((own >> 16) & 0160000u) == 0u)
+    {
+        snprintf(why, why_max, "page table %u entry %o has no page of the program's own", pit, page);
+        return -1;
+    }
+    const uint32_t phys = (own & 0x3FFFu) * 1024u;
+    for (uint32_t w = 0; w < 1024u; w++)
+    {
+        mms_dma_write_physical_memory((int)(phys + w), 0u);
+    }
+    (void)mms_update_page_table_entry(pit, page, Four, own);
+    c->overlay_saved[i] = false;
+    return 0;
+}
+
 /* The console ndmonlib writes the program's terminal bytes to, and reads them from once
  * nd100x_ndmon_set_input has given the input side (1B InByte). */
 static ConsoleIO s_console;
@@ -356,6 +387,7 @@ static void glue_call(Nd100MonGlue *glue, uint16_t mon_number)
     ctx.nd100_pit_write = ndmon_pit_write;
     ctx.nd100_swap_write = ndmon_swap_write;
     ctx.nd100_page_back = ndmon_page_back;
+    ctx.nd100_page_unwritten = ndmon_page_unwritten;
     ctx.nd100_pit_read = ndmon_pit_read;
     ctx.nd100_page_own_copy = ndmon_page_own_copy;
 

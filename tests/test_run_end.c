@@ -433,9 +433,12 @@ static void start_registers_and_subsystem(const char *root)
      * SEGMENTS/132.SEG keep it (ndmonlib mon_segments.h). LDA 2, MON 0B, 123456B. */
     snprintf(path, sizeof path, "%s/SEGMENTS.JSON", root);
     FILE *f = fopen(path, "w");
-    fputs("{\"first_free\": 91, \"segments\": [{\"name\": \"REGSG\", \"number\": 90, \"file\": "
-          "\"(SYSTEM)SHOWREG\", \"pages\": 1, \"logad\": 64, \"sgsta\": 57344}],"
-          " \"reentrant\": [{\"name\": \"REGSUB\", \"start\": 0, \"restart\": 0, \"segment\": 90}]}\n",
+    fputs("{\"first_free\": 93, \"segments\": [{\"name\": \"REGSG\", \"number\": 90, \"file\": "
+          "\"(SYSTEM)SHOWREG\", \"pages\": 1, \"logad\": 64, \"sgsta\": 57344},"
+          " {\"name\": \"UNWSG\", \"number\": 92, \"file\": \"(SYSTEM)SHOWREG\", \"pages\": 2, \"logad\": 64,"
+          " \"sgsta\": 57344}],"
+          " \"reentrant\": [{\"name\": \"REGSUB\", \"start\": 0, \"restart\": 0, \"segment\": 90},"
+          " {\"name\": \"UNWSUB\", \"start\": 0, \"restart\": 0, \"segment\": 92}]}\n",
           f);
     fclose(f);
     snprintf(path, sizeof path, "%s/SEGMENTS", root);
@@ -466,6 +469,41 @@ static void start_registers_and_subsystem(const char *root)
     check(nd100_run_execute(&req, &res) == ND100_RUN_ENDED, "the subsystem runs from its segment to its MON 0B");
     nd100_run_registers(regs);
     check(regs[3] == 0123456u && regs[1] == 011u, "it ran the segment's own words (A := 123456B), X kept");
+
+    /* A subsystem whose first 323B leaves a page of its segment out of the areas, unwritten (ndmonlib BUGS M139,
+     * NOTIS-BG: its own segment over (0, 77B) and (110B, 60B), then a file read into 002000B, call page 101B). Lane 2
+     * (nd-lang probe MONSV case 3, docs/measurements/reentrant-subsystem-start-2026-12-09.md section 7): such a page
+     * is usable, 222 written there read back 222. Segment 134B, two pages at LOGAD 100B: SAA 20, MON 323B (its own
+     * segment over (0, 1), (0, 0), clear flag 1), SAA 111, STA I 002000B, SAA 0, LDA I 002000B, MON 0B. */
+    snprintf(path, sizeof path, "%s/SEGMENTS/134.SEG", root);
+    f = fopen(path, "wb");
+    static const uint16_t unw[] = {0170420u, 0153323u, 0170511u, 0005004u, 0170400u, 0045002u, 0153000u, 0002000u};
+    static const uint16_t unw_list[] = {026u, 027u, 030u, 031u, 032u, 033u, 0134u, 0u, 1u, 0u, 0u, 1u};
+    for (unsigned w = 0; w < 2048u; w++)
+    {
+        put_be16(f, w < 8u ? unw[w] : (w >= 020u && w < 034u) ? unw_list[w - 020u] : w == 02000u ? 0051002u : 0u);
+    }
+    fclose(f);
+    mon_segments_forget();
+    MonSession *const before2 = mon_session_serve(&mon_system()->console);
+    const Nd100LoadResult lr2 = nd100_run_load_reentrant("UNWSUB", 0134u, 0u, &loaded, why, sizeof why);
+    (void)mon_session_serve(before2);
+    if (lr2 != ND100_LOAD_ARMED)
+    {
+        printf("  %s\n", why);
+    }
+    check(lr2 == ND100_LOAD_ARMED, "the subsystem UNWSUB is armed");
+    memset(&req, 0, sizeof req);
+    const Nd100RunEnd rr2 = nd100_run_execute(&req, &res);
+    nd100_run_registers(regs);
+    if (rr2 != ND100_RUN_ENDED)
+    {
+        printf("  run %d: %s\n", (int)rr2, res.text);
+    }
+    check(rr2 == ND100_RUN_ENDED && regs[3] == 0111u,
+          "a segment page the first 323B leaves out of the areas, unwritten: usable, 111 written there reads 111");
+    snprintf(path, sizeof path, "%s/SEGMENTS/134.SEG", root);
+    remove(path);
 
     check(nd100_run_load_reentrant("NOSUCH", 0133u, 0u, &loaded, why, sizeof why) == ND100_LOAD_FAILED &&
               strstr(why, "133") != NULL,
