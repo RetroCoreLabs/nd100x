@@ -334,12 +334,15 @@ static void put_be16(FILE *f, uint16_t v)
  * Bank 1 code at 0100 (ND-100 Reference Manual ND-06.014: SAX = 171400B + n, LDA = 044000B,
  * STA = 004000B, ,X = 002000B):
  *   0100 SAX 0       X = 0
- *   0101 LDA ,X 40   PTM 0: through the normal table, Bank 1 -> A = 011111B
- *   0102 STA ,X 42   Bank 1 042 = 011111B
+ *   0101 LDA ,X 40   PTM 1 from the start: through the alternative table, Bank 2 -> A = 022222B
+ *   0102 STA ,X 42   Bank 2 042 = 022222B
  *   0103 MON 33      AltPageTable: APT = 2, PTM = 1
  *   0104 LDA ,X 40   through the alternative table, Bank 2 -> A = 022222B
  *   0105 STA ,X 41   Bank 2 041 = 022222B
  *   0106 MON 0       ExitFromProgram: the run stops here
+ * A 2-bank :PROG starts with PTM 1: lane 2 (SINTRAN III VSX/500 L on nd100x, nd-lang probe PTMT,
+ * docs/measurements/test-system-layout-2026-12-13.md, lane C round 4) read Bank 2 with LDA ,X
+ * before MON 33B as after it.
  */
 static const char *write_two_bank_prog(char *path, size_t path_sz)
 {
@@ -416,7 +419,7 @@ static void test_two_bank_prog(void)
     CHECK((g_reg->reg_PCR[CURR_LEVEL] >> 7 & 3u) == 2u, "PCR APT = 2 (UPITA)");
     CHECK((g_reg->reg_PCR[CURR_LEVEL] & 3u) == 0u, "PCR ring 0: user programs run in ring 0");
     CHECK(STS_PAGING_ON_IS_SET, "paging on");
-    CHECK(!STS_PAGE_TABLE_MODE_IS_SET, "PTM 0 until the program gives MON 33B");
+    CHECK(STS_PAGE_TABLE_MODE_IS_SET, "PTM 1 at the start of a 2-bank :PROG (lane 2, probe PTMT)");
     CHECK((mms_get_page_table_entry(1, 0, Four) & 0x1FFu) == 0u, "PIT 1 page 0 -> physical page 0");
     CHECK((mms_get_page_table_entry(1, 63, Four) & 0x1FFu) == 63u, "PIT 1 page 63 -> physical page 63");
     CHECK((mms_get_page_table_entry(2, 0, Four) & 0x1FFu) == 64u, "PIT 2 page 0 -> physical page 64");
@@ -427,7 +430,8 @@ static void test_two_bank_prog(void)
     (void)run_program();
     CHECK(cpu_get_run_mode() == CPU_SHUTDOWN && gPC == 0107, "stopped at the MON 0 at 0106");
     CHECK(gA == 022222, "after MON 33B, LDA ,X read Bank 2");
-    CHECK(mms_read_physical_memory(042, true) == 011111, "before MON 33B, STA ,X wrote Bank 1");
+    CHECK(mms_read_physical_memory(0x10000 + 042, true) == 022222 && mms_read_physical_memory(042, true) == 0,
+          "before MON 33B too, LDA ,X read and STA ,X wrote Bank 2 (PTM 1 from the start)");
     CHECK(mms_read_physical_memory(0x10000 + 041, true) == 022222,
           "after MON 33B, STA ,X wrote Bank 2");
     CHECK(mms_read_physical_memory(041, true) == 0, "Bank 1 041 untouched");

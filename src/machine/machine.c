@@ -904,11 +904,16 @@ static int tape_leader_load(const char *path, bool verbose)
  *  - MON 33B "sets bit 0 in the status register to 1"; so PTM is the program's own
  *    switch, made with that call (Monitor Calls page 76).
  *
+ *  - A 2-bank :PROG starts with PTM 1, so its data references go to Bank 2 from its first
+ *    instruction. Measured on lane 2 (SINTRAN III VSX/500 L on nd100x, nd-lang probe PTMT,
+ *    docs/measurements/test-system-layout-2026-12-13.md, lane C round 4): LDA ,X of word
+ *    2000B gave Bank 2's word before MON 33B as after it. PLANC-100-C clears PTM itself
+ *    (BSET ZRO SSPTM) and gives MON 34B before its first X-relative read. A 1-bank program
+ *    (no Bank 2 loaded) keeps PTM 0: not measured, and there APT and PT give the same words
+ *    only when the program has not called MON 33B.
+ *
  * Inferred, not read from SINTRAN (2BDBRECOVER, the routine that does this in SINTRAN,
  * is not carved; prog-fileformat.md 2.1):
- *  - PTM is left 0 at the start; the program turns it on with MON 33B. Every 2-bank file
- *    looked at (BRF-LINKER-C01, S3-CONFIG-E01, ND-500-MON-J, BACKUP-SYS-I05 on ND5000.IMG)
- *    has MON 33B (153033) and MON 34B (153034) in its code.
  *  - Bank 1 stays where the loader put it (physical = virtual, page table 1 maps page n
  *    to page n); Bank 2 is at phys_base. SINTRAN takes the pages from its own memory map.
  *  - The PCR is written with the 4-table field layout (PT bits 10:9, APT bits 8:7, ND-100
@@ -954,9 +959,11 @@ int machine_prog_map_two_bank(const char *image_file, uint32_t phys_base, bool v
         mms_write_physical_memory((int)(phys_base + a), 0, false);
     }
     int result = 0;
+    bool bank2_loaded = false;
     if (image_file != NULL)
     {
         const int bank2 = prog_load_bank2(image_file, phys_base, verbose);
+        bank2_loaded = bank2 > 0;
         if (bank2 == PROG_BANK2_NOT_ON_FILE)
         {
             /* The header asks for a Bank 2 the file does not hold: SINTRAN III starts the
@@ -979,7 +986,14 @@ int machine_prog_map_two_bank(const char *image_file, uint32_t phys_base, bool v
 
     /* PCR: PT = 1 (bits 10:9), APT = 2 (bits 8:7), ring 0 (bits 1:0). */
     g_reg->reg_PCR[CURR_LEVEL] = (uint16_t)((pit_normal << 9) | (pit_alternate << 7));
-    g_reg->reg[gPIL][_STS] &= (uint16_t)~1u; /* PTM = 0 until MON 33B */
+    if (bank2_loaded)
+    {
+        g_reg->reg[gPIL][_STS] |= 1u; /* PTM = 1: a 2-bank :PROG starts on Bank 2 for data (lane 2, PTMT) */
+    }
+    else
+    {
+        g_reg->reg[gPIL][_STS] &= (uint16_t)~1u; /* PTM = 0 until MON 33B */
+    }
     cpu_setbit_sts_msb(STS_PAGING_ON, 1);
     return result;
 }

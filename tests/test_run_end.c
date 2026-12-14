@@ -362,6 +362,54 @@ static void prog_bank2_not_on_file(const char *root)
     unlink(path);
 }
 
+/* A 2-bank :PROG starts with status bit 0 (PTM) set, so its data references (X, B, indirect)
+ * go through the alternative page table, Bank 2, from its first instruction. Lane 2 (SINTRAN III
+ * VSX/500 L on nd100x, nd-lang probe PTMT, docs/measurements/test-system-layout-2026-12-13.md lane C
+ * round 4): LDX, LDA ,X of word 2000B, printed before and after MON 33B, gave 2 and 2 (Bank 1 holds
+ * 1 there, Bank 2 holds 2); nd100x gave 1 and 2. Here: LDX 3, LDA ,X 0, MON 0B, 002000B. */
+static void prog_two_bank_starts_with_ptm(const char *root)
+{
+    char path[600];
+    snprintf(path, sizeof path, "%s/PTMT.PROG", root);
+    FILE *f = fopen(path, "wb");
+    if (!f)
+    {
+        perror(path);
+        check(false, "PTMT.PROG written");
+        return;
+    }
+    static const uint16_t hdr[7] = {0, 0, 0, 02000, 02000, 02000, 0};
+    for (int i = 0; i < 7; i++)
+    {
+        put_be16(f, hdr[i]);
+    }
+    for (int i = 14; i < 512; i++)
+    {
+        fputc(0, f);
+    }
+    static const uint16_t code[4] = {0054003, 0046000, 0153000, 0002000};
+    for (unsigned a = 0; a <= 02000u; a++)
+    {
+        put_be16(f, a < 4u ? code[a] : a == 02000u ? 1u : 0u);
+    }
+    while (ftell(f) < 0x20200L)
+    {
+        fputc(0, f);
+    }
+    put_be16(f, 2u); /* Bank 2, word 2000B */
+    while (ftell(f) % 2048L != 0)
+    {
+        fputc(0, f);
+    }
+    fclose(f);
+    Nd100RunResult res;
+    uint16_t regs[8];
+    check(run(path, NO_HANDLER, &res) == ND100_RUN_ENDED, "PTMT:PROG ends with MON 0B");
+    nd100_run_registers(regs);
+    check(regs[3] == 2u, "a 2-bank :PROG reads its data through Bank 2 from the start (PTM 1, lane 2 PTMT)");
+    unlink(path);
+}
+
 static void start_registers_and_subsystem(const char *root)
 {
     char path[600], why[512];
@@ -877,6 +925,7 @@ int main(void)
 
     start_registers_and_subsystem(root);
     prog_bank2_not_on_file(root);
+    prog_two_bank_starts_with_ptm(root);
     binary_memory();
     rt_image(); /* last: its fault writes a dump, which the dump checks above do not expect */
     debug_call_error14(root);
