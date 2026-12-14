@@ -218,7 +218,14 @@ static void file_read(int unit, uint32_t block_address, uint8_t *out, int blocks
         return;
     }
     fseek(s_units[unit].f, (long)block_address * BLOCK, SEEK_SET);
-    (void)fread(out, BLOCK, (size_t)blocks, s_units[unit].f);
+    // Blocks past the end of the file were never written and read as zeros (memset above),
+    // so a short count is normal. A read error is not: stop the test.
+    size_t got = fread(out, BLOCK, (size_t)blocks, s_units[unit].f);
+    if (got < (size_t)blocks && ferror(s_units[unit].f))
+    {
+        fprintf(stderr, "file_read: unit %d block %u: read error\n", unit, (unsigned)block_address);
+        exit(1);
+    }
 }
 
 /* ---- driving the card the way the SINTRAN driver does ------------------- */
