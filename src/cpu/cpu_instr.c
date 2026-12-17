@@ -7173,10 +7173,33 @@ void cpu_guest_mon_xmsg_bytes(const char *tag, uint16_t a, uint16_t d)
 static int s_guest_dump_mon = -1;
 static long s_guest_dump_p = -1;
 static const char *s_guest_dump_file = NULL;
+/* ND100X_GUEST_MON_DUMP_NTH=<n, decimal>: dump at the n-th matching MON, not the first (default 1).
+ * s_guest_dump_seen counts the matching MONs given so far. */
+static long s_guest_dump_nth = 1;
+static long s_guest_dump_seen = 0;
 
 void cpu_guest_dump_from_env(void)
 {
     const char *e = getenv("ND100X_GUEST_MON_DUMP");
+    const char *n = getenv("ND100X_GUEST_MON_DUMP_NTH");
+    s_guest_dump_mon = -1;
+    s_guest_dump_p = -1;
+    s_guest_dump_file = NULL;
+    s_guest_dump_nth = 1;
+    s_guest_dump_seen = 0;
+    if (n && *n)
+    {
+        char *end = NULL;
+        long v = strtol(n, &end, 10);
+        if (end == n || *end != '\0' || v < 1)
+        {
+            /* A count that is not a whole number from 1 up is a typing mistake: say so and dump
+             * nothing, rather than dump at some other call. */
+            fprintf(stderr, "ND100X_GUEST_MON_DUMP_NTH=%s: not a count from 1 up; no dump\n", n);
+            return;
+        }
+        s_guest_dump_nth = v;
+    }
     if (e && strchr(e, ':'))
     {
         s_guest_dump_mon = (int)strtol(e, NULL, 8);
@@ -7199,11 +7222,14 @@ static void opcode_mon_monitor_call(uint16_t operand)
      * written to <file>: 64K words as the program fetches them (normal page table), then 64K
      * words as its data references see them (D space, the alternative page table when status
      * bit 0 is set), each word big-endian. For comparing a program under SINTRAN III with the
-     * same program in the shell at the same call. */
+     * same program in the shell at the same call. With ND100X_GUEST_MON_DUMP_NTH=<n> the dump is
+     * taken at the n-th such MON instead of the first (count the [GMON] lines of a trace run to
+     * pick a later call, for example the last 322B of a program). */
     {
         if ((int)(operand & 0xFFu) == __atomic_load_n(&s_guest_dump_mon, __ATOMIC_RELAXED) &&
             (ND100_CPU->mon_handler || ND100_CPU->mon_handler_ctx || CURR_LEVEL == 1) &&
             (s_guest_dump_p < 0 || s_guest_dump_p == (long)gPC) &&
+            __atomic_add_fetch(&s_guest_dump_seen, 1, __ATOMIC_ACQ_REL) == s_guest_dump_nth &&
             __atomic_exchange_n(&s_guest_dump_mon, -1, __ATOMIC_ACQ_REL) >= 0)
         {
             FILE *df = fopen(s_guest_dump_file, "wb");

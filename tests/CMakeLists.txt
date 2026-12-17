@@ -1241,6 +1241,28 @@ add_dependencies(test_cpu_ring cpu devices)
 
 add_test(NAME cpu_ring_tests COMMAND test_cpu_ring)
 
+# ND100X_GUEST_MON_DUMP and ND100X_GUEST_MON_DUMP_NTH (the memory dump at the n-th
+# matching MON call); the real cpu_run() with a MON handler, as --shell.
+add_executable(test_guest_mon_dump
+    test_guest_mon_dump.c
+)
+
+target_include_directories(test_guest_mon_dump PRIVATE
+    ${ND100X_SOURCE_DIR}/src
+    ${ND100X_SOURCE_DIR}/src/cpu
+    ${ND100X_SOURCE_DIR}/src/machine
+    ${ND100X_SOURCE_DIR}/src/devices
+    ${ND100X_SOURCE_DIR}/src/ndlib
+)
+
+target_link_libraries(test_guest_mon_dump PRIVATE
+    ${ND_LINK_GROUP_BEGIN} cpu machine devices debugger ndlib ${ND_LINK_GROUP_END}
+    cjson_objects m)
+
+add_dependencies(test_guest_mon_dump cpu devices)
+
+add_test(NAME guest_mon_dump_tests COMMAND test_guest_mon_dump)
+
 # The float instruction log ([runtime] trace_float): one line per float instruction,
 # with operands, result and status bits; the real cpu_run().
 add_executable(test_float_trace
