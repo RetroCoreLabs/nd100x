@@ -60,7 +60,7 @@ static int s_passed = 0;
         }                                                                                \
     } while (0)
 
-#define TEST_LOCAL_WORDS 0x00040000u /* 256 KW installed */
+#define TEST_LOCAL_WORDS 0x00100000u /* 1 MW installed: test_segment_above_page_777 needs physical page 1000B */
 
 /* Instruction words (ND-100 Reference Manual ND-06.014): MON n = 153000B + n, JMP P-relative =
  * 124000B + displacement, SAA = 170400B + n, SAT = 171000B + n. */
@@ -584,6 +584,65 @@ static void test_swap_copy_last_page(void)
     (void)mon_nd100_set_host_call(0377u, NULL);
 }
 
+/* A reentrant segment's page above physical page 777B (MON 323B, ndmonlib nd100_segment_in_memory and
+ * nd100_pit_write). The run puts reentrant segments in physical memory from page 200B on, one after the
+ * other, so the fifth NOTIS-WP segment of (NOTIS)WP-PRINT run as the subsystem WP-PRINT (WPEDITN, 58 pages
+ * from page 713B) reaches page 1000B. A page-table entry in the 16-bit form of normal addressing holds
+ * physical pages 0-777B only (convert_to_16_bit_pte keeps 9 bits), so page 1000B became page 0: the
+ * program read zero words at 152000B-163777B, jumped through 115640B into them and started again from 0
+ * (sintranx r18, nd-lang core round 40). SINTRAN III L runs with extended addressing (SEX, 150406B, in
+ * the resident at 030501B, 033100B and 042656B; no REX in the resident; NDInsight
+ * tools/sintran-segment-carver/versions/L-VSX-500/resident/SINTRAN-DATA_commoncode.dis), where an entry
+ * is two words with a 14-bit physical page (ND-100 Functional Description ND-06.015.02 section 3.3).
+ * The run sets it with the page tables (machine_prog_map_two_bank).
+ *   0100 LDA ,X 3     X = 012000B: page table 1 entry 5
+ *   0101 MON 0 */
+static int s_seg_rc = -1;
+static uint32_t s_seg_phys = 0;
+static MonResult segment_far_up(MonContext *ctx, MonNd100 *cpu)
+{
+    char why[160];
+    const unsigned pages = 0601u; /* pages 200B-1000B */
+    uint16_t *words = calloc((size_t)pages * 1024u, sizeof *words);
+    if (words == NULL)
+    {
+        cpu->skip = 1;
+        return MON_SUCCESS;
+    }
+    words[0600u * 1024u + 3u] = 012345u; /* segment page 600B, word 3: physical page 1000B */
+    s_seg_rc = ctx->nd100_segment_in_memory(ctx->cpu, 0377u, words, pages, &s_seg_phys, why, sizeof why);
+    free(words);
+    if (s_seg_rc == 0)
+    {
+        /* RPM and FPM, as overlay() enters a segment page (SGSTA 160000B AND 073777B) */
+        ctx->nd100_pit_write(ctx->cpu, 1u, 5u, 060000u, s_seg_phys + 0600u);
+    }
+    cpu->skip = 1;
+    return MON_SUCCESS;
+}
+
+static void test_segment_above_page_777(void)
+{
+    printf("323B: a reentrant segment page at physical page 1000B, read through page table 1\n");
+    CHECK(machine_prog_map_two_bank(NULL, 0x10000u, false) == 0, "page tables 1 and 2");
+    CHECK(mon_nd100_set_host_call(0377u, segment_far_up) == 0, "MON 377B host entry taken");
+    uint16_t at = put_call_tail(PROG, 0377u);
+    (void)run_program();
+    CHECK(returned_where(at) == 'S', "MON 377B ran");
+    CHECK(s_seg_rc == 0 && s_seg_phys == 0200u, "the segment is in memory from physical page 200B");
+    CHECK((mms_get_page_table_entry(1, 5, Four) & 0x3FFFu) == 01000u,
+          "page table 1 entry 5 holds physical page 1000B");
+    put(PROG, 0046003u); /* LDA ,X 3 */
+    put(PROG + 1, OP_MON(0));
+    gX = 012000u;
+    gA = 0;
+    (void)run_program();
+    printf("  LDA ,X 3 with X 012000B: A %06o\n", (unsigned)gA);
+    CHECK(cpu_get_run_mode() == CPU_SHUTDOWN && gA == 012345u,
+          "LDA read the segment's word 012345B at physical page 1000B, not page 0");
+    (void)mon_nd100_set_host_call(0377u, NULL);
+}
+
 /* SET-TERMINAL-TYPE in the shell, then MON 16B from an ND-100 program gives that type:
  *   0100 SAT 1     T = 1, the own terminal
  *   0101 MON 16    GetTerminalType: skip return, the type in A
@@ -1028,6 +1087,7 @@ int main(void)
     test_two_bank_prog();
     test_prog_last_page();
     test_swap_copy_last_page();
+    test_segment_above_page_777();
     test_16b_terminal_type();
     test_own_commands();
     test_312b_262b();
