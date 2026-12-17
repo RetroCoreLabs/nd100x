@@ -1877,6 +1877,7 @@ int mms_read_physical_memory(int, bool);
  */
 void mms_write_physical_memory(int, uint16_t, bool);
 void mms_dma_write_physical_memory(int, uint16_t);
+int mms_dma_read_physical_memory(int);
 
 /**
  * @brief Write to physical memory with byte/word write mode: checks physical

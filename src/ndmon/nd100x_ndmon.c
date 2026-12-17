@@ -268,7 +268,7 @@ static int ndmon_page_own_copy(void *cpu, unsigned pit, unsigned page, uint16_t 
     for (uint32_t w = 0; w < 1024u; w++)
     {
         mms_dma_write_physical_memory((int)(own * 1024u + w),
-                                      (uint16_t)mms_read_physical_memory((int)(from + w), true));
+                                      (uint16_t)mms_dma_read_physical_memory((int)(from + w)));
     }
     (void)mms_update_page_table_entry(pit, page, Four, ((uint32_t)protect << 16) | own);
     return 0;
@@ -296,7 +296,9 @@ static int ndmon_swap_write(void *cpu, char *why, size_t why_max)
         c->swap_pte[i] = pte;
         for (uint32_t w = 0; w < 1024u; w++)
         {
-            c->swap_words[i * 1024u + w] = (uint16_t)mms_read_physical_memory((int)(phys + w), true);
+            /* the memory word, as SINTRAN's swap copy (disc DMA) reads it: at 177400B-177777B the CPU sees
+             * the page-table shadow memory instead (WP-MAIN-N09 lost its link block there, nd-lang core round 39) */
+            c->swap_words[i * 1024u + w] = (uint16_t)mms_dma_read_physical_memory((int)(phys + w));
         }
     }
     c->swap_valid = true;

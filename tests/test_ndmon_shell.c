@@ -41,6 +41,7 @@
 #include <ndmon/mon_config.h>
 #include <ndmon/mon_session.h>
 #include <ndmon/mon_call_log.h>
+#include <ndmon/mon_calling.h>
 
 static int s_failed = 0;
 static int s_passed = 0;
@@ -548,6 +549,41 @@ static void test_prog_last_page(void)
           "JMP I *-1 at 177777B went through 177776B to 0100: stopped at 0102 with A 7");
 }
 
+/* MON 323B's swap copy and its "back to the program" (ndmonlib nd100_swap_write and nd100_page_back)
+ * must work on the memory words of the program's page, as SINTRAN's swap copy (written to the disc by
+ * DMA) does. Physical words 177400B-177777B are also the page-table shadow memory, which only the CPU
+ * sees; the swap copy used to read them as the CPU (privileged), got the page-table words, and the
+ * page_back wrote those into memory. Found with (NOTIS)WP-MAIN-N09: the link block at 177373B lost
+ * its segment name WPION after 323B "back" and the program printed NO SUCH SEGMENT NAME (nd-lang
+ * core round 39). Run after test_prog_last_page: page table 1 page 63 -> physical page 63, and memory
+ * word 177400B = 054321B. MON 377B is given a host entry that does the two steps. */
+static int s_swap_rc = -1, s_back_rc = -1;
+static MonResult swap_then_back(MonContext *ctx, MonNd100 *cpu)
+{
+    char why[160];
+    s_swap_rc = ctx->nd100_swap_write(ctx->cpu, why, sizeof why);
+    /* the program's page is overwritten while a segment is over it */
+    mms_dma_write_physical_memory(0177400, 0);
+    s_back_rc = ctx->nd100_page_back(ctx->cpu, 1u, 63u, why, sizeof why);
+    cpu->skip = 1;
+    return MON_SUCCESS;
+}
+
+static void test_swap_copy_last_page(void)
+{
+    printf("323B swap copy and back: the last 400B words of the program's page 77B\n");
+    CHECK(mon_nd100_set_host_call(0377u, swap_then_back) == 0, "MON 377B host entry taken");
+    CHECK(mms_read_physical_memory(0177400, true) != 054321,
+          "the CPU's privileged read of 177400B is the shadow memory, not the memory word");
+    uint16_t at = put_call_tail(PROG, 0377u);
+    (void)run_program();
+    CHECK(returned_where(at) == 'S', "MON 377B ran");
+    CHECK(s_swap_rc == 0 && s_back_rc == 0, "swap copy written, page given back");
+    CHECK(mms_read_physical_memory(0177400, false) == 054321,
+          "177400B is the program's word 054321B again after the page came back");
+    (void)mon_nd100_set_host_call(0377u, NULL);
+}
+
 /* SET-TERMINAL-TYPE in the shell, then MON 16B from an ND-100 program gives that type:
  *   0100 SAT 1     T = 1, the own terminal
  *   0101 MON 16    GetTerminalType: skip return, the type in A
@@ -991,6 +1027,7 @@ int main(void)
     test_no_form_stops();
     test_two_bank_prog();
     test_prog_last_page();
+    test_swap_copy_last_page();
     test_16b_terminal_type();
     test_own_commands();
     test_312b_262b();

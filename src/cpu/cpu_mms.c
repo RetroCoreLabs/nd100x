@@ -1464,6 +1464,17 @@ void mms_dma_write_physical_memory(int physical_address, uint16_t value)
     g_dma_access = false;
 }
 
+/* A read from the memory bus, not from the CPU: the memory word at every address, also at
+ * 177400B..177777B, where the CPU sees the page-table shadow memory. For a copy of memory that
+ * SINTRAN makes by DMA, such as a program's swap copy (MON 323B, nd100x_ndmon.c). */
+int mms_dma_read_physical_memory(int physical_address)
+{
+    g_dma_access = true;
+    const int result = mms_read_physical_memory(physical_address, false);
+    g_dma_access = false;
+    return result;
+}
+
 
 // Write to physical memory (with writemode to handle MSB/LSB/WORD)
 void mms_write_physical_memory_wm(int physical_address, uint16_t value, bool privileged,
