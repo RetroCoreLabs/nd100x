@@ -812,8 +812,9 @@ static void rt_two_segments(void)
     Nd100RtImage img;
     char why[256];
     memset(&img, 0, sizeof img);
-    one[02000] = 0044403; /* LDA ,B 3: B + 3 = 2003B, a data access (P-relative ones use the normal table) */
-    one[02001] = 0153000; /* MON 0B */
+    one[02000] = 0174200; /* BSET ONE SSPTM: status bit 0 is 0 at the start (lane 2, PTA) */
+    one[02001] = 0044403; /* LDA ,B 3: B + 3 = 2003B, a data access (P-relative ones use the normal table) */
+    one[02002] = 0153000; /* MON 0B */
     one[02003] = 0111;
     two[02003] = 0555;
     img.words = one;
@@ -837,7 +838,7 @@ static void rt_two_segments(void)
     nd100_run_registers(regs);
     check(regs[3] == 0555, "its data comes from segment two (A = 555B)");
     /* STA ,B 3 with segment one fetch-only (RF): the store goes through the alternative table to segment two */
-    one[02000] = 0004403; /* STA ,B 3 */
+    one[02001] = 0004403; /* STA ,B 3 */
     img.regs[3] = 0777;
     check(nd100_run_load_rt(&img, why, sizeof why) == ND100_LOAD_ARMED &&
               nd100_run_execute(&req, &res) == ND100_RUN_ENDED,
@@ -848,6 +849,89 @@ static void rt_two_segments(void)
     img.npit = 1;
     img.apit = 1;
     check(nd100_run_load_rt(&img, why, sizeof why) == ND100_LOAD_FAILED, "the same page table for both segments is refused");
+}
+
+/* ---- MON 33B AltPageTable from an RT program with two segments ----
+ * Lane 2, probe PTA (nd-lang docs/measurements/test-content-lane2-2026-12-17.md section 11): segment one
+ * (code) on page table 2, segment two on page table 1, NPIT 2B APIT 1B ring 1. Word 43B holds 111B in segment
+ * one and 555B in segment two. At the start a load through B gave segment one's word (status bit 0 is 0) and,
+ * with bit 0 set, segment two's (the alternative table is APIT). MON 33B takes the page table from its
+ * parameter, the list read through the alternative table: list 45B (segment one: 2, segment two: 1) gave
+ * page table 1, list 41B after it (segment one: 1, segment two: 2) page table 2; bit 0 stays as it was;
+ * LIST-RT-DESCRIPTION then showed ACTUAL APIT 2B. */
+static void rt_alt_page_table(void)
+{
+    static uint16_t one[0x10000], two[0x10000];
+    static const uint16_t code[] = {
+        0170043, /* 000 SAB 43 */
+        0044400, /* 001 LDA ,B */
+        0004062, /* 002 STA 64 */
+        0174200, /* 003 BSET ONE SSPTM */
+        0044400, /* 004 LDA ,B */
+        0174000, /* 005 BSET ZRO SSPTM */
+        0004052, /* 006 STA 60 */
+        0170445, /* 007 SAA 45 */
+        0153033, /* 010 MON 33B */
+        0174200, /* 011 BSET ONE SSPTM */
+        0044400, /* 012 LDA ,B */
+        0174000, /* 013 BSET ZRO SSPTM */
+        0004045, /* 014 STA 61 */
+        0170441, /* 015 SAA 41 */
+        0153033, /* 016 MON 33B */
+        0174200, /* 017 BSET ONE SSPTM */
+        0044400, /* 020 LDA ,B */
+        0174000, /* 021 BSET ZRO SSPTM */
+        0004040, /* 022 STA 62 */
+        0044400, /* 023 LDA ,B (bit 0 as MON 33B left it) */
+        0004037, /* 024 STA 63 */
+        0153000, /* 025 MON 0B */
+    };
+    memset(one, 0, sizeof one);
+    memset(two, 0, sizeof two);
+    memcpy(one, code, sizeof code);
+    one[041] = 042; one[042] = 1; one[043] = 0111; one[045] = 046; one[046] = 2;
+    two[041] = 044; two[043] = 0555; two[044] = 2; two[045] = 047; two[047] = 1;
+    Nd100RtImage img;
+    char why[256];
+    memset(&img, 0, sizeof img);
+    img.words = one;
+    img.low = 0;
+    img.high = 064;
+    img.words2 = two;
+    img.low2 = 041;
+    img.high2 = 047;
+    img.npit = 2;
+    img.apit = 1;
+    img.ring = 1;
+    MonRtProgram prog;
+    memset(&prog, 0, sizeof prog);
+    prog.actual.npit = 2;
+    prog.actual.apit = 1;
+    prog.actual.ring = 1;
+    MonSession *const ses = mon_session();
+    MonRtProgram *const rt_before = ses->rt_program;
+    ses->rt_program = &prog;
+    check(nd100_run_load_rt(&img, why, sizeof why) == ND100_LOAD_ARMED, "PTA's two segments load");
+    Nd100RunRequest req;
+    Nd100RunResult res;
+    memset(&req, 0, sizeof req);
+    const Nd100RunEnd end = nd100_run_execute(&req, &res);
+    ses->rt_program = rt_before;
+    if (end != ND100_RUN_ENDED)
+    {
+        printf("  PTA end %d: %s\n", (int)end, res.text);
+    }
+    check(end == ND100_RUN_ENDED, "PTA runs to its MON 0B");
+    const int w64 = mms_read_physical_memory(064, true), w60 = mms_read_physical_memory(060, true);
+    const int w61 = mms_read_physical_memory(061, true), w62 = mms_read_physical_memory(062, true);
+    const int w63 = mms_read_physical_memory(063, true);
+    printf("  PTA: %06o %06o %06o %06o %06o, ACTUAL APIT %u\n", w64, w60, w61, w62, w63, prog.actual.apit);
+    check(w64 == 0111, "at the start status bit 0 is 0: the load reads segment one");
+    check(w60 == 0555, "at the start the alternative table is APIT 1");
+    check(w61 == 0555, "MON 33B, list read through page table 1 (page table 1): segment two");
+    check(w62 == 0111, "MON 33B, list read through page table 1 (page table 2): segment one");
+    check(w63 == 0111, "MON 33B leaves status bit 0 as it was");
+    check(prog.actual.apit == 2u, "MON 33B puts its page table into ACTUAL APIT");
 }
 
 /* ---- A terminal's background memory (nd100_run_load_empty, nd100_run_place, nd100_run_start_at) ----
@@ -1206,6 +1290,7 @@ int main(void)
     mon_parameters_through_alt_page_table(root);
     binary_memory();
     rt_two_segments();
+    rt_alt_page_table();
     rt_image(); /* last: its fault writes a dump, which the dump checks above do not expect */
     debug_call_error14(root);
 

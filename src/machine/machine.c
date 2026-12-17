@@ -1038,10 +1038,9 @@ int machine_rt_map_segment(const uint16_t *words, unsigned low, unsigned high, u
  * segment two DSDDSEG PIT 1 and RFW, and the description NPIT 2B APIT 1B. Each segment's pages go into its own page
  * table: segment one in NPIT at physical = virtual, segment two in APIT in the second 64K words
  * (the caller passes ND100_RUN_BANK2_PHYS_BASE), each page only where the segment has words, as machine_rt_map_segment does for one.
- * PCR: PT = NPIT, APT = APIT, the ring. STS PTM = 1, so data goes through the alternative table, as for a 2-bank
- * :PROG (machine_prog_map_two_bank). That SINTRAN sets PTM to 1 for such a program was not read in SINTRAN's
- * code; DSDS ran to its own end on lane 2 although segment one may not be written (RF), which a program with its
- * data in segment one could not do. */
+ * PCR: PT = NPIT, APT = APIT, the ring. STS PTM = 0: lane 2's probe PTA (nd-lang
+ * docs/measurements/test-content-lane2-2026-12-17.md section 11) read segment one through B at its start, and
+ * segment two only after BSET ONE SSPTM. */
 int machine_rt_map_two_segments(const uint16_t *words, unsigned low, unsigned high, bool fetch_only1,
                                 const uint16_t *words2, unsigned low2, unsigned high2, unsigned npit, unsigned apit,
                                 unsigned ring, uint32_t phys_base2)
@@ -1074,7 +1073,7 @@ int machine_rt_map_two_segments(const uint16_t *words, unsigned low, unsigned hi
         mms_write_physical_memory((int)(phys_base2 + a), words2[a], false);
     }
     g_reg->reg_PCR[CURR_LEVEL] = (uint16_t)((np << 9) | (ap << 7) | ring);
-    g_reg->reg[gPIL][_STS] |= 1u; /* PTM = 1: data through the alternative table (see above) */
+    g_reg->reg[gPIL][_STS] &= (uint16_t)~1u; /* PTM = 0 at the start (lane 2, probe PTA: see above) */
     cpu_setbit_sts_msb(STS_PAGING_ON, 1);
     return 0;
 }

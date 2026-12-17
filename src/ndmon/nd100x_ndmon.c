@@ -370,6 +370,26 @@ static bool s_commands_on; /* the shell's lines go through ndmonlib's command li
 static MonResult ndmon_alt_page_table(MonContext *ctx, MonNd100 *cpu)
 {
     (void)cpu;
+    MonRtProgram *const rt = mon_session()->rt_program;
+    if (ctx->mon_number == 033u && rt != NULL)
+    {
+        /* An RT program: the manual (ND-860228.2 page 76) "RT programs may use any page table". Lane 2, probe
+         * PTA (nd-lang docs/measurements/test-content-lane2-2026-12-17.md section 11): the alternative table
+         * becomes the one in the parameter, whose list is read through the alternative table as it was
+         * (ndmon_read_list_word); status bit 0 is not changed; LIST-RT-DESCRIPTION then shows it as ACTUAL
+         * APIT. Page tables 1 and 2 were measured; others stop by name. */
+        const uint16_t table = ndmon_read_list_word(NULL, ndmon_read_list_word(NULL, (uint16_t)gA));
+        if (table != 1u && table != 2u)
+        {
+            ctx->halt_requested = 1;
+            ctx->halt_reason = "MON 33B from an RT program with a page table other than 1 or 2 (not measured)";
+            return MON_SUCCESS;
+        }
+        const uint16_t pcr = g_reg->reg_PCR[CURR_LEVEL];
+        g_reg->reg_PCR[CURR_LEVEL] = (uint16_t)((pcr & ~(0x3u << 7)) | ((unsigned)table << 7));
+        rt->actual.apit = table;
+        return MON_SUCCESS;
+    }
     mms_alt_page_table(ctx->mon_number == 033u);
     return MON_SUCCESS;
 }
