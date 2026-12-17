@@ -982,13 +982,6 @@ int machine_prog_map_two_bank(const char *image_file, uint32_t phys_base, bool v
      * first program after the log-in there). Whether a 1-bank program's page table 2 maps the same
      * physical pages as a 2-bank program's Bank 2 on lane 2 is not measured. */
 
-    /* Extended addressing (SEX) before the entries are written: SINTRAN III L runs with it (SEX 150406B in
-     * the resident at 030501B, 033100B and 042656B, no REX there; NDInsight
-     * tools/sintran-segment-carver/versions/L-VSX-500/resident/SINTRAN-DATA_commoncode.dis). An entry is
-     * then two words with a 14-bit physical page; in the 16-bit form of normal addressing only pages
-     * 0-777B fit, and a reentrant segment the run puts at page 1000B or above (MON 323B,
-     * ndmon_segment_in_memory) was read from page 0 (test_ndmon_shell test_segment_above_page_777). */
-    cpu_setbit_sts_msb(STS_EXTENDED_ADDRESSING, 1);
     for (uint32_t vpn = 0; vpn < pages; vpn++)
     {
         mms_update_page_table_entry(pit_normal, vpn, Four, pte_rwf | vpn);
@@ -1026,7 +1019,6 @@ int machine_rt_map_segment(const uint16_t *words, unsigned low, unsigned high, u
                              ((uint32_t)ring << 25);
     const uint32_t first = low >> 10;
     const uint32_t last = high >> 10;
-    cpu_setbit_sts_msb(STS_EXTENDED_ADDRESSING, 1); /* as machine_prog_map_two_bank: SINTRAN III L runs with SEX */
     for (uint32_t vpn = 0; vpn < 64u; vpn++)
     {
         mms_update_page_table_entry(pit, vpn, Four, (vpn >= first && vpn <= last) ? (pte_rwf | vpn) : 0u);
@@ -1067,7 +1059,6 @@ int machine_rt_map_two_segments(const uint16_t *words, unsigned low, unsigned hi
     const uint32_t f1 = low >> 10, l1 = high >> 10;
     const uint32_t f2 = low2 >> 10, l2 = high2 >> 10;
     const uint32_t base2 = phys_base2 >> 10;
-    cpu_setbit_sts_msb(STS_EXTENDED_ADDRESSING, 1); /* as machine_prog_map_two_bank: SINTRAN III L runs with SEX */
     for (uint32_t vpn = 0; vpn < 64u; vpn++)
     {
         mms_update_page_table_entry(np, vpn, Four, (vpn >= f1 && vpn <= l1) ? (pte1 | vpn) : 0u);
