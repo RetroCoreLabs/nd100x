@@ -1033,6 +1033,52 @@ int machine_rt_map_segment(const uint16_t *words, unsigned low, unsigned high, u
     return 0;
 }
 
+/* An RT program with two segments (nd100_run_load_rt with Nd100RtImage.words2). Lane 2, DSDS (nd-lang
+ * docs/measurements/test-content-lane2-2026-12-17.md sections 4 and 8): segment one DSDSSEG has PIT 2 and RF,
+ * segment two DSDDSEG PIT 1 and RFW, and the description NPIT 2B APIT 1B. Each segment's pages go into its own page
+ * table: segment one in NPIT at physical = virtual, segment two in APIT in the second 64K words
+ * (the caller passes ND100_RUN_BANK2_PHYS_BASE), each page only where the segment has words, as machine_rt_map_segment does for one.
+ * PCR: PT = NPIT, APT = APIT, the ring. STS PTM = 1, so data goes through the alternative table, as for a 2-bank
+ * :PROG (machine_prog_map_two_bank). That SINTRAN sets PTM to 1 for such a program was not read in SINTRAN's
+ * code; DSDS ran to its own end on lane 2 although segment one may not be written (RF), which a program with its
+ * data in segment one could not do. */
+int machine_rt_map_two_segments(const uint16_t *words, unsigned low, unsigned high, bool fetch_only1,
+                                const uint16_t *words2, unsigned low2, unsigned high2, unsigned npit, unsigned apit,
+                                unsigned ring, uint32_t phys_base2)
+{
+    const unsigned np = npit, ap = apit;
+    if (words == NULL || words2 == NULL || low > high || high > 0xFFFFu || ring > 3u || (np != 1u && np != 2u) ||
+        (ap != 1u && ap != 2u) || np == ap || low2 > high2 || high2 > 0xFFFFu || (phys_base2 & 0x3FFu) != 0 ||
+        mms_memory_bank_lookup(phys_base2) == NULL || mms_memory_bank_lookup(phys_base2 + 0xFFFFu) == NULL)
+    {
+        return -1;
+    }
+    const uint32_t rpm_fpm = (UINT32_C(1) << 30) | (UINT32_C(1) << 29) | ((uint32_t)ring << 25);
+    const uint32_t wpm = UINT32_C(1) << 31;
+    const uint32_t pte1 = rpm_fpm | (fetch_only1 ? 0u : wpm);
+    const uint32_t pte2 = rpm_fpm | wpm;
+    const uint32_t f1 = low >> 10, l1 = high >> 10;
+    const uint32_t f2 = low2 >> 10, l2 = high2 >> 10;
+    const uint32_t base2 = phys_base2 >> 10;
+    for (uint32_t vpn = 0; vpn < 64u; vpn++)
+    {
+        mms_update_page_table_entry(np, vpn, Four, (vpn >= f1 && vpn <= l1) ? (pte1 | vpn) : 0u);
+        mms_update_page_table_entry(ap, vpn, Four, (vpn >= f2 && vpn <= l2) ? (pte2 | (base2 + vpn)) : 0u);
+    }
+    for (uint32_t a = f1 << 10; a <= ((l1 << 10) | 0x3FFu); a++)
+    {
+        mms_write_physical_memory((int)a, words[a], false);
+    }
+    for (uint32_t a = f2 << 10; a <= ((l2 << 10) | 0x3FFu); a++)
+    {
+        mms_write_physical_memory((int)(phys_base2 + a), words2[a], false);
+    }
+    g_reg->reg_PCR[CURR_LEVEL] = (uint16_t)((np << 9) | (ap << 7) | ring);
+    g_reg->reg[gPIL][_STS] |= 1u; /* PTM = 1: data through the alternative table (see above) */
+    cpu_setbit_sts_msb(STS_PAGING_ON, 1);
+    return 0;
+}
+
 int machine_program_load(BOOT_TYPE boot_type, int boot_unit, const char *image_file, bool verbose,
                          uint16_t text_start, bool overlay_deposit)
 {

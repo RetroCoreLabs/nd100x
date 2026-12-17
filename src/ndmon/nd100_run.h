@@ -92,6 +92,15 @@ typedef struct Nd100RtImage {
     unsigned low, high;     /* the lowest and the highest address loaded */
     uint16_t regs[8];       /* P X T A D L S B: the register block RT starts it with */
     unsigned ring;          /* the segment's ring (NEW-SEGMENT n,2: 2) */
+    /* A second segment (CHANGE-RT-DESCRIPTION's SEGMENT 2), NULL when none. nd-lang
+     * docs/measurements/test-content-lane2-2026-12-17.md sections 4 and 8 (lane 2, DSDS of DS-LOAD-SW-D04):
+     * segment one DSDSSEG has PIT 2 and protection RF, segment two DSDDSEG PIT 1 and RFW, and the description
+     * NPIT 2B, APIT 1B; RT DSDS ran to its own end. */
+    const uint16_t *words2; /* 64K words: segment two's words at their addresses */
+    unsigned low2, high2;   /* its lowest and highest address loaded */
+    unsigned npit, apit;    /* with words2: the page tables of segment one (normal) and segment two
+                             * (alternative), 1 or 2 and not the same */
+    bool fetch_only1;       /* segment one's protection is RF: its pages without the write permit */
 } Nd100RtImage;
 
 /* Load an RT image on the CPU the calling thread works with (cpu_bind): the CPU reset as for

@@ -802,6 +802,54 @@ static void rt_image(void)
           "the second run counted on to 2 (memory kept), X kept, P after the MON 0B");
 }
 
+/* ---- An RT program with a second segment (nd100_run_load_rt with words2) ----
+ * Lane 2, DSDS (nd-lang docs/measurements/test-content-lane2-2026-12-17.md sections 4 and 8): segment one
+ * in page table NPIT 2 (its code), segment two in page table APIT 1. Segment one at 2000B: LDA ,B 3 (B 2000B), MON 0B;
+ * word 2003B is 111B in segment one and 555B in segment two: the load reads segment two's word. */
+static void rt_two_segments(void)
+{
+    static uint16_t one[0x10000], two[0x10000];
+    Nd100RtImage img;
+    char why[256];
+    memset(&img, 0, sizeof img);
+    one[02000] = 0044403; /* LDA ,B 3: B + 3 = 2003B, a data access (P-relative ones use the normal table) */
+    one[02001] = 0153000; /* MON 0B */
+    one[02003] = 0111;
+    two[02003] = 0555;
+    img.words = one;
+    img.low = 02000;
+    img.high = 02003;
+    img.words2 = two;
+    img.low2 = 02000;
+    img.high2 = 02003;
+    img.npit = 2;
+    img.apit = 1;
+    img.fetch_only1 = true;
+    img.regs[0] = 02000;
+    img.regs[7] = 02000;
+    img.ring = 1;
+    check(nd100_run_load_rt(&img, why, sizeof why) == ND100_LOAD_ARMED, "an RT image with two segments loads");
+    Nd100RunRequest req;
+    Nd100RunResult res;
+    memset(&req, 0, sizeof req);
+    check(nd100_run_execute(&req, &res) == ND100_RUN_ENDED, "it runs to its MON 0B");
+    uint16_t regs[8];
+    nd100_run_registers(regs);
+    check(regs[3] == 0555, "its data comes from segment two (A = 555B)");
+    /* STA ,B 3 with segment one fetch-only (RF): the store goes through the alternative table to segment two */
+    one[02000] = 0004403; /* STA ,B 3 */
+    img.regs[3] = 0777;
+    check(nd100_run_load_rt(&img, why, sizeof why) == ND100_LOAD_ARMED &&
+              nd100_run_execute(&req, &res) == ND100_RUN_ENDED,
+          "a store with two segments runs");
+    check(mms_read_physical_memory((int)(ND100_RUN_BANK2_PHYS_BASE + 02003u), true) == 0777 &&
+              mms_read_physical_memory(02003, true) == 0111,
+          "the store landed in segment two (second 64K words), segment one's word unchanged");
+    img.npit = 1;
+    img.apit = 1;
+    check(nd100_run_load_rt(&img, why, sizeof why) == ND100_LOAD_FAILED, "the same page table for both segments is refused");
+}
+
 /* ---- A terminal's background memory (nd100_run_load_empty, nd100_run_place, nd100_run_start_at) ----
  * nd-lang docs/measurements/load-place-goto-2026-12-10.md: words placed stay between starts (after
  * LOAD-BINARY LBP, GOTO-USER 100 still ran LBA's words). Two blocks of lane 2's probe words (SAA
@@ -1157,6 +1205,7 @@ int main(void)
     prog_one_bank_keeps_two_bank_area(root);
     mon_parameters_through_alt_page_table(root);
     binary_memory();
+    rt_two_segments();
     rt_image(); /* last: its fault writes a dump, which the dump checks above do not expect */
     debug_call_error14(root);
 

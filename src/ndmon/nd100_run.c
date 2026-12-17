@@ -311,7 +311,16 @@ Nd100LoadResult nd100_run_load_rt(const Nd100RtImage *img, char *why, size_t why
     cpu_set_run_mode(mode_before);
     nd100x_ndmon_reentrant_forget();
 
-    if (machine_rt_map_segment(img->words, img->low, img->high, img->ring) != 0)
+    if (img->words2 != NULL)
+    {
+        if (machine_rt_map_two_segments(img->words, img->low, img->high, img->fetch_only1, img->words2, img->low2,
+                                        img->high2, img->npit, img->apit, img->ring, ND100_RUN_BANK2_PHYS_BASE) != 0)
+        {
+            snprintf(why, whyn, "Cannot map the RT program's two segments (page tables, ranges or memory)");
+            return ND100_LOAD_FAILED;
+        }
+    }
+    else if (machine_rt_map_segment(img->words, img->low, img->high, img->ring) != 0)
     {
         snprintf(why, whyn, "Cannot map the RT program's segment");
         return ND100_LOAD_FAILED;

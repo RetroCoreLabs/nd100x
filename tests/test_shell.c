@@ -77,6 +77,25 @@ int machine_rt_map_segment(const uint16_t *words, unsigned low, unsigned high, u
     return -1;
 }
 
+/* nd100_run_load_rt's mapping of two segments: not used by these tests. */
+int machine_rt_map_two_segments(const uint16_t *words, unsigned low, unsigned high, bool fetch_only1,
+                                const uint16_t *words2, unsigned low2, unsigned high2, unsigned npit, unsigned apit,
+                                unsigned ring, uint32_t phys_base2)
+{
+    (void)words;
+    (void)low;
+    (void)high;
+    (void)fetch_only1;
+    (void)words2;
+    (void)low2;
+    (void)high2;
+    (void)npit;
+    (void)apit;
+    (void)ring;
+    (void)phys_base2;
+    return -1;
+}
+
 /* Records of the last machine_prog_map_two_bank() call (2-bank :PROG). */
 static int g_map2_calls = 0;
 static uint32_t g_map2_base = 0;
