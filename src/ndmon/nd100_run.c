@@ -854,9 +854,9 @@ static Nd100RunEnd run_bound(const Nd100RunRequest *req, Nd100RunResult *res)
     uint32_t fault_address = 0;
     const uint16_t fault = cpu_get_memory_fault_stop(&fault_p, &fault_address);
     const uint16_t fault_pgs = cpu_get_memory_fault_pgs(); /* 0 once the stop below is cleared */
-    if (fault != 0)
+    if (fault == (1u << 3u))
     {
-        res->fault_pgs = fault_pgs; /* the host's report of the fault (Nd100RunResult.fault_pgs) */
+        res->fault_pgs = fault_pgs; /* a page fault: the host's report of it (Nd100RunResult.fault_pgs) */
     }
     cpu_set_privileged_stop(false);
 #ifdef ND100X_WITH_NDMON

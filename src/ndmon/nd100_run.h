@@ -211,7 +211,8 @@ typedef struct Nd100RunResult {
     uint16_t at;                /* the address of the instruction that ended the run (the MON of a
                                  * stop or a user break, the faulting one); for the program's own end
                                  * and an abort: P after the run */
-    uint16_t fault_pgs;         /* ND100_RUN_FAULT: the page status register (PGS) at the fault: bit 15 a fetch,
+    uint16_t fault_pgs;         /* ND100_RUN_FAULT of a page fault (internal interrupt code 3, not a protect
+                                 * violation or memory out of range): the page status register (PGS) then: bit 15 a fetch,
                                  * bits 9-0 page table << 6 | page (SINTRAN III's "Page number" of an RT program's
                                  * "Outside segment bounds" report); 0 for every other end */
     Nd100DumpResult dump;
