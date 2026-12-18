@@ -765,6 +765,11 @@ static void rt_image(void)
     img.high = 02001;
     check(nd100_run_load_rt(&img, why, sizeof why) == ND100_LOAD_ARMED, "loads a third time");
     check(nd100_run_execute(&req, &res) == ND100_RUN_FAULT, "a store to page 0, outside the segment's words: a fault");
+    /* The fault's own data for the host's report (an RT program's "Outside segment bounds" report gives the
+     * faulting instruction and "Page number" = page table << 6 | page, nd-lang
+     * docs/measurements/rt-loader-ueseg-lane2-2026-12-18.md run UE3: 277B for page table 2 page 77B). */
+    check(res.at == 02000u, "the fault's P is the faulting instruction (STA -1 at 2000B)");
+    check((res.fault_pgs & 01777u) == 0100u, "the fault's page: page table 1, page 0 (PGS bits 9-0 = 100B)");
     check(strncmp(res.text, "\n[STOP] ", 8) == 0, "the fault's stop text starts with an empty line and [STOP]");
     {
         /* a long fault reason in lines of 80 columns at most, each "[STOP] " (nd100_run_stop_text) */

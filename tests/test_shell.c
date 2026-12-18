@@ -303,6 +303,11 @@ uint16_t cpu_get_memory_fault_stop(uint16_t *p, uint32_t *address)
     (void)address;
     return 0;
 }
+/* The page status register at a fault: no fault here, so 0 (nd100_run.c reads it for every run). */
+uint16_t cpu_get_memory_fault_pgs(void)
+{
+    return 0;
+}
 /* The text of a short :PROG; the fake loads never fail that way. */
 const char *prog_last_error(void)
 {
