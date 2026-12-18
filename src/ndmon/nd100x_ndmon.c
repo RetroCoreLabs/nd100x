@@ -748,6 +748,15 @@ bool nd100x_ndmon_enable(Nd100xNdmonWriteChar write_char, void *ctx, const char 
         mon_config_set_sintran_root(files_root);
     }
     mon_config_set_current_user((user && user[0]) ? user : "SYSTEM");
+    /* nd100x and ndmonlib must agree on MonSystem, MonSession and MonProgram: built from two versions
+     * of mon_session.h, every field after the change is read at the wrong place with no error
+     * (ndmonlib MON_LAYOUT_CHECK; sintranx BUGS S108). nd100x stops, naming the record. */
+    char layout_why[200];
+    if (MON_LAYOUT_CHECK(layout_why, sizeof layout_why) != 0)
+    {
+        fprintf(stderr, "nd100x: %s\n", layout_why);
+        exit(1);
+    }
     mon_init();
     mon_file_table_init();
     mon_vtm_invalidate(); /* the VTM file is looked for under this root and user */
