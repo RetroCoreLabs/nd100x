@@ -45,6 +45,10 @@ CAPITALS = [0o170440, 0o153052, 0o172501, 0o171001, 0o153002, 0o124001,
 CAPITALS += [0] * (0o40 - len(CAPITALS))
 CAPITALS += [0o42, 0o43, 1, 1, 0, 0, 0, 0]   # 40B: list of 52B; device 1, mode 1
 CAPITALS += [0o53, 0o54, 0o55, 1, 1, 1]      # 50B: list of 122B; device 1, output part, wait flag 1
+# Reads one byte (1B) and writes "0" or "1", its bit 7: SHA SHR 7, AAA 60B, 2B. SINTRAN III gives a program the
+# byte with its even-parity bit: on lane 2 DMAC-1915E read HELP CR as 110B 305B 314B 120B 215B (nd-lang
+# docs/measurements/lane-b-round7-2026-12-14.md section 1), the shell gave 110B 105B 114B 120B 015B.
+PARITY_BIT = [0o171001, 0o153001, 0o124001, 0o154471, 0o172460, 0o171001, 0o153002, 0o124001, 0o153000]
 
 
 def prog(words):
@@ -58,7 +62,7 @@ class ShellTwoPrograms(unittest.TestCase):
         self.dir = tempfile.TemporaryDirectory()
         os.mkdir(os.path.join(self.dir.name, "SYSTEM"))
         for name, words in (("READS", READS_ONE), ("COUNTS", COUNTS), ("STOPS", STOPS),
-                            ("CAPS", CAPITALS), ("LINE", LINE)):
+                            ("CAPS", CAPITALS), ("LINE", LINE), ("PARITY", PARITY_BIT)):
             with open(os.path.join(self.dir.name, name + ".PROG"), "wb") as f:
                 f.write(prog(words))
 
@@ -161,6 +165,12 @@ class ShellTwoPrograms(unittest.TestCase):
         out = self.run_shell("RUN-PROGRAM CAPS\nqEXIT\n")
         self.assertIn("ABQ", out)
         self.assertNotIn("q", out.split("ABQ", 1)[1].split("@", 1)[0])
+
+    def test_a_program_reads_the_typed_byte_with_its_even_parity_bit(self):
+        # E is 105B (three one bits): 305B; H is 110B (two): 110B, bit 7 clear
+        out = self.run_shell("RUN-PROGRAM PARITY\nE\nRUN-PROGRAM PARITY\nH\nEXIT\n")
+        self.assertIn("E1", out)
+        self.assertIn("H0", out)
 
 
 if __name__ == "__main__":

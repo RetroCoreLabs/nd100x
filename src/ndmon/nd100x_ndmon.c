@@ -1049,8 +1049,12 @@ uint8_t nd100x_ndmon_typed_byte(uint8_t byte)
 
 uint8_t nd100x_ndmon_received_byte(uint8_t byte)
 {
-    /* the card's own parity bit off: mon_terminal_in_byte adds the even one of the byte it gives */
-    return mon_terminal_in_byte(NULL, (uint8_t)(byte & 0177u));
+    /* The byte as the card gives it, with its even-parity bit: SINTRAN III hands a program the byte with
+     * that bit (lane 2, DMAC-1915E read HELP CR as 110B 305B 314B 120B 215B; nd-lang
+     * docs/measurements/lane-b-round7-2026-12-14.md section 1). mon_terminal_in_byte sets the bit again
+     * only for a letter it makes a capital (52B); every other byte it gives back as it came. With bit 7
+     * taken off here the shell gave 110B 105B 114B 120B 015B (test_shell_two_programs PARITY). */
+    return mon_terminal_in_byte(NULL, byte);
 }
 
 bool nd100x_ndmon_job_running(void)
