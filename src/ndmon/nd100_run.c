@@ -57,7 +57,8 @@ void nd100_run_stop_text(char *out, size_t size, const char *reason)
 }
 
 #ifdef ND100X_WITH_NDMON
-#include <ndmon/mon.h> /* mon_nd100_escape_registers */
+#include <ndmon/mon.h> /* mon_nd100_error24, mon_nd100_program_end */
+#include <ndmon/mon_error_text.h>
 #include <ndmon/mon_file_table.h>
 #include <ndmon/mon_session.h>
 #include <ndmon/mon_terminal_state.h>
@@ -178,7 +179,12 @@ Nd100LoadResult nd100_run_load(const char *path, bool verbose, Nd100Loaded *out,
              * the program as a 1-bank program and prints warning 310B with MON 64B
              * (prog_load_bank2, load_prog.c). The caller prints the notice. */
             out->two_bank = false;
+#ifdef ND100X_WITH_NDMON
+            /* SINTRAN III's text for 310B, from ndmonlib (nd-lang docs/ndmon-to-ndmonlib-2026-12-19.md) */
+            (void)mon_error_text(0310u, out->notice, sizeof out->notice);
+#else
             snprintf(out->notice, sizeof out->notice, "%s", PROG_BANK2_NOT_ON_FILE_TEXT);
+#endif
         }
         out->first_bank2 = phdr.firstBank2;
         out->last_bank2 = phdr.lastBank2;
@@ -633,68 +639,62 @@ static void run_dump(const Nd100RunRequest *req, Nd100RunResult *res, uint16_t a
 #endif
 
 #ifdef ND100X_WITH_NDMON
-/* SINTRAN III puts the terminal's echo (3B) and break (4B) strategies back when a program ends,
- * by 0B or by ESCAPE (nd-lang docs/measurements/terminal-settings-program-end-2026-12-07.md).
- * Whether it does so at the end or when the command processor reads its next line is not
- * measured; here it is the end of the run, on the thread that makes the ndmonlib calls. */
-static int run_program_end(void *arg)
-{
-    const Nd100RunRequest *req = (const Nd100RunRequest *)arg;
-    MonSession *const before = mon_session_serve(req->session ? req->session : &mon_system()->console);
-    mon_terminal_program_end();
-    (void)mon_session_serve(before);
-    return 0;
-}
-
-/* An ESCAPE stopped the program (USER BREAK in a wait, or the host's stop flag, which is how a host
- * stops a computing program on ESCAPE, ndmonlib BUGS M82): the next program of the terminal starts
- * with the stopped program's registers (lane 2, nd-lang probe REGSW; ndmonlib BUGS M99, SINTRAN III
- * L07 ESCOP 002170B stores the level-1 registers in the start block 144330B). P X T A D L S B, as the
- * CPU holds them. On the thread that makes the ndmonlib calls. */
-typedef struct RunEscapeRegisters
+/* The end of the program as SINTRAN III does it (ndmonlib mon_nd100_program_end, nd-lang
+ * docs/ndmon-to-ndmonlib-2026-12-19.md): after an ESCAPE (USER BREAK in a wait, or the host's stop flag, which
+ * is how a host stops a computing program on ESCAPE, ndmonlib BUGS M82) the next program of the terminal starts
+ * with the stopped program's registers (lane 2, nd-lang probe REGSW; ndmonlib BUGS M99), P X T A D L S B as the
+ * CPU holds them; every end puts the terminal's echo (3B) and break (4B) strategies back (nd-lang
+ * docs/measurements/terminal-settings-program-end-2026-12-07.md). On the thread that makes the ndmonlib calls. */
+typedef struct RunProgramEnd
 {
     const Nd100RunRequest *req;
+    bool escape;
     uint16_t w[8];
-} RunEscapeRegisters;
+} RunProgramEnd;
 
-static int run_escape_registers_call(void *arg)
+static int run_program_end_call(void *arg)
 {
-    const RunEscapeRegisters *e = (const RunEscapeRegisters *)arg;
+    const RunProgramEnd *e = (const RunProgramEnd *)arg;
     MonSession *const before = mon_session_serve(e->req->session ? e->req->session : &mon_system()->console);
-    mon_nd100_escape_registers(e->w);
+    mon_nd100_program_end(e->escape ? e->w : NULL);
     (void)mon_session_serve(before);
     return 0;
 }
 
-static void run_escape_registers(const Nd100RunRequest *req)
+static void run_program_end(const Nd100RunRequest *req, bool escape)
 {
-    RunEscapeRegisters e = {req, {gPC, gX, gT, gA, gD, gL, gSTSr, gB}};
-    (void)run_mon(req, run_escape_registers_call, &e);
+    RunProgramEnd e = {req, escape, {gPC, gX, gT, gA, gD, gL, gSTSr, gB}};
+    (void)run_mon(req, run_program_end_call, &e);
 }
 
-/* The run ended with SINTRAN III's ERROR 24 line (PRIVILEGED or ILLEGAL INSTRUCTION): the next
- * program's 321B function 7 reads "24" (031064B), 2 and the address the line printed (RERPR), then
- * 0 0 (nd-lang probes MONVA to MONVD on lane 2, docs/measurements/moncall-321b-fn7-2026-12-09.md;
- * ndmonlib mon_last_error_error24). On the thread that makes the ndmonlib calls. */
+/* The run ended with SINTRAN III's ERROR 24 line (PRIVILEGED or ILLEGAL INSTRUCTION): the line and the note
+ * for the next program's 321B function 7 come from ndmonlib (mon_nd100_error24). On the thread that makes
+ * the ndmonlib calls. */
 typedef struct RunError24
 {
     const Nd100RunRequest *req;
+    MonNd100Error24 kind;
     uint16_t at;
+    char *text;
+    size_t text_max;
 } RunError24;
 
 static int run_error24_call(void *arg)
 {
     const RunError24 *e = (const RunError24 *)arg;
     MonSession *const before = mon_session_serve(e->req->session ? e->req->session : &mon_system()->console);
-    mon_last_error_error24(e->at);
+    const int r = mon_nd100_error24(e->kind, e->at, e->text, e->text_max);
     (void)mon_session_serve(before);
-    return 0;
+    return r;
 }
 
-static void run_error24(const Nd100RunRequest *req, uint16_t at)
+static void run_error24(const Nd100RunRequest *req, MonNd100Error24 kind, uint16_t at, char *text, size_t text_max)
 {
-    RunError24 e = {req, at};
-    (void)run_mon(req, run_error24_call, &e);
+    RunError24 e = {req, kind, at, text, text_max};
+    if (run_mon(req, run_error24_call, &e) != 0)
+    {
+        snprintf(text, text_max, "\nnd100_run: ndmonlib gave no ERROR 24 line (kind %d)\n", (int)kind);
+    }
 }
 
 /* ESCAPE with a 300B handler on, or the LOCAL character with a 276B handler on, typed while the program
@@ -757,12 +757,9 @@ static Nd100RunEnd run_finish(const Nd100RunRequest *req, Nd100RunResult *res, N
     {
         run_dump(req, res, at);
     }
-    if (end == ND100_RUN_USER_BREAK || end == ND100_RUN_ABORTED)
-    {
-        run_escape_registers(req);
-    }
-    /* Every end puts the terminal's echo and break strategies back (ndmonlib BUGS.md M82). */
-    (void)run_mon(req, run_program_end, (void *)req);
+    /* After ESCAPE the registers are kept for the next program; every end puts the terminal's echo and
+     * break strategies back (ndmonlib BUGS.md M82). */
+    run_program_end(req, end == ND100_RUN_USER_BREAK || end == ND100_RUN_ABORTED);
 #else
     (void)req;
     (void)at;
@@ -908,10 +905,11 @@ static Nd100RunEnd run_bound(const Nd100RunRequest *req, Nd100RunResult *res)
          * and the @ came back; the error device got "ERROR * 15B:44B ... BAK01.4556B".
          * The instruction word itself stays in the dump (the program's memory). */
         (void)priv_instr;
-        snprintf(res->text, sizeof res->text, "\n  ERROR 24 AT%7o; PRIVILEGED INSTRUCTION\n",
-                 (unsigned)(uint16_t)(priv_p + 1u));
 #ifdef ND100X_WITH_NDMON
-        run_error24(req, (uint16_t)(priv_p + 1u));
+        run_error24(req, MON_ND100_ERROR24_PRIVILEGED, (uint16_t)(priv_p + 1u), res->text, sizeof res->text);
+#else
+        /* no ndmonlib, no SINTRAN: the host's own stop report */
+        nd100_run_stop_text(res->text, sizeof res->text, "privileged instruction");
 #endif
         return run_finish(req, res, ND100_RUN_FAULT, priv_p, handler_before, context_before);
     }
@@ -920,10 +918,11 @@ static Nd100RunEnd run_bound(const Nd100RunRequest *req, Nd100RunResult *res)
     {
         /* The line SINTRAN III prints, with the address after the instruction (lane 2,
          * 2026-12-02, 140177B, 141100B and 142501B: the program is ended and the @ is back). */
-        snprintf(res->text, sizeof res->text, "\n  ERROR 24 AT%7o; ILLEGAL INSTRUCTION\n",
-                 (unsigned)illegal_p);
 #ifdef ND100X_WITH_NDMON
-        run_error24(req, illegal_p);
+        run_error24(req, MON_ND100_ERROR24_ILLEGAL, illegal_p, res->text, sizeof res->text);
+#else
+        /* no ndmonlib, no SINTRAN: the host's own stop report */
+        nd100_run_stop_text(res->text, sizeof res->text, "illegal instruction");
 #endif
         return run_finish(req, res, ND100_RUN_FAULT, (uint16_t)(illegal_p - 1u), handler_before,
                           context_before);
