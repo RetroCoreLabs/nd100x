@@ -113,6 +113,15 @@ function run() {
   M._Nd500_Eth_Detach();
   check('neither faulted', true);
 
+  // The machine is set up through nd100x's one machine setup (src/machine/machine_setup.c, the same
+  // routine the native front end and sintranx use; nd-lang docs/ndmon-to-ndmonlib-2026-12-19.md
+  // step H). A [machine] section's paging system has to reach the CPU before machine_init sizes the
+  // page tables from it: MMS1 gives 4 page tables. Last in this file: a machine can be made once.
+  console.log('\nthe machine is set up from its configuration');
+  checkEq('Init with [machine] mms = 1 gives no error', '',
+          M.ccall('InitWithConfig', 'string', ['string'], ['[machine]\nmms = 1\n[boot]\ndevice = bpun:none.bpun\n']));
+  checkEq('the paging system set: MMS1, 4 page tables', 4, M._Dbg_GetPageTableCount());
+
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
   process.exit(failed === 0 ? 0 : 1);
 }

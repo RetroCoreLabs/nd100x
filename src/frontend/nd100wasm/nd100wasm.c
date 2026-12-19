@@ -52,6 +52,7 @@
 #include "../machine/machine_protos.h"
 #include "../machine/machine_config.h"
 #include "../machine/machine_config_apply.h"
+#include "../machine/machine_setup.h"
 #include "../machine/machine_config_json.h"
 #include "../devices/terminal/device_terminal.h"
 #include "../devices/terminal/terminal_backlog.h"
@@ -382,18 +383,29 @@ EMSCRIPTEN_EXPORT const char *InitWithConfig(const char *iniText)
         }
     }
 
+    // The machine through nd100x's one machine setup (src/machine/machine_setup.c), as the native
+    // front end and sintranx set it up (nd-lang docs/ndmon-to-ndmonlib-2026-12-19.md step H). The
+    // settings are the ones in force now: the built-in values, or the [machine] section mc_apply_cpu
+    // put in above, so the machine is the one this build has always made. The RTC time base was set
+    // only by mc_apply_cpu; with no config it is the RTC's own start value, the wall clock.
+    Nd100MachineSettings ms;
+    nd100_run_machine_defaults(&ms);
+    ms.cpu_type = g_current_cpu_type;
+    ms.memory_mb = (int)(g_nd_memsize / ND_WORDS_PER_MB);
+    ms.mms_type = (g_mms_type == MMS1) ? 1 : 2;
+    ms.fpp_bits = (g_current_fpp_type == FPP32) ? 32 : 48;
+    ms.rtc_wall = useConfig ? mc.rtc_wall : true;
 #ifdef WITH_DEBUGGER
-    // Initialize machine with debugger enabled; the CPU calls the debugger through the
-    // functions debugger_install gives it (CpuDebuggerHooks, cpu_types.h).
+    // The debugger on; the CPU calls it through the functions debugger_install gives it
+    // (CpuDebuggerHooks, cpu_types.h).
     debugger_install();
-    int mrc = machine_init(1, 4711);
-#else
-    // Initialize machine components including devices
-    int mrc = machine_init(0, 4711);
+    ms.debugger_enabled = true;
 #endif
-    if (mrc != 0)
+    ms.debugger_port = 4711;
+    char why[200];
+    if (nd100_run_machine_start(&ms, why, sizeof why) != 0)
     {
-        snprintf(result, sizeof(result), "machine initialisation failed (out of memory)");
+        snprintf(result, sizeof(result), "machine initialisation failed: %s", why);
         return result;
     }
 

@@ -1,15 +1,15 @@
 /*
- * nd100_run_machine.c - set up the machine a program runs on (nd100_run library).
+ * machine_setup.c - set up the ND-100 machine (machine_setup.h; was src/ndmon/nd100_run_machine.c).
  *
  * The part of nd100x's initialize() that comes before and around machine_init: the CPU
  * model, the memory size, the paging system, the FPP width and the RTC time base, then
- * machine_init. The nd100x front end (every mode, the shell included) and sintranx both
- * call it, so a machine is set up one way. In a file of its own, apart from nd100_run.c,
- * because the shell unit test compiles nd100_run.c with no machine library.
+ * machine_init. The nd100x front end (every mode, the shell included), the browser (WASM)
+ * build and sintranx all call it, so a machine is set up one way. In the machine library, apart
+ * from nd100_run.c, because the shell unit test compiles nd100_run.c with no machine library.
  * See docs/RUN-PROGRAM-LIBRARY.md.
  */
 
-#include "nd100_run.h"
+#include "machine_setup.h"
 
 #include <stdio.h>
 #include <string.h>

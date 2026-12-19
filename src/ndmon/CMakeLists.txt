@@ -15,7 +15,7 @@ nd100x_apply_house_standard(nd100_mon)
 target_include_directories(nd100_mon PUBLIC ${ND100_MON_INCLUDES})
 target_link_libraries(nd100_mon PUBLIC cpu)
 
-add_library(nd100_run STATIC nd100_run.c nd100_run_machine.c)
+add_library(nd100_run STATIC nd100_run.c) # the machine setup is in the machine library (machine_setup.c)
 nd100x_apply_house_standard(nd100_run)
 target_include_directories(nd100_run PUBLIC ${ND100_MON_INCLUDES})
 target_link_libraries(nd100_run PUBLIC nd100_mon machine ndlib cpu)
