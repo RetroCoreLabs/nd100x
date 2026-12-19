@@ -132,6 +132,7 @@ typedef struct NdmonFault
 {
     uint16_t address;
     bool write;
+    MonSession *session; /* the session the call serves (NULL: the console), for a write's own page copy */
 } NdmonFault;
 
 static void ndmon_note_fault(NdmonFault *f, uint16_t fault_before, uint16_t address, bool write)
@@ -168,10 +169,34 @@ static uint16_t ndmon_read_list_word(void *cpu, uint16_t word_addr)
     return word;
 }
 
+static uint32_t ndmon_pit_read(void *cpu, unsigned pit, unsigned page);
+static int ndmon_page_own_copy(void *cpu, unsigned pit, unsigned page, uint16_t protect, char *why, size_t why_max);
+
+/* A word a monitor call writes into the program's memory. A write into a page of the program's reentrant
+ * segment (a protect violation, its PIT entry entered without write permit) goes to SINTRAN III's level 14
+ * routine as a program's own store does (ndmonlib mon_nd100_protect_violation, IIC02): the program gets its own
+ * copy of the page and the word is written there. Lane 2 (nd-lang probes MONSO10 then MONSO4,
+ * docs/measurements/reentrant-segments-write-2026-12-09.md section 3): MON 113B with its array in a page DS1D
+ * was put over returned, its word read back, the page's other words were DS1D's, and the next program that put
+ * DS1D over the page read DS1D's own word. Any other fault stays the call's fault, as before. */
 static void ndmon_write_word(void *cpu, uint16_t word_addr, uint16_t val)
 {
     const uint16_t before = ND100_CPU->mon_call_fault;
     cpu_memory_write(val, word_addr, true, WRITEMODE_WORD);
+    if (before == 0 && (ND100_CPU->mon_call_fault & (1u << 2u)) != 0 && cpu != NULL)
+    {
+        MonContext ctx;
+        memset(&ctx, 0, sizeof ctx);
+        ctx.session = ((NdmonFault *)cpu)->session;
+        ctx.nd100_pit_read = ndmon_pit_read;
+        ctx.nd100_page_own_copy = ndmon_page_own_copy;
+        char why[200];
+        if (mon_nd100_protect_violation(&ctx, gPGS, why, sizeof why) == 1)
+        {
+            ND100_CPU->mon_call_fault = 0;
+            cpu_memory_write(val, word_addr, true, WRITEMODE_WORD);
+        }
+    }
     ndmon_note_fault((NdmonFault *)cpu, before, word_addr, true);
 }
 
@@ -456,7 +481,7 @@ static void glue_call(Nd100MonGlue *glue, uint16_t mon_number)
     c.x = gX;
     c.l = gL;
     c.b = gB;
-    NdmonFault fault = {0, false};
+    NdmonFault fault = {0, false, ctx.session};
     c.cpu = &fault;
     c.read_word = ndmon_read_word;
     c.write_word = ndmon_write_word;

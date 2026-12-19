@@ -690,6 +690,56 @@ static void start_registers_and_subsystem(const char *root)
     snprintf(path, sizeof path, "%s/SEGMENTS/134.SEG", root);
     remove(path);
 
+    /* A MONITOR CALL that writes into a page of the subsystem's reentrant segment (sintranx: UE-FUNC-C START stopped
+     * when 144B read DDBTABLES-E:VTM into its reentrant pages; nd-lang xmsg-200b-plan-2026-12-18.md section 21).
+     * Lane 2 (nd-lang probes MONSO10 then MONSO4, docs/measurements/reentrant-segments-write-2026-12-09.md section
+     * 3): after DS1D was put over pages 60B-67B, MON 113B with its array at 140000B returned (P+1), the word read
+     * back the call's 000060B, a word of the page it did not write still read DS1D's, and the next program that put
+     * DS1D over the pages read DS1D's own 144151B: the call's write gave the program its own copy of the page, as a
+     * program's own store does. Segment 135B, one page at LOGAD 100B: LDA *+5 (the list 6), MON 113B (its array at
+     * 200B), LDA I *+5 (200B), MON 0B; at 11B a second start: LDA I *-2 (200B), MON 0B. */
+    snprintf(path, sizeof path, "%s/SEGMENTS.JSON", root);
+    f = fopen(path, "w");
+    fputs("{\"first_free\": 94, \"segments\": [{\"name\": \"MONWSG\", \"number\": 93, \"file\": "
+          "\"(SYSTEM)SHOWREG\", \"pages\": 1, \"logad\": 64, \"sgsta\": 57344}],"
+          " \"reentrant\": [{\"name\": \"MONWSUB\", \"start\": 0, \"restart\": 0, \"segment\": 93}]}\n",
+          f);
+    fclose(f);
+    snprintf(path, sizeof path, "%s/SEGMENTS/135.SEG", root);
+    f = fopen(path, "wb");
+    static const uint16_t monw[] = {0044005u, 0153113u, 0045005u, 0153000u, 0u, 06u, 0200u, 0200u, 0u, 0045376u,
+                                    0153000u};
+    for (unsigned w = 0; w < 1024u; w++)
+    {
+        put_be16(f, w < 11u ? monw[w] : 0u);
+    }
+    fclose(f);
+    mon_segments_forget();
+    MonSession *const before3 = mon_session_serve(&mon_system()->console);
+    const Nd100LoadResult lr3 = nd100_run_load_reentrant("MONWSUB", 0135u, 0u, &loaded, why, sizeof why);
+    (void)mon_session_serve(before3);
+    check(lr3 == ND100_LOAD_ARMED, "the subsystem MONWSUB is armed");
+    memset(&req, 0, sizeof req);
+    const Nd100RunEnd rr3 = nd100_run_execute(&req, &res);
+    nd100_run_registers(regs);
+    if (rr3 != ND100_RUN_ENDED)
+    {
+        printf("  run %d: %s\n", (int)rr3, res.text);
+    }
+    const uint16_t written = regs[3];
+    check(rr3 == ND100_RUN_ENDED, "MON 113B writing into the subsystem's reentrant page returns (lane 2, MONSO10)");
+    MonSession *const before4 = mon_session_serve(&mon_system()->console);
+    const Nd100LoadResult lr4 = nd100_run_load_reentrant("MONWSUB", 0135u, 010u, &loaded, why, sizeof why);
+    (void)mon_session_serve(before4);
+    memset(&req, 0, sizeof req);
+    const Nd100RunEnd rr4 = nd100_run_execute(&req, &res);
+    nd100_run_registers(regs);
+    check(lr4 == ND100_LOAD_ARMED && rr4 == ND100_RUN_ENDED && regs[3] == 0u,
+          "the segment's own page is not changed: the next start reads 0 at 200B (lane 2, MONSO4)");
+    printf("  the call wrote %06o at 200B\n", (unsigned)written);
+    snprintf(path, sizeof path, "%s/SEGMENTS/135.SEG", root);
+    remove(path);
+
     check(nd100_run_load_reentrant("NOSUCH", 0133u, 0u, &loaded, why, sizeof why) == ND100_LOAD_FAILED &&
               strstr(why, "133") != NULL,
           "a segment that does not exist: not started, why names it");
