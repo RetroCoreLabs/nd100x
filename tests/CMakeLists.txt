@@ -921,6 +921,16 @@ if(ND100X_WITH_NDMON)
         nd100_mon ${ND_LINK_GROUP_BEGIN} cpu machine devices debugger ndlib ${ND_LINK_GROUP_END} mon m)
     add_dependencies(test_ndmon_shell cpu devices)
     add_test(NAME ndmon_shell_tests COMMAND test_ndmon_shell)
+    # A program image through ndmonlib's host file calls when the host gives its own file entry
+    # (sintranx BUGS S113: a program on an entered disc image).
+    add_executable(test_open_image_hf test_open_image_hf.c ${ND100X_SOURCE_DIR}/src/ndlib/ndlib.c)
+    target_include_directories(test_open_image_hf PRIVATE
+        ${ND100X_SOURCE_DIR}/src/ndlib ${ND100X_SOURCE_DIR}/src/cpu ${ND100X_SOURCE_DIR}/src/machine
+        ${ND100X_SOURCE_DIR}/src ${ND100X_BINARY_DIR})
+    target_compile_definitions(test_open_image_hf PRIVATE ND100X_WITH_NDMON=1)
+    target_link_libraries(test_open_image_hf PRIVATE mon m)
+    add_dependencies(test_open_image_hf ndlib)
+    add_test(NAME open_image_hf_tests COMMAND test_open_image_hf)
     # Shell mode comes back to its prompt when a program has ended, with the keys typed ahead.
     # Short runs of the built nd100x; a :PROG needs monitor calls, so only with ndmonlib.
     if(PYTHON_EXECUTABLE AND TARGET nd100x)

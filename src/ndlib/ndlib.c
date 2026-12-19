@@ -35,32 +35,29 @@
 #include "ndlib_protos.h"
 
 #ifdef ND100X_WITH_NDMON
-#include <ndmon/mon_path.h>
+#include <ndmon/mon_host_files.h>
 #endif
 
 /*
- * Open a program image to read it, and never wait: with ndmonlib a FIFO, a socket or a device is
- * refused. (Without ndmonlib - Windows, RISC-V and WASM releases - a FIFO waits for its writer.)
+ * Open a program image to read it, and never wait: with ndmonlib through the host's own file entry
+ * when it has one, else a FIFO, a socket or a device is refused. (Without ndmonlib - Windows, RISC-V and WASM releases - a FIFO waits for its writer.)
  * NULL: not opened, *why the reason.
  */
 FILE *ndlib_open_image(const char *filename, const char **why)
 {
-    errno = 0;
 #ifdef ND100X_WITH_NDMON
-    FILE *f = mon_host_open(filename, "rb");
-    if (!f && mon_host_not_plain(filename))
-    {
-        *why = "not a plain file";
-        return NULL;
-    }
+    /* As ndmonlib opens files: through the host's own file entry when it has one (a program on an
+     * entered disc image, sintranx BUGS S113), else a plain open that never waits. */
+    return mon_hf_open_read_stream(filename, why);
 #else
+    errno = 0;
     FILE *f = fopen(filename, "rb");
-#endif
     if (!f)
     {
         *why = strerror(errno);
     }
     return f;
+#endif
 }
 
 /* Terminal raw-mode handling (console "cbreak" mode). */
