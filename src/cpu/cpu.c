@@ -1588,7 +1588,10 @@ static void init_one(void)
     /* Set cpu as running for now. Probably should depend on settings */
     cpu_set_run_mode(CPU_RUNNING);
     g_instr_counter = 0;
-    ND100_CPU->mon_cpu_reported = 0;
+    if (ND100_CPU->shell_state)
+    {
+        ND100_CPU->shell_state->on_reset(ND100_CPU->shell_state); /* its instruction count starts again too */
+    }
 
     // Allocate ShadowMemory for pagetables
     mms_create_paging_tables();
@@ -1694,7 +1697,10 @@ void cpu_free(Nd100Cpu *cpu)
     mms_destroy_paging_tables();
     (void)cpu_bind(before);
     free(cpu->ecc_latch);
-    free(cpu->swap_words);
+    if (cpu->shell_state)
+    {
+        cpu->shell_state->free_state(cpu->shell_state); /* the shell's, freed by the shell */
+    }
     free(cpu->memory);
     free(cpu);
 #endif
@@ -1758,7 +1764,10 @@ void cpu_reset_keep_memory(void)
 
     cpu_set_run_mode(CPU_RUNNING);
     g_instr_counter = 0;
-    ND100_CPU->mon_cpu_reported = 0;
+    if (ND100_CPU->shell_state)
+    {
+        ND100_CPU->shell_state->on_reset(ND100_CPU->shell_state); /* its instruction count starts again too */
+    }
 }
 
 /// @brief Cleanup the CPU

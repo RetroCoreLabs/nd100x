@@ -2539,6 +2539,14 @@ void opcode_unpack_convert_from_decimal(uint16_t);
  * The CPU code names its CPU with ND100_CPU and with the g_ and register macros (g_reg, gA, gPC ...),
  * never with an argument. The struct is the same with and without the debugger.
  */
+/* The start of the shell's own record for one CPU (Nd100Cpu.shell_state). The rest of the record is
+ * the shell's and the CPU does not know it. */
+typedef struct CpuShellState
+{
+    void (*on_reset)(struct CpuShellState *self);   /* the CPU was reset: its instruction count is 0 */
+    void (*free_state)(struct CpuShellState *self); /* the CPU is freed (cpu_free) */
+} CpuShellState;
+
 typedef struct Nd100Cpu
 {
     struct CpuRegs regs;
@@ -2550,8 +2558,6 @@ typedef struct Nd100Cpu
                                 * shadow-RAM check in cpu_mms.c is skipped: DMA is a physical bus access */
     uint16_t       last_device_irq_bits;
     uint64_t       instr_counter;
-    uint64_t       mon_cpu_reported; /* instr_counter as far as given to ndmonlib as CPU time
-                                      * (mon_cpu_executed, src/ndmon/nd100x_ndmon.c); 0 with it */
     NdAtomicInt    run_mode;    /* CPURunMode; the DAP server thread reads and writes it */
     int            run_mode_plain; /* the same in a build without the debugger (no other thread) */
     NdAtomicInt    stop_reason; /* CpuStopReason */
@@ -2579,26 +2585,11 @@ typedef struct Nd100Cpu
     CpuMonHandler    mon_handler;
     CpuMonHandlerCtx mon_handler_ctx;
     void            *mon_context;
-    bool             program_started; /* the call being handled made the shell's starter take a program */
-
-    /* Reentrant segments put in physical memory by MON 323B in shell mode (nd100x_ndmon.c,
-     * ndmon_segment_in_memory): one copy a segment on this machine, as SINTRAN III keeps one set of
-     * pages for every program using it. Emptied at each program load (the memory is cleared there). */
-    uint16_t reentrant_segment[8];
-    uint32_t reentrant_first_page[8];
-    uint32_t reentrant_count;
-    uint32_t reentrant_next_page;
-    /* The program's swap copy (323B with SegmentNo 0 and RSEGM 0: SINTRAN's SPLRE writes the
-     * background segment back, WSEGX): the 128 page-table entries of tables 1 and 2 and the
-     * words of their pages. NULL until the first copy; freed in cpu_free. */
-    uint16_t *swap_words;
-    uint32_t  swap_pte[128];
-    bool      swap_valid;
-    /* The entries of tables 1 and 2 that 323B put a reentrant segment's page in place of
-     * (nd100x_ndmon.c ndmon_pit_write): the program's own page there, where a write into the
-     * segment's page gets its copy (ndmon_page_own_copy). Emptied with the reentrant segments. */
-    uint32_t  overlay_pte[128];
-    bool      overlay_saved[128];
+    /* What the shell keeps for this CPU (src/ndmon/nd100x_ndmon.c): made, reset and freed there,
+     * through the two functions at its start; the CPU only calls them, at a CPU reset (on_reset)
+     * and in cpu_free (free_state). NULL until the shell first needs it. One field and nothing else
+     * of the shell is in this record (nd-lang docs/ndmon-to-ndmonlib-2026-12-19.md step E). */
+    struct CpuShellState *shell_state;
 
     /* A program run on its own: cpu_set_privileged_stop(). */
     bool     priv_stop_on;

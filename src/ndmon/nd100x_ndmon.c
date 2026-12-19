@@ -50,6 +50,67 @@
 #include <ndmon/mon_mode.h>
 #endif
 
+/* ---- What the shell keeps for one CPU (Nd100Cpu.shell_state, cpu_types.h) ------------------------
+ * Made here the first time it is needed, emptied here when the CPU is reset, freed here when the CPU
+ * is freed: the CPU only calls the two functions of its start (nd-lang
+ * docs/ndmon-to-ndmonlib-2026-12-19.md step E). These fields were in the CPU record before. */
+typedef struct NdmonCpuState
+{
+    CpuShellState base;         /* first: the CPU sees only this */
+    uint64_t mon_cpu_reported;  /* instr_counter as far as given to ndmonlib as CPU time (mon_cpu_executed) */
+    bool     program_started;   /* the call being handled made the shell's starter take a program */
+    /* Reentrant segments put in physical memory by MON 323B in shell mode (ndmon_segment_in_memory):
+     * one copy a segment on this machine, as SINTRAN III keeps one set of pages for every program
+     * using it. Emptied at each program load (nd100x_ndmon_reentrant_forget; the memory is cleared). */
+    uint16_t reentrant_segment[8];
+    uint32_t reentrant_first_page[8];
+    uint32_t reentrant_count;
+    uint32_t reentrant_next_page;
+    /* The program's swap copy (323B with SegmentNo 0 and RSEGM 0: SINTRAN's SPLRE writes the
+     * background segment back, WSEGX): the 128 page-table entries of tables 1 and 2 and the
+     * words of their pages. NULL until the first copy. */
+    uint16_t *swap_words;
+    uint32_t  swap_pte[128];
+    bool      swap_valid;
+    /* The entries of tables 1 and 2 that 323B put a reentrant segment's page in place of
+     * (ndmon_pit_write): the program's own page there, where a write into the segment's page gets
+     * its copy (ndmon_page_own_copy). Emptied with the reentrant segments. */
+    uint32_t  overlay_pte[128];
+    bool      overlay_saved[128];
+} NdmonCpuState;
+
+/* A CPU reset sets its instruction count to 0: the CPU time given to ndmonlib starts there too. */
+static void ndmon_cpu_state_reset(CpuShellState *self)
+{
+    ((NdmonCpuState *)self)->mon_cpu_reported = 0;
+}
+
+static void ndmon_cpu_state_free(CpuShellState *self)
+{
+    NdmonCpuState *const st = (NdmonCpuState *)self;
+    free(st->swap_words);
+    free(st);
+}
+
+/* The shell's record of the CPU bound now; made on the first use. */
+static NdmonCpuState *ndmon_cpu_state(void)
+{
+    Nd100Cpu *const cpu = ND100_CPU;
+    if (cpu->shell_state == NULL)
+    {
+        NdmonCpuState *const st = calloc(1, sizeof *st);
+        if (st == NULL)
+        {
+            fprintf(stderr, "nd100x: no memory for the shell's record of the CPU\n");
+            abort();
+        }
+        st->base.on_reset = ndmon_cpu_state_reset;
+        st->base.free_state = ndmon_cpu_state_free;
+        cpu->shell_state = &st->base;
+    }
+    return (NdmonCpuState *)cpu->shell_state;
+}
+
 bool nd100x_ndmon_available(void)
 {
 #ifdef ND100X_WITH_NDMON
@@ -219,17 +280,17 @@ static int ndmon_segment_in_memory(void *cpu, unsigned segment, const uint16_t *
                                    uint32_t *first_page, char *why, size_t why_max)
 {
     (void)cpu;
-    Nd100Cpu *const c = ND100_CPU;
-    for (uint32_t i = 0; i < c->reentrant_count; i++)
+    NdmonCpuState *const st = ndmon_cpu_state();
+    for (uint32_t i = 0; i < st->reentrant_count; i++)
     {
-        if (c->reentrant_segment[i] == segment)
+        if (st->reentrant_segment[i] == segment)
         {
-            *first_page = c->reentrant_first_page[i];
+            *first_page = st->reentrant_first_page[i];
             return 0;
         }
     }
-    const uint32_t first = c->reentrant_count == 0 ? NDMON_REENTRANT_FIRST_PAGE : c->reentrant_next_page;
-    if (c->reentrant_count >= sizeof c->reentrant_segment / sizeof c->reentrant_segment[0])
+    const uint32_t first = st->reentrant_count == 0 ? NDMON_REENTRANT_FIRST_PAGE : st->reentrant_next_page;
+    if (st->reentrant_count >= sizeof st->reentrant_segment / sizeof st->reentrant_segment[0])
     {
         snprintf(why, why_max, "nd100x keeps at most 8 reentrant segments a machine");
         return -1;
@@ -243,10 +304,10 @@ static int ndmon_segment_in_memory(void *cpu, unsigned segment, const uint16_t *
     {
         mms_dma_write_physical_memory((int)(first * 1024u + i), words[i]);
     }
-    c->reentrant_segment[c->reentrant_count] = (uint16_t)segment;
-    c->reentrant_first_page[c->reentrant_count] = first;
-    c->reentrant_count++;
-    c->reentrant_next_page = first + pages;
+    st->reentrant_segment[st->reentrant_count] = (uint16_t)segment;
+    st->reentrant_first_page[st->reentrant_count] = first;
+    st->reentrant_count++;
+    st->reentrant_next_page = first + pages;
     *first_page = first;
     return 0;
 }
@@ -256,16 +317,16 @@ static int ndmon_segment_in_memory(void *cpu, unsigned segment, const uint16_t *
 static void ndmon_pit_write(void *cpu, unsigned pit, unsigned page, uint16_t protect, uint32_t phys_page)
 {
     (void)cpu;
-    Nd100Cpu *const c = ND100_CPU;
+    NdmonCpuState *const st = ndmon_cpu_state();
     if (pit >= 1u && pit <= 2u && page <= 63u)
     {
         /* The program's own page this entry had (SPLRE takes it off the background segment);
          * a write into the segment's page gets its copy there (ndmon_page_own_copy). */
         const uint32_t i = (pit - 1u) * 64u + page;
-        if (!c->overlay_saved[i])
+        if (!st->overlay_saved[i])
         {
-            c->overlay_pte[i] = mms_get_page_table_entry(pit, page, Four);
-            c->overlay_saved[i] = true;
+            st->overlay_pte[i] = mms_get_page_table_entry(pit, page, Four);
+            st->overlay_saved[i] = true;
         }
     }
     (void)mms_update_page_table_entry(pit, page, Four, ((uint32_t)protect << 16) | phys_page);
@@ -287,15 +348,15 @@ static int ndmon_page_own_copy(void *cpu, unsigned pit, unsigned page, uint16_t 
                                size_t why_max)
 {
     (void)cpu;
-    Nd100Cpu *const c = ND100_CPU;
-    if (pit < 1u || pit > 2u || page > 63u || !c->overlay_saved[(pit - 1u) * 64u + page])
+    NdmonCpuState *const st = ndmon_cpu_state();
+    if (pit < 1u || pit > 2u || page > 63u || !st->overlay_saved[(pit - 1u) * 64u + page])
     {
         snprintf(why, why_max, "page table %u entry %o was not entered by 323B", pit, page);
         return -1;
     }
     const uint32_t i = (pit - 1u) * 64u + page;
     const uint32_t from = (mms_get_page_table_entry(pit, page, Four) & 0x3FFFu) * 1024u;
-    const uint32_t own = c->overlay_pte[i] & 0x3FFFu;
+    const uint32_t own = st->overlay_pte[i] & 0x3FFFu;
     for (uint32_t w = 0; w < 1024u; w++)
     {
         mms_dma_write_physical_memory((int)(own * 1024u + w),
@@ -310,11 +371,11 @@ static int ndmon_page_own_copy(void *cpu, unsigned pit, unsigned page, uint16_t 
 static int ndmon_swap_write(void *cpu, char *why, size_t why_max)
 {
     (void)cpu;
-    Nd100Cpu *const c = ND100_CPU;
-    if (c->swap_words == NULL)
+    NdmonCpuState *const st = ndmon_cpu_state();
+    if (st->swap_words == NULL)
     {
-        c->swap_words = malloc(128u * 1024u * sizeof *c->swap_words);
-        if (c->swap_words == NULL)
+        st->swap_words = malloc(128u * 1024u * sizeof *st->swap_words);
+        if (st->swap_words == NULL)
         {
             snprintf(why, why_max, "no memory for the swap copy");
             return -1;
@@ -324,15 +385,15 @@ static int ndmon_swap_write(void *cpu, char *why, size_t why_max)
     {
         const uint32_t pte = mms_get_page_table_entry(1u + i / 64u, i % 64u, Four);
         const uint32_t phys = (pte & 0x3FFFu) * 1024u;
-        c->swap_pte[i] = pte;
+        st->swap_pte[i] = pte;
         for (uint32_t w = 0; w < 1024u; w++)
         {
             /* the memory word, as SINTRAN's swap copy (disc DMA) reads it: at 177400B-177777B the CPU sees
              * the page-table shadow memory instead (WP-MAIN-N09 lost its link block there, nd-lang core round 39) */
-            c->swap_words[i * 1024u + w] = (uint16_t)mms_dma_read_physical_memory((int)(phys + w));
+            st->swap_words[i * 1024u + w] = (uint16_t)mms_dma_read_physical_memory((int)(phys + w));
         }
     }
-    c->swap_valid = true;
+    st->swap_valid = true;
     return 0;
 }
 
@@ -341,20 +402,20 @@ static int ndmon_swap_write(void *cpu, char *why, size_t why_max)
 static int ndmon_page_back(void *cpu, unsigned pit, unsigned page, char *why, size_t why_max)
 {
     (void)cpu;
-    Nd100Cpu *const c = ND100_CPU;
-    if (!c->swap_valid || pit < 1u || pit > 2u || page > 63u)
+    NdmonCpuState *const st = ndmon_cpu_state();
+    if (!st->swap_valid || pit < 1u || pit > 2u || page > 63u)
     {
         snprintf(why, why_max, "no swap copy of page table %u entry %o", pit, page);
         return -1;
     }
     const uint32_t i = (pit - 1u) * 64u + page;
-    const uint32_t phys = (c->swap_pte[i] & 0x3FFFu) * 1024u;
+    const uint32_t phys = (st->swap_pte[i] & 0x3FFFu) * 1024u;
     for (uint32_t w = 0; w < 1024u; w++)
     {
-        mms_dma_write_physical_memory((int)(phys + w), c->swap_words[i * 1024u + w]);
+        mms_dma_write_physical_memory((int)(phys + w), st->swap_words[i * 1024u + w]);
     }
-    (void)mms_update_page_table_entry(pit, page, Four, c->swap_pte[i]);
-    c->overlay_saved[i] = false;
+    (void)mms_update_page_table_entry(pit, page, Four, st->swap_pte[i]);
+    st->overlay_saved[i] = false;
     return 0;
 }
 
@@ -366,14 +427,14 @@ static int ndmon_page_back(void *cpu, unsigned pit, unsigned page, char *why, si
 static int ndmon_page_unwritten(void *cpu, unsigned pit, unsigned page, char *why, size_t why_max)
 {
     (void)cpu;
-    Nd100Cpu *const c = ND100_CPU;
+    NdmonCpuState *const st = ndmon_cpu_state();
     if (pit < 1u || pit > 2u || page > 63u)
     {
         snprintf(why, why_max, "page table %u entry %o is not the program's", pit, page);
         return -1;
     }
     const uint32_t i = (pit - 1u) * 64u + page;
-    const uint32_t own = c->overlay_saved[i] ? c->overlay_pte[i] : mms_get_page_table_entry(pit, page, Four);
+    const uint32_t own = st->overlay_saved[i] ? st->overlay_pte[i] : mms_get_page_table_entry(pit, page, Four);
     if (((own >> 16) & 0160000u) == 0u)
     {
         snprintf(why, why_max, "page table %u entry %o has no page of the program's own", pit, page);
@@ -385,7 +446,7 @@ static int ndmon_page_unwritten(void *cpu, unsigned pit, unsigned page, char *wh
         mms_dma_write_physical_memory((int)(phys + w), 0u);
     }
     (void)mms_update_page_table_entry(pit, page, Four, own);
-    c->overlay_saved[i] = false;
+    st->overlay_saved[i] = false;
     return 0;
 }
 
@@ -441,8 +502,8 @@ static void glue_call(Nd100MonGlue *glue, uint16_t mon_number)
         Nd100Cpu *const cpu = ND100_CPU;
         MonSession *const before = (glue && glue->session) ? mon_session_serve(glue->session) : NULL;
         mon_cpu_rate_set(MON_CPU_ND100, (uint64_t)(cpu_throttle_get_mhz() * 1000000.0 + 0.5));
-        mon_cpu_executed(MON_CPU_ND100, cpu->instr_counter - cpu->mon_cpu_reported);
-        cpu->mon_cpu_reported = cpu->instr_counter;
+        mon_cpu_executed(MON_CPU_ND100, cpu->instr_counter - ndmon_cpu_state()->mon_cpu_reported);
+        ndmon_cpu_state()->mon_cpu_reported = cpu->instr_counter;
         if (glue && glue->session)
         {
             (void)mon_session_serve(before);
@@ -569,11 +630,11 @@ static void glue_call(Nd100MonGlue *glue, uint16_t mon_number)
         gPC = ctx.escape_p;
         return;
     }
-    if (ctx.halt_requested && ctx.program_ended && ND100_CPU->program_started)
+    if (ctx.halt_requested && ctx.program_ended && ndmon_cpu_state()->program_started)
     {
         /* The program started another one (70B with a program name) and ends here, as under
          * SINTRAN III; the shell loads the next one when the machine loop stops. */
-        ND100_CPU->program_started = false;
+        ndmon_cpu_state()->program_started = false;
         if (glue)
         {
             glue->program_ended = 1;
@@ -683,7 +744,7 @@ static void glue_call(Nd100MonGlue *glue, uint16_t mon_number)
         gPC = (uint16_t)ctx.instruction_address; /* the MON again */
         /* The next try of the MON is the same call, not an instruction of the program: SINTRAN
          * suspends a program that waits, and it uses no CPU time. Not counted. */
-        ND100_CPU->mon_cpu_reported++;
+        ndmon_cpu_state()->mon_cpu_reported++;
         return;
     }
     if (ctx.break_requested)
@@ -1007,7 +1068,7 @@ void nd100x_ndmon_program_loaded(const char *path, uint16_t start)
 static int ndmon_start_program(const char *name, const char *args)
 {
     const int r = s_starter ? s_starter(name, args) : -1;
-    ND100_CPU->program_started = (r == 0);
+    ndmon_cpu_state()->program_started = (r == 0);
     return r;
 }
 
@@ -1306,11 +1367,12 @@ void nd100x_ndmon_disable(void)
 
 /* Each program starts with no reentrant segment in memory and no swap copy (nd100_run_load
  * clears the memory). Built with and without ndmonlib: nd100_run.c calls it in
- * every build, and the fields are the CPU record's (cpu_types.h). */
+ * every build, and the fields are the shell's own record for the CPU (NdmonCpuState). */
 void nd100x_ndmon_reentrant_forget(void)
 {
-    ND100_CPU->reentrant_count = 0;
-    ND100_CPU->reentrant_next_page = 0;
-    ND100_CPU->swap_valid = false;
-    memset(ND100_CPU->overlay_saved, 0, sizeof ND100_CPU->overlay_saved);
+    NdmonCpuState *const st = ndmon_cpu_state();
+    st->reentrant_count = 0;
+    st->reentrant_next_page = 0;
+    st->swap_valid = false;
+    memset(st->overlay_saved, 0, sizeof st->overlay_saved);
 }
