@@ -1113,26 +1113,13 @@ bool nd100x_ndmon_job_running(void)
 
 int nd100x_ndmon_job_next(char *line, size_t max)
 {
-    char why[300];
-    while (mon_mode_running())
+    /* The jobs' lines one at a time, a job inside a job first (ndmonlib mon_mode_shell_next; nd-lang
+     * docs/ndmon-to-ndmonlib-2026-12-19.md step D); after the last job the console before the first. */
+    if (mon_mode_shell_next(line, max, s_job_prev_set ? s_job_prev : NULL, stdout) == 1)
     {
-        mon_file_table_set_console(mon_mode_console());
-        const MonModeNext k = mon_mode_next(line, max, why, sizeof why);
-        if (k == MON_MODE_RUN)
-        {
-            return 1;
-        }
-        if (k == MON_MODE_STOP)
-        {
-            printf("MODE: not carried out (%s)\n", why);
-        }
-        mon_mode_end(); /* this job; a MODE that started it from its own job goes on */
+        return 1;
     }
-    if (s_job_prev_set)
-    {
-        mon_file_table_set_console(s_job_prev);
-        s_job_prev_set = false;
-    }
+    s_job_prev_set = false;
     return 0;
 }
 
