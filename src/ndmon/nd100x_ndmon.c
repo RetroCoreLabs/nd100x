@@ -771,50 +771,27 @@ int nd100x_ndmon_start_registers(uint16_t xtadlb[6])
 bool nd100x_ndmon_enable(Nd100xNdmonWriteChar write_char, void *ctx, const char *files_root,
                          const char *user)
 {
-    /* The root and the user first: mon_init opens the terminal's scratch file (100B,
-     * (SCRATCH)SCRATCH01:DATA) under the root it knows, the working folder when none is set yet.
-     * nd500x sets them before its mon_init too. */
-    if (files_root && files_root[0])
-    {
-        mon_config_set_sintran_root(files_root);
-    }
-    mon_config_set_current_user((user && user[0]) ? user : "SYSTEM");
-    /* nd100x and ndmonlib must agree on MonSystem, MonSession and MonProgram: built from two versions
-     * of mon_session.h, every field after the change is read at the wrong place with no error
-     * (ndmonlib MON_LAYOUT_CHECK; sintranx BUGS S108). nd100x stops, naming the record. */
-    char layout_why[200];
-    if (MON_LAYOUT_CHECK(layout_why, sizeof layout_why) != 0)
-    {
-        fprintf(stderr, "nd100x: %s\n", layout_why);
-        exit(1);
-    }
-    mon_init();
-    mon_file_table_init();
-    mon_vtm_invalidate(); /* the VTM file is looked for under this root and user */
+    /* The console first, then ndmonlib's start (mon_host_start: the root and the user, the layout check,
+     * mon_init, the file table, the terminal-type file, the console, the 70B summary at exit; nd-lang
+     * docs/ndmon-to-ndmonlib-2026-12-19.md step C). nd100x and ndmonlib must agree on MonSystem, MonSession
+     * and MonProgram (ndmonlib MON_LAYOUT_CHECK; sintranx BUGS S108): nd100x stops, naming the record. */
     if (write_char)
     {
         memset(&s_console, 0, sizeof s_console);
         s_console.context = ctx;
         s_console.write_char = write_char;
-        mon_file_table_set_console(&s_console);
     }
-    else
+    char layout_why[200];
+    if (MON_HOST_START(files_root, user, write_char ? &s_console : NULL, layout_why, sizeof layout_why) != 0)
     {
-        mon_file_table_set_console(NULL);
+        fprintf(stderr, "nd100x: %s\n", layout_why);
+        exit(1);
     }
     s_input_ended = NULL;
     s_commands_on = true;
     if (cpu_bound())
     {
         cpu_set_mon_handler_ctx(nd100_mon_glue_call, NULL);
-    }
-    /* At the end of the run: each SINTRAN command the program asked for through MON 70B, with
-     * a count and what was done (ndmonlib mon_command_summary; nothing when there was none). */
-    static bool s_summary_registered = false;
-    if (!s_summary_registered)
-    {
-        s_summary_registered = true;
-        atexit(mon_command_summary);
     }
     return true;
 }
@@ -882,48 +859,19 @@ static ConsoleIO s_command_console = {.write_char = command_put};
 static ConsoleIO *s_job_prev;
 static bool s_job_prev_set;
 
-/* The line through ndmonlib, its questions asked; the last step's result. */
+/* The shell's ask, called by ndmonlib's mon_command_line (its context is the ask itself). */
+static char *command_ask(const char *prompt, bool secret, void *ctx)
+{
+    const Nd100xNdmonAsk ask = *(const Nd100xNdmonAsk *)ctx;
+    return ask(prompt, secret);
+}
+
+/* The line through ndmonlib, its questions asked (mon_command_line: the MODE job's next line or the
+ * shell's ask; nd-lang docs/ndmon-to-ndmonlib-2026-12-19.md step D); the last step's result. */
 static int command_steps(const char *line, const char *const *own, size_t own_count, Nd100xNdmonAsk ask,
                          MonCommandStep *step)
 {
-    ConsoleIO *const before = mon_file_table_get_console();
-    /* In a MODE job the command writes to the job's console (its terminal or output file) */
-    ConsoleIO *const console = mon_mode_running() ? mon_mode_console() : &s_command_console;
-    mon_file_table_set_console(console);
-    int r = mon_command_begin(line, own, own_count, step);
-    while (r == MON_COMMAND_ASK || r == MON_COMMAND_CHECK)
-    {
-        if (r == MON_COMMAND_CHECK)
-        {
-            mon_command_password_work(step->job);
-            r = mon_command_answer(NULL, step);
-            continue;
-        }
-        mon_file_table_set_console(before);
-        (void)fflush(stdout);
-        /* In a MODE job the answer is the job's next line (mon_mode_question writes the prompt and
-         * the echo; lane 2: HELP DATCL took OUTPUT FILE: from the next line) */
-        char *const answer = mon_mode_running() ? mon_mode_question(step->prompt) : ask(step->prompt, step->secret);
-        mon_file_table_set_console(console);
-        if (!answer)
-        {
-            if (mon_mode_running())
-            {
-                printf("%s: not carried out (the MODE file ended before the answer; not measured)\n",
-                       step->command ? step->command : "the command");
-            }
-            mon_command_cancel(); /* the input has ended */
-            step->command = NULL;
-            r = MON_COMMAND_DONE;
-            break;
-        }
-        r = mon_command_answer(answer, step);
-        mon_password_wipe(answer, strlen(answer));
-        free(answer);
-    }
-    mon_file_table_set_console(before);
-    (void)fflush(stdout);
-    return r;
+    return mon_command_line(line, own, own_count, &s_command_console, command_ask, &ask, stdout, step);
 }
 
 /* A program by its name alone, or after RECOVER: the own user, then SYSTEM. */
