@@ -190,8 +190,14 @@ static void ndmon_write_word(void *cpu, uint16_t word_addr, uint16_t val)
         ctx.session = ((NdmonFault *)cpu)->session;
         ctx.nd100_pit_read = ndmon_pit_read;
         ctx.nd100_page_own_copy = ndmon_page_own_copy;
+        /* PGS read as SINTRAN III's level 14 routine reads it (*TRA PGS in IIC02), which unlocks it: a locked PGS
+         * keeps the first fault's page, so the call's next fault in another page would be taken for that one
+         * (UE-FUNC-C's 144B across pages 36B and 37B; ND-06.015.02, the PGS lock). */
+        const uint16_t pgs = gPGS;
+        gPGS_Lock = false;
+        gPGS = 0;
         char why[200];
-        if (mon_nd100_protect_violation(&ctx, gPGS, why, sizeof why) == 1)
+        if (mon_nd100_protect_violation(&ctx, pgs, why, sizeof why) == 1)
         {
             ND100_CPU->mon_call_fault = 0;
             cpu_memory_write(val, word_addr, true, WRITEMODE_WORD);

@@ -740,6 +740,50 @@ static void start_registers_and_subsystem(const char *root)
     snprintf(path, sizeof path, "%s/SEGMENTS/135.SEG", root);
     remove(path);
 
+    /* The same call with its array across two pages of the segment (001775B-002003B): each page gets its own copy
+     * in turn. sintranx UE-FUNC-C START, after a2b6673: 144B's read into 075675B-100014B got page 36B and then
+     * stopped at 076000B, because the page status register stayed locked with the first fault's page (a level 14
+     * routine reads it with TRA PGS, which unlocks it; ND-06.015.02). Segment 136B, two pages at LOGAD 100B: LDA
+     * *+5 (the list 6), MON 113B, LDA I *+5 (002001B), MON 0B; at 11B: LDA I *-2 (002001B), MON 0B. */
+    snprintf(path, sizeof path, "%s/SEGMENTS.JSON", root);
+    f = fopen(path, "w");
+    fputs("{\"first_free\": 95, \"segments\": [{\"name\": \"MONXSG\", \"number\": 94, \"file\": "
+          "\"(SYSTEM)SHOWREG\", \"pages\": 2, \"logad\": 64, \"sgsta\": 57344}],"
+          " \"reentrant\": [{\"name\": \"MONXSUB\", \"start\": 0, \"restart\": 0, \"segment\": 94}]}\n",
+          f);
+    fclose(f);
+    snprintf(path, sizeof path, "%s/SEGMENTS/136.SEG", root);
+    f = fopen(path, "wb");
+    static const uint16_t monx[] = {0044005u, 0153113u, 0045005u, 0153000u, 0u, 06u, 01775u, 02001u, 0u, 0045376u,
+                                    0153000u};
+    for (unsigned w = 0; w < 2048u; w++)
+    {
+        put_be16(f, w < 11u ? monx[w] : 0u);
+    }
+    fclose(f);
+    mon_segments_forget();
+    MonSession *const before5 = mon_session_serve(&mon_system()->console);
+    const Nd100LoadResult lr5 = nd100_run_load_reentrant("MONXSUB", 0136u, 0u, &loaded, why, sizeof why);
+    (void)mon_session_serve(before5);
+    memset(&req, 0, sizeof req);
+    const Nd100RunEnd rr5 = nd100_run_execute(&req, &res);
+    if (rr5 != ND100_RUN_ENDED)
+    {
+        printf("  run %d: %s\n", (int)rr5, res.text);
+    }
+    check(lr5 == ND100_LOAD_ARMED && rr5 == ND100_RUN_ENDED,
+          "MON 113B writing across two reentrant pages returns: each page gets its own copy");
+    MonSession *const before6 = mon_session_serve(&mon_system()->console);
+    const Nd100LoadResult lr6 = nd100_run_load_reentrant("MONXSUB", 0136u, 011u, &loaded, why, sizeof why);
+    (void)mon_session_serve(before6);
+    memset(&req, 0, sizeof req);
+    const Nd100RunEnd rr6 = nd100_run_execute(&req, &res);
+    nd100_run_registers(regs);
+    check(lr6 == ND100_LOAD_ARMED && rr6 == ND100_RUN_ENDED && regs[3] == 0u,
+          "the segment's second page is not changed either: the next start reads 0 at 002001B");
+    snprintf(path, sizeof path, "%s/SEGMENTS/136.SEG", root);
+    remove(path);
+
     check(nd100_run_load_reentrant("NOSUCH", 0133u, 0u, &loaded, why, sizeof why) == ND100_LOAD_FAILED &&
               strstr(why, "133") != NULL,
           "a segment that does not exist: not started, why names it");
