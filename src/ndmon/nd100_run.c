@@ -502,6 +502,30 @@ static void run_mon_call(void *context, uint16_t mon_number)
     }
 }
 
+/*
+ * A privileged stop at an IOT 161000B-161177B: SINTRAN III's level-14 handler for a privileged
+ * instruction (IIC06) reads the instruction and, "IF 177600/\D=161000 THEN T:=177/\D; GO FAR MONCALL
+ * FI % IF 161XXX THEN MONCALL"; any other privileged instruction ends the program (NDInsight
+ * SINTRAN/OS/13-INT14-HANDLER-DETAILED.md section 7.7). Measured on SINTRAN III VSX/500 L (nd-lang
+ * lane 2), QED-1644L: its W command opens the file with IOT 161042B (A = the file name, T = 2) and,
+ * when that fails, gives IOT 161064B (A = 76B; SINTRAN printed FILE ALREADY EXISTS) and IOT 161043B
+ * (T = 177777B). The rule is the CPU's privileged one: paging on and ring 0 or 1 (with paging off an
+ * IOT is an I/O instruction). True when it was one: the call has been made, P is after the IOT and
+ * the program goes on (or stops, as the call left it). This was in the CPU's instruction code before
+ * (nd-lang docs/ndmon-to-ndmonlib-2026-12-19.md step F).
+ */
+static bool run_iot_monitor_call(RunMon *run_mon)
+{
+    uint16_t p = 0, instr = 0;
+    if (!cpu_get_privileged_stop(&p, &instr) || (instr & 0177600u) != 0161000u)
+    {
+        return false;
+    }
+    cpu_privileged_stop_restart();
+    run_mon_call(run_mon, (uint16_t)(instr & 0177u));
+    return true;
+}
+
 #ifdef ND100X_WITH_NDMON
 /* ---- The dump (nd100_dump.h) ---- */
 
@@ -807,6 +831,11 @@ static Nd100RunEnd run_bound(const Nd100RunRequest *req, Nd100RunResult *res)
     {
         machine_run(5000);
         run_mode = cpu_get_run_mode();
+        /* an IOT 161000B-161177B: the monitor call, as SINTRAN's level 14 runs it */
+        while (run_mode == CPU_SHUTDOWN && !run_mon.aborted && run_iot_monitor_call(&run_mon))
+        {
+            run_mode = cpu_get_run_mode();
+        }
 #ifdef ND100X_WITH_NDMON
         if (run_mode == CPU_SHUTDOWN && !run_mon.aborted && !stop_asked(req) &&
             run_fault_taken(req, run_mon.glue, fault_why, sizeof fault_why))

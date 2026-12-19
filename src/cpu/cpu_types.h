@@ -1340,6 +1340,9 @@ uint16_t cpu_get_memory_fault_stop(uint16_t *p, uint32_t *address);
 void cpu_note_memory_fault(uint16_t iic, uint32_t address);
 uint16_t cpu_get_memory_fault_pgs(void);
 void cpu_memory_fault_restart(void);
+/* After a privileged stop its operating system answered (an IOT 161000B-161177B run as a monitor call):
+ * the internal interrupt read away (IIC, IID), P after the instruction, the CPU running again. */
+void cpu_privileged_stop_restart(void);
 
 /**
  * @brief The handler with a context now set (NULL: none), and its context in *context.

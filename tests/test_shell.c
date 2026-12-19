@@ -296,6 +296,10 @@ bool cpu_get_illegal_stop(uint16_t *next_p)
     (void)next_p;
     return false;
 }
+/* Never called here: cpu_get_privileged_stop above never reports a stop. */
+void cpu_privileged_stop_restart(void)
+{
+}
 
 uint16_t cpu_get_memory_fault_stop(uint16_t *p, uint32_t *address)
 {

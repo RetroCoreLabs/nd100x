@@ -15,6 +15,7 @@ set(CPU_SOURCE_FILES
     cpu_regs.c
     cpu_mms.c
     cpu_bkpt.c
+    cpu_guest_mon_debug.c
     expr_eval.c
 )
 

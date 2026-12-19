@@ -1072,13 +1072,20 @@ int main(void)
         perror("mkdtemp");
         return 1;
     }
-    char leave[600], unknown[600], priv[600], illegal[600];
+    char leave[600], unknown[600], priv[600], illegal[600], iot_leave[600], iot_unknown[600];
     snprintf(leave, sizeof leave, "%s/LEAVE.BPUN", root);
     snprintf(unknown, sizeof unknown, "%s/UNKNOWN.BPUN", root);
     make_bpun(leave, 0153000);
     make_bpun(unknown, 0153145);
     snprintf(priv, sizeof priv, "%s/PRIV.BPUN", root);
     make_bpun(priv, 0150401); /* IOF */
+    /* IOT 161000B-161177B: SINTRAN III's level-14 handler runs monitor call (instruction AND 177B)
+     * (IIC06, NDInsight SINTRAN/OS/13-INT14-HANDLER-DETAILED.md section 7.7; QED-1644L's W gives
+     * IOT 161042B, 161064B and 161043B, measured on SINTRAN III VSX/500 L) */
+    snprintf(iot_leave, sizeof iot_leave, "%s/IOTLEAVE.BPUN", root);
+    make_bpun(iot_leave, 0161000);
+    snprintf(iot_unknown, sizeof iot_unknown, "%s/IOTUNKNOWN.BPUN", root);
+    make_bpun(iot_unknown, 0161145);
     snprintf(illegal, sizeof illegal, "%s/ILLEGAL.BPUN", root);
 
     Nd100MachineSettings s;
@@ -1388,6 +1395,17 @@ int main(void)
     prog_one_bank_keeps_two_bank_area(root);
     mon_parameters_through_alt_page_table(root);
     binary_memory();
+    /* IOT 161000B-161177B as a monitor call, as SINTRAN III's level-14 handler runs it (last: its
+     * stops make dumps, which the checks above count) */
+    for (int m = 0; m < 2; m++)
+    {
+        Nd100RunResult res;
+        char what[200];
+        snprintf(what, sizeof what, "%s: IOT 161000B is MON 0B LEAVE: ND100_RUN_ENDED", labels[m]);
+        check(run(iot_leave, (Mode)m, &res) == ND100_RUN_ENDED, what);
+        snprintf(what, sizeof what, "%s: IOT 161145B is MON 145B: ND100_RUN_MON_STOP naming it", labels[m]);
+        check(run(iot_unknown, (Mode)m, &res) == ND100_RUN_MON_STOP && strstr(res.text, "145") != NULL, what);
+    }
     rt_two_segments();
     rt_alt_page_table();
     rt_image(); /* last: its fault writes a dump, which the dump checks above do not expect */

@@ -1,5 +1,6 @@
 /*
- * test_iot_mon.c - shell mode: IOT 161000B-161177B from a program is a monitor call.
+ * test_iot_mon.c - IOT 161000B-161177B from a program: the CPU gives the privileged-instruction
+ * interrupt and makes no monitor call itself.
  *
  * nd100x - ND100 Virtual Machine
  *
@@ -9,9 +10,11 @@
  * SINTRAN III's level-14 handler for a privileged instruction (IIC06) reads the instruction and,
  * when it is 161000B-161177B, runs monitor call (instruction AND 177B); NDInsight
  * SINTRAN/OS/13-INT14-HANDLER-DETAILED.md section 7.7. QED-1644L opens, reports and closes files
- * this way (IOT 161042B, 161064B, 161043B, measured on SINTRAN III VSX/500 L). In the shell, with
- * a MON handler set, paging on and ring 0, the same IOT goes to the handler with that number.
- * Outside 161000B-161177B it does not.
+ * this way (IOT 161042B, 161064B, 161043B, measured on SINTRAN III VSX/500 L). That is the operating
+ * system's work, not the CPU's: with paging on and ring 0 the CPU gives internal interrupt 6
+ * (privileged instruction) and does not call the MON handler, even when one is set. A program run on
+ * its own has the run library as its level 14 (nd100_run.c run_iot_monitor_call; tested in
+ * test_run_end.c; nd-lang docs/ndmon-to-ndmonlib-2026-12-19.md step F).
  *
  * The instruction is run through the real dispatch table.
  */
@@ -65,25 +68,18 @@ static void run_iot(uint16_t op)
 
 int main(void)
 {
-    printf("=== IOT 161xxxB as a monitor call (shell mode) ===\n");
+    printf("=== IOT 161xxxB: the privileged-instruction interrupt, no monitor call from the CPU ===\n");
     cpu_instructions();
     cpu_set_mon_handler(record_mon);
 
-    run_iot(0161042);
-    CHECK(s_calls == 1 && s_last == 042u, "IOT 161042B is monitor call 42B");
-    CHECK(gA == 011376 && gT == 2u, "the registers go to the call as they are");
-
-    run_iot(0161064);
-    CHECK(s_calls == 1 && s_last == 064u, "IOT 161064B is monitor call 64B");
-
-    run_iot(0161177);
-    CHECK(s_calls == 1 && s_last == 0177u, "IOT 161177B is monitor call 177B");
-
-    run_iot(0161000);
-    CHECK(s_calls == 1 && s_last == 0u, "IOT 161000B is monitor call 0");
-
-    run_iot(0161200);
-    CHECK(s_calls == 0, "IOT 161200B is not a monitor call");
+    static const uint16_t ops[] = {0161042, 0161064, 0161177, 0161000};
+    for (unsigned i = 0; i < sizeof ops / sizeof ops[0]; i++)
+    {
+        run_iot(ops[i]);
+        CHECK(s_calls == 0, "the CPU makes no monitor call for an IOT 161xxxB");
+        CHECK((gIID & (1u << 6u)) != 0, "internal interrupt 6, privileged instruction, is given");
+        CHECK(gA == 011376 && gT == 2u, "the registers are as they were");
+    }
 
     cpu_set_mon_handler(NULL);
     printf("%d passed, %d failed\n", s_passed, s_failed);
