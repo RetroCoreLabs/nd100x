@@ -1494,3 +1494,22 @@ shifted the byte out but no byte came back to the receiver in maintenance mode).
 `--pipe`) stopped right after the banner with `==TPE42=> The clock does not work` and
 `Fatal error, STOP forced` (1140104 instructions run). Every other TPE boot in the
 same session started normally. Cause not found; not seen again.
+
+### H5. Files SINTRAN creates are not in the SMD disc image file after the machine is stopped
+
+**Shows up as:** `tools/examples/hdlc_xmsg_two_systems.py`, SINTRAN K on two machines
+(`--boot=smd`, `--smd0=<copy of BIGDISK0-K-100.IMG>`, ND-100/CX). During the run SINTRAN
+lists the new files (`FILE 251 : D101.(PACK-ONE:SYSTEM)HDLCW:SYMB;1`) and prints their
+contents. After the script stops nd100x (SIGTERM, which nd100x handles: "Caught signal 15
+... Cleaning up"), `ndtool -t` on the image files shows neither new file, and B's image still
+reads "Directory stamp: not entered" although SINTRAN entered the directory at boot. The
+image files' modification times are the moment of the stop, so something was written.
+
+**Cause:** not found. NOT VERIFIED guesses, in the order to check: SINTRAN still holding the
+directory and file pages in its own memory buffers when the machine is stopped (a real
+machine would have the same loss without a proper shutdown); nd100x's SIGTERM path not
+closing the disc file; ndtool reading the directory differently from SINTRAN. The image file
+is opened rb+ (`machine.c`, unmount closes it and reports a failed close).
+
+**Matters because:** if it is in nd100x, every session that is stopped this way loses its
+disc changes.
