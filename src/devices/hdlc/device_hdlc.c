@@ -35,8 +35,7 @@
 #include "../devices_types.h"
 #include "../devices_protos.h"
 #include "hdlc_frame.h"
-#include "chip_com5025.h"
-#include "chip_com5025_registers.h"
+#include "hdlc_signals.h"
 #include "dma_enum.h"
 #include "dma_control_blocks.h"
 #include "dma_receiver.h"
@@ -152,11 +151,8 @@ static void hdlc_on_dma_send_hdlc_frame(Device *device, HDLCFrame *frame);
 static void hdlc_on_dma_update_receiver_status(Device *device, uint16_t status);
 static void hdlc_on_dma_clear_command(Device *device);
 
-// COM5025 transmitter output callback
-static void hdlc_on_com5025_transmitter_output(Device *device, uint8_t serial_output);
-
-// COM5025 pin value changed callback
-static void hdlc_on_com5025_pin_value_changed(Device *device, COM5025SignalPinOut pin, bool value);
+// Chip signal block output callback (hdlc_signals.c)
+static void hdlc_on_signal_changed(void *context, HdlcSignalOut signal, bool value);
 
 
 // Device definitions array for HDLC devices
@@ -211,17 +207,8 @@ static void hdlc_reset(Device *self)
     data->maintenanceMode = false;
     data->tickCounter = 0;
 
-    // Initialize COM5025 chip (re-register callbacks after Init since it memsets the state)
-    if (data->com5025)
-    {
-        com5025_init(data->com5025);
-        COM5025_SetTransmitterOutputCallback(
-            data->com5025, (void (*)(void *, uint8_t))hdlc_on_com5025_transmitter_output, self);
-        COM5025_SetPinValueChangedCallback(
-            data->com5025,
-            (void (*)(void *, COM5025SignalPinOut, bool))hdlc_on_com5025_pin_value_changed, self);
-        com5025_reset(data->com5025);
-    }
+    // Chip signals: all pins and registers to 0, then TBMT rises (reported)
+    hdlc_signals_power_clear(&data->signals);
 
     // Initialize modem signal flags and masks
     data->rxModemFlags.raw = 0;
@@ -229,10 +216,6 @@ static void hdlc_reset(Device *self)
     data->rxModemFlagsMask.raw =
         (1 << 5) | (1 << 6) | (1 << 7);    // SignalDetector, DataSetReady, RingIndicator
     data->txModemFlagsMask.raw = (1 << 6); // ReadyForSending
-
-    // Initialize clock timing
-    data->cpuTicks = 0;
-    data->cpuTicksPerTx = 625; // Default timing divider
 
     // Set default baud rate based on thumbwheel
     data->baudRate = HDLC_BAUD_9600; // Default to 9600 bps
@@ -264,25 +247,6 @@ static uint16_t hdlc_tick(Device *self)
         dma_engine_tick(data->dmaEngine);
     }
 
-    // Clock COM5025 only before DMA is initialized (needed for maintenance test).
-    // After INITIALIZE, burst/DMA mode handles all framing - COM5025 is unused.
-    if (!data->dmaEngine->enabled)
-    {
-        data->cpuTicks++;
-        if (data->cpuTicks >= data->cpuTicksPerTx)
-        {
-            data->cpuTicks = 0;
-            if (data->com5025)
-            {
-                com5025_clock_transmitter(data->com5025);
-                com5025_clock_receiver(data->com5025);
-                // COM5025Registers_Clock takes the registers block, not the
-                // whole chip state. The chip struct holds it behind a void*.
-                com5025_reg_clock((COM5025Registers *)data->com5025->registers);
-            }
-        }
-    }
-
     return self->interruptBits;
 }
 
@@ -300,20 +264,22 @@ static uint16_t hdlc_read(Device *self, uint32_t address)
     switch (reg)
     {
     case HDLC_READ_RX_DATA: // IOX +0: Read Receiver Data Register
-        value = com5025_read_byte(data->com5025, COM5025_REG_BYTE_RECEIVER_DATA_BUFFER);
+        // The chip's receiver data buffer is only filled by programmed-I/O
+        // reception, which is not emulated; in DMA use it always reads 0.
+        value = 0;
         break;
 
     case HDLC_READ_RX_STATUS: // IOX +2: Read Receiver Status Register
-        value = com5025_read_byte(data->com5025, COM5025_REG_BYTE_RECEIVER_STATUS);
+        value = hdlc_signals_read_rx_status(&data->signals);
         break;
 
     case HDLC_WRITE_CHAR_LENGTH: // IOX +4: Character Length (read operation)
-        com5025_write_byte(data->com5025, COM5025_REG_BYTE_DATA_LENGTH_SELECT, 0);
+        data->signals.length = 0;
         value = 0;
         break;
 
     case HDLC_READ_TX_STATUS: // IOX +6: Read Transmitter Status Register
-        value = com5025_read_byte(data->com5025, COM5025_REG_BYTE_TRANSMITTER_STATUS_CONTROL);
+        value = data->signals.txControl;
         break;
 
     case HDLC_READ_RX_TRANSFER_STATUS: // IOX +10: Read Receiver Transfer Status
@@ -403,27 +369,25 @@ static void hdlc_write(Device *self, uint32_t address, uint16_t value)
     {
     case HDLC_WRITE_PARAMETER_CONTROL: // IOX +1: Write Parameter Control Register
         data->parameterControlRegister = (uint8_t)value;
-        // Configure COM5025 MODE register
-        com5025_write_byte(data->com5025, COM5025_REG_BYTE_MODE_CONTROL, (uint8_t)value);
+        // Stored only; read back by DUMP DATA MODULE
+        data->signals.mode = (uint8_t)value;
         break;
 
     case HDLC_WRITE_SYNC_ADDRESS: // IOX +3: Write Sync/Address Register
         data->syncAddressRegister = (uint8_t)value;
-        // Configure COM5025 SYNC/Address register
-        com5025_write_byte(data->com5025, COM5025_REG_BYTE_SYNC_ADDRESS, (uint8_t)value);
+        // Stored only; read back by DUMP DATA MODULE
+        data->signals.sync = (uint8_t)value;
         break;
 
     case HDLC_WRITE_TX_DATA: // IOX +5: Write Transmitter Data Register
         data->txDataRegister = (uint8_t)value;
-        // Send data to COM5025 transmitter
-        com5025_write_byte(data->com5025, COM5025_REG_BYTE_TRANSMITTER_DATA, (uint8_t)value);
+        // Drops TBMT; programmed-I/O transmission is not emulated
+        hdlc_signals_write_tx_data(&data->signals);
         break;
 
     case HDLC_WRITE_TX_CONTROL: // IOX +7: Write Transmitter Control Register
         data->txControlRegister = (uint8_t)value;
-        // Configure COM5025 transmitter control
-        com5025_write_byte(data->com5025, COM5025_REG_BYTE_TRANSMITTER_STATUS_CONTROL,
-                           (uint8_t)value);
+        hdlc_signals_write_tx_control(&data->signals, (uint8_t)value);
         break;
 
     case HDLC_WRITE_RX_TRANSFER_CONTROL: // IOX +11: Write Receiver Transfer Control
@@ -447,14 +411,12 @@ static void hdlc_write(Device *self, uint32_t address, uint16_t value)
             data->maintenanceMode = true;
         }
 
-        // Configure COM5025 receiver enable pin
-        com5025_set_input_pin(data->com5025, COM5025_PIN_IN_RXENA,
-                              data->rxTransferControl.bits.enableReceiver);
+        // Receiver enable pin of the chip
+        hdlc_signals_set_rxe(&data->signals, data->rxTransferControl.bits.enableReceiver);
 
-        // Set maintenance select pin
+        // Maintenance forces RTS
         if (data->maintenanceMode)
         {
-            com5025_set_input_pin(data->com5025, COM5025_PIN_IN_MSEL, true);
             hdlc_update_rqts(self);
         }
 
@@ -477,9 +439,8 @@ static void hdlc_write(Device *self, uint32_t address, uint16_t value)
             hdlc_log_bits("WTTC", value, HDLC_BITS(s_wttc_bits));
         }
 
-        // Configure COM5025 transmitter enable pin
-        com5025_set_input_pin(data->com5025, COM5025_PIN_IN_TXENA,
-                              data->txTransferControl.bits.transmitterEnabled);
+        // Transmitter enable pin of the chip; TXA follows it
+        hdlc_signals_set_txe(&data->signals, data->txTransferControl.bits.transmitterEnabled);
 
         // Update RQTS signal logic
         hdlc_update_rqts(self);
@@ -570,8 +531,6 @@ static void hdlc_write(Device *self, uint32_t address, uint16_t value)
                 break;
             case DMA_CMD_INITIALIZE:
                 dma_engine_command_initialize(data->dmaEngine);
-                // COM5025 keeps clocking (matching C#), so TBMT/RSA/RDA
-                // are managed naturally by the chip. No manual overrides needed.
                 break;
             case DMA_CMD_RECEIVER_START:
                 dma_engine_command_receiver_start(data->dmaEngine);
@@ -669,13 +628,6 @@ static void hdlc_destroy(Device *self)
             free(data->modem);
             data->modem = NULL;
         }
-
-        // Clean up COM5025
-        if (data->com5025)
-        {
-            free(data->com5025);
-            data->com5025 = NULL;
-        }
     }
 
     // Base Device_Destroy will handle freeing deviceData
@@ -714,22 +666,11 @@ Device *hdlc_create_device(uint8_t thumbwheel)
     // Clear device data
     memset(data, 0, sizeof(HDLCData));
 
-    // Allocate COM5025 chip state
-    data->com5025 = malloc(sizeof(COM5025State));
-    if (!data->com5025)
-    {
-        LOG(LOG_CAT_HDLC, LOG_ERROR, "HDLC: Failed to allocate COM5025 state\n");
-        free(data);
-        free(dev);
-        return NULL;
-    }
-
     // Allocate modem state
     data->modem = malloc(sizeof(ModemState));
     if (!data->modem)
     {
         LOG(LOG_CAT_HDLC, LOG_ERROR, "HDLC: Failed to allocate modem state\n");
-        free(data->com5025);
         free(data);
         free(dev);
         return NULL;
@@ -741,7 +682,6 @@ Device *hdlc_create_device(uint8_t thumbwheel)
     {
         LOG(LOG_CAT_HDLC, LOG_ERROR, "HDLC: Failed to allocate DMA engine state\n");
         free(data->modem);
-        free(data->com5025);
         free(data);
         free(dev);
         return NULL;
@@ -780,19 +720,13 @@ Device *hdlc_create_device(uint8_t thumbwheel)
     // Link device data
     dev->deviceData = data;
 
-    // Initialize COM5025, modem, and DMA engine
+    // Initialize the chip signals, modem, and DMA engine
+    hdlc_signals_init(&data->signals, hdlc_on_signal_changed, dev);
     modem_init(data->modem, dev);
 #ifdef __EMSCRIPTEN__
     modem_set_wasm_bridge_channel(data->modem, dev_index);
 #endif
-    dma_engine_init(data->dmaEngine, true, dev, data->modem, data->com5025);
-
-    // Set up COM5025 callbacks
-    COM5025_SetTransmitterOutputCallback(
-        data->com5025, (void (*)(void *, uint8_t))hdlc_on_com5025_transmitter_output, dev);
-    COM5025_SetPinValueChangedCallback(
-        data->com5025,
-        (void (*)(void *, COM5025SignalPinOut, bool))hdlc_on_com5025_pin_value_changed, dev);
+    dma_engine_init(data->dmaEngine, true, dev, data->modem, &data->signals);
 
     // Set up modem callbacks (equivalent to C# event subscriptions)
     modem_set_received_data_callback(data->modem, hdlc_on_modem_received_data);
@@ -1102,27 +1036,15 @@ static void hdlc_on_dma_clear_command(Device *device)
     data->dmaCommand = 0;
 }
 
-// COM5025 transmitter output callback implementation
-
-static void hdlc_on_com5025_transmitter_output(Device *device, uint8_t serial_output)
+// Chip signal block output callback: each output drives its status bit and,
+// where the chip's pin did, the interrupt check:
+// - RXA: status only, NO interrupt check
+// - RSA: on rising edge status + interrupt check; falling clears the status bit
+// - TXA: status + request-to-send logic, NO interrupt check
+// - TBMT, TXU: status + interrupt check
+static void hdlc_on_signal_changed(void *context, HdlcSignalOut signal, bool value)
 {
-    if (!device)
-    {
-        return;
-    }
-
-    // In burst mode (always active), the DMA engine handles all transmission
-    // via Modem_SendBytes. The COM5025 character-mode output must NOT be sent
-    // to the modem, as it would mix idle flags (0x7E) into the TCP stream
-    // and corrupt the byte-stuffed HDLC frames.
-    //
-    // This callback is only needed for character mode (non-DMA), which is not used.
-    (void)serial_output;
-}
-
-// COM5025 pin value changed callback implementation
-static void hdlc_on_com5025_pin_value_changed(Device *device, COM5025SignalPinOut pin, bool value)
-{
+    Device *device = (Device *)context;
     if (!device)
     {
         return;
@@ -1134,51 +1056,13 @@ static void hdlc_on_com5025_pin_value_changed(Device *device, COM5025SignalPinOu
         return;
     }
 
-    // Equivalent to C# Com5025_OnPinValueChanged
-    // Handle pin value changes that affect HDLC controller state
-    // Matches C# Com5025_OnPinValueChanged exactly:
-    // - SFR, RXACT: update status only, NO CheckTriggerInterrupt
-    // - RDA, RSA: update status + CheckTriggerInterrupt
-    // - TXACT: update status + UpdateRQTS, NO CheckTriggerInterrupt
-    // - TBMT, TSA: update status + CheckTriggerInterrupt
-    switch (pin)
+    switch (signal)
     {
-    case COM5025_PIN_OUT_SFR: // Sync/Flag received - no interrupt check
-        data->rxTransferStatus.bits.syncFlagReceived = value ? 1 : 0;
-        break;
-
-    case COM5025_PIN_OUT_RXACT: // Receiver Active - no interrupt check
+    case HDLC_SIG_RXA:
         data->rxTransferStatus.bits.receiverActive = value ? 1 : 0;
         break;
 
-    case COM5025_PIN_OUT_RDA: // Receiver Data Available - triggers interrupt check on rising edge only (matches C#)
-        if (value)
-        {
-            data->rxTransferStatus.bits.dataAvailable = 1;
-            hdlc_check_trigger_interrupt(device);
-        }
-        else
-        {
-            data->rxTransferStatus.bits.dataAvailable = 0;
-        }
-        break;
-
-    case COM5025_PIN_OUT_TXACT: // Transmitter Active - updates RQTS only
-        data->txTransferStatus.bits.transmitterActive = value ? 1 : 0;
-        hdlc_update_rqts(device);
-        break;
-
-    case COM5025_PIN_OUT_TBMT: // Transmitter Buffer Empty - triggers interrupt check
-        data->txTransferStatus.bits.transmitBufferEmpty = value ? 1 : 0;
-        hdlc_check_trigger_interrupt(device);
-        break;
-
-    case COM5025_PIN_OUT_TSA: // Transmitter Status Available - triggers interrupt check
-        data->txTransferStatus.bits.transmitterUnderrun = value ? 1 : 0;
-        hdlc_check_trigger_interrupt(device);
-        break;
-
-    case COM5025_PIN_OUT_RSA: // Receiver Status Available - triggers interrupt check on rising edge only (matches C#)
+    case HDLC_SIG_RSA:
         if (value)
         {
             data->rxTransferStatus.bits.statusAvailable = 1;
@@ -1190,7 +1074,19 @@ static void hdlc_on_com5025_pin_value_changed(Device *device, COM5025SignalPinOu
         }
         break;
 
-    case COM5025_PIN_OUT_TSO: // Transmitter Serial Output
+    case HDLC_SIG_TXA:
+        data->txTransferStatus.bits.transmitterActive = value ? 1 : 0;
+        hdlc_update_rqts(device);
+        break;
+
+    case HDLC_SIG_TBMT:
+        data->txTransferStatus.bits.transmitBufferEmpty = value ? 1 : 0;
+        hdlc_check_trigger_interrupt(device);
+        break;
+
+    case HDLC_SIG_TXU:
+        data->txTransferStatus.bits.transmitterUnderrun = value ? 1 : 0;
+        hdlc_check_trigger_interrupt(device);
         break;
 
     default:
@@ -1438,7 +1334,7 @@ bool hdlc_get_rx_frame_status(const HDLCData *data, HDLCRxFrameStatus *status)
 }
 
 // Additional functions are implemented in their respective modules:
-// - COM5025 chip: chip_com5025.c
+// - Chip signals: hdlc_signals.c
 // - Modem: modem.c
 // - DMA Engine: dma_engine.c, dma_transmitter.c, dma_receiver.c
 // - Control Blocks: dma_control_blocks.c

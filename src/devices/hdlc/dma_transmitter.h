@@ -32,7 +32,7 @@
 
 struct Device;
 
-#include "chip_com5025.h"
+#include "hdlc_signals.h"
 #include "dma_control_blocks.h"
 #include "hdlc_frame.h"
 
@@ -47,7 +47,7 @@ typedef struct DMATransmitter
     int bytesSent;
 
     // Hardware references
-    COM5025State *com5025;
+    HdlcSignals *signals;
     DMAControlBlocks *dmaCB;
     struct Device *hdlcDevice;
 
@@ -61,15 +61,15 @@ typedef struct DMATransmitter
 // Core functions
 
 /**
- * @brief Zero the transmitter state and store the COM5025 chip, DMA control
+ * @brief Zero the transmitter state and store the chip signal block, DMA control
  *        block set and owning HDLC device references.
  * @param transmitter Transmitter state to initialize.
- * @param com5025 COM5025State chip instance (stored as a raw pointer).
+ * @param signals The card's HdlcSignals block (stored as a raw pointer).
  * @param dmaCB DMA control block set the transmitter drains from.
  * @param hdlcDevice Owning HDLC device.
  * @return void.
  */
-void dma_tx_init(DMATransmitter *transmitter, void *com5025, DMAControlBlocks *dma_cb,
+void dma_tx_init(DMATransmitter *transmitter, void *signals, DMAControlBlocks *dma_cb,
                  struct Device *hdlc_device);
 
 /**

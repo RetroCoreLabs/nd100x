@@ -66,8 +66,8 @@ add_test(NAME hdlc_tests COMMAND test_hdlc)
 
 # The HDLC card at IOX level: every register, status bit, interrupt and DMA
 # command, plus SINTRAN's init/setup/send/receive IOX sequences. Pins the card
-# as SINTRAN sees it so the COM5025 chip model can be replaced without a
-# visible change (src/devices/hdlc/doc/com5025-removal.md). POSIX only: the
+# as SINTRAN sees it; the COM5025 chip model was replaced by a per-card signal
+# block without a visible DMA change (src/devices/hdlc/doc/com5025-removal.md). POSIX only: the
 # modem layer uses pthreads.
 if(NOT PLATFORM_WINDOWS AND NOT PLATFORM_WASM)
     set(HDLC_DIR ${ND100X_SOURCE_DIR}/src/devices/hdlc)
@@ -75,8 +75,7 @@ if(NOT PLATFORM_WINDOWS AND NOT PLATFORM_WASM)
         test_hdlc_iox.c
         ${ND100X_SOURCE_DIR}/src/devices/device.c
         ${HDLC_DIR}/device_hdlc.c
-        ${HDLC_DIR}/chip_com5025.c
-        ${HDLC_DIR}/chip_com5025_registers.c
+        ${HDLC_DIR}/hdlc_signals.c
         ${HDLC_DIR}/dma_control_blocks.c
         ${HDLC_DIR}/dma_dcb.c
         ${HDLC_DIR}/dma_engine.c
@@ -102,13 +101,12 @@ if(NOT PLATFORM_WINDOWS AND NOT PLATFORM_WASM)
     add_test(NAME hdlc_iox_tests COMMAND test_hdlc_iox)
     set_tests_properties(hdlc_iox_tests PROPERTIES PASS_REGULAR_EXPRESSION "TB_RESULT: PASS")
 
-    # Two cards at once: the correct per-card behaviour. FAILS on today's code
-    # because the COM5025 register block is one static shared by every card
-    # (chip_com5025.c:50) - a known defect recorded in BUGS.md, fixed by the
-    # chip removal. Disabled until then; enable it with the refactor.
+    # Two cards at once: each card has its own chip signal block
+    # (src/devices/hdlc/hdlc_signals.h), so one card's registers and resets
+    # never reach the other.
     add_test(NAME hdlc_iox_two_cards COMMAND test_hdlc_iox --two-cards)
     set_tests_properties(hdlc_iox_two_cards PROPERTIES
-        PASS_REGULAR_EXPRESSION "TB_RESULT: PASS" DISABLED TRUE)
+        PASS_REGULAR_EXPRESSION "TB_RESULT: PASS")
 endif()
 
 # ---------------------------------------------------------------------------

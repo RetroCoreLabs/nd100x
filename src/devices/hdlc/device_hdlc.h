@@ -28,7 +28,7 @@
 #define DEVICE_HDLC_H
 
 #include "hdlc_constants.h"
-#include "chip_com5025.h"
+#include "hdlc_signals.h"
 #include "modem.h"
 #include "dma_engine.h"
 
@@ -294,8 +294,8 @@ typedef struct {
     bool maintenanceMode;
     int tickCounter;
 
-    // COM5025 chip state
-    COM5025State *com5025;
+    // The COM5025 signals this card uses (per card; hdlc_signals.h)
+    HdlcSignals signals;
 
     // Modem and DMA engine
     ModemState *modem;
@@ -306,10 +306,6 @@ typedef struct {
     HDLCTransmitterTransferStatus txModemFlags;   // Current modem signal states
     HDLCReceiverTransferStatus rxModemFlagsMask;  // Mask for modem-related bits
     HDLCTransmitterTransferStatus txModemFlagsMask; // Mask for modem-related bits
-
-    // Clock timing
-    int cpuTicks;
-    int cpuTicksPerTx;
 
     // Statistics
     uint64_t framesTx;
@@ -383,7 +379,7 @@ typedef struct {
 // Function declarations
 
 /**
- * @brief Allocate and initialize an HDLC device (COM5025 chip, modem and DMA
+ * @brief Allocate and initialize an HDLC device (chip signals, modem and DMA
  *        engine) for the given thumbwheel address/IDENT selection.
  * @param thumbwheel Card thumbwheel setting; must be in the range 1-5.
  * @return Newly allocated Device, or NULL if thumbwheel is out of range or

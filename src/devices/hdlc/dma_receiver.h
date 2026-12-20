@@ -33,7 +33,7 @@
 // Forward declarations
 struct Device;
 
-#include "chip_com5025.h"
+#include "hdlc_signals.h"
 #include "dma_control_blocks.h"
 #include "tcp_receive_buffer.h"
 
@@ -62,7 +62,7 @@ typedef struct DMAReceiver
     TcpReceiveBuffer tcpReceiveBuffer;
 
     // Hardware references
-    COM5025State *com5025;
+    HdlcSignals *signals;
     DMAControlBlocks *dmaCB;
     struct Device *hdlcDevice;
 
@@ -75,16 +75,16 @@ typedef struct DMAReceiver
 // Core functions
 
 /**
- * @brief Zero the receiver state, store the COM5025 chip, DMA control block
+ * @brief Zero the receiver state, store the chip signal block, DMA control block
  *        set and owning HDLC device references, and init the TCP receive
  *        ring buffer at its default capacity.
  * @param receiver Receiver state to initialize.
- * @param com5025 COM5025State chip instance (stored as a raw pointer).
+ * @param signals The card's HdlcSignals block (stored as a raw pointer).
  * @param dmaCB DMA control block set the receiver fills.
  * @param hdlcDevice Owning HDLC device.
  * @return void.
  */
-void dma_rx_init(DMAReceiver *receiver, void *com5025, DMAControlBlocks *dma_cb,
+void dma_rx_init(DMAReceiver *receiver, void *signals, DMAControlBlocks *dma_cb,
                  struct Device *hdlc_device);
 
 /**
@@ -128,7 +128,7 @@ void dma_rx_set_receiver_state(DMAReceiver *receiver);
 /**
  * @brief Non-blocking enqueue of data arriving from the modem's TCP link
  *        into the receiver's ring buffer; the byte-stuffed HDLC processing
- *        happens later in DMAReceiver_Tick. Bypasses the COM5025 chip.
+ *        happens later in DMAReceiver_Tick. Does not pass through the chip.
  * @param receiver Receiver state to enqueue into.
  * @param data Bytes received from the modem.
  * @param length Number of bytes in data.

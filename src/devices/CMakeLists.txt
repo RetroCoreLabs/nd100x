@@ -84,8 +84,7 @@ add_custom_command(
     COMMAND ${ND100X_SOURCE_DIR}/tools/mkptypes/mkptypes ${CMAKE_CURRENT_SOURCE_DIR}/papertapewriter/device_paper_tape_writer.c >> ${CMAKE_CURRENT_SOURCE_DIR}/devices_protos.h
     # Add HDLC device sources
     COMMAND ${ND100X_SOURCE_DIR}/tools/mkptypes/mkptypes ${CMAKE_CURRENT_SOURCE_DIR}/hdlc/device_hdlc.c >> ${CMAKE_CURRENT_SOURCE_DIR}/devices_protos.h
-    COMMAND ${ND100X_SOURCE_DIR}/tools/mkptypes/mkptypes ${CMAKE_CURRENT_SOURCE_DIR}/hdlc/chip_com5025.c >> ${CMAKE_CURRENT_SOURCE_DIR}/devices_protos.h
-    COMMAND ${ND100X_SOURCE_DIR}/tools/mkptypes/mkptypes ${CMAKE_CURRENT_SOURCE_DIR}/hdlc/chip_com5025_registers.c >> ${CMAKE_CURRENT_SOURCE_DIR}/devices_protos.h
+    COMMAND ${ND100X_SOURCE_DIR}/tools/mkptypes/mkptypes ${CMAKE_CURRENT_SOURCE_DIR}/hdlc/hdlc_signals.c >> ${CMAKE_CURRENT_SOURCE_DIR}/devices_protos.h
     COMMAND ${ND100X_SOURCE_DIR}/tools/mkptypes/mkptypes ${CMAKE_CURRENT_SOURCE_DIR}/hdlc/hdlc_crc.c >> ${CMAKE_CURRENT_SOURCE_DIR}/devices_protos.h
     COMMAND ${ND100X_SOURCE_DIR}/tools/mkptypes/mkptypes ${CMAKE_CURRENT_SOURCE_DIR}/hdlc/modem.c >> ${CMAKE_CURRENT_SOURCE_DIR}/devices_protos.h
     COMMAND ${ND100X_SOURCE_DIR}/tools/mkptypes/mkptypes ${CMAKE_CURRENT_SOURCE_DIR}/hdlc/dma_engine.c >> ${CMAKE_CURRENT_SOURCE_DIR}/devices_protos.h

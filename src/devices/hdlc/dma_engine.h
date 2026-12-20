@@ -33,7 +33,7 @@
 
 // Forward declarations
 struct Device;
-struct COM5025State;
+struct HdlcSignals;
 struct ModemState;
 
 // Forward declarations for types that are defined in other headers
@@ -63,7 +63,7 @@ typedef struct DMAEngine
     struct DMAReceiver *receiver;
 
     // Hardware references
-    struct COM5025State *com5025;
+    struct HdlcSignals *signals;
     struct ModemState *modem;
     struct Device *hdlcDevice;
 
@@ -99,10 +99,10 @@ typedef struct DMAEngine
  * @param burstMode Kept for API compatibility; burst mode is always used, unverified.
  * @param hdlcDevice Owning HDLC device, stored and passed to sub-components.
  * @param modem Modem state, stored as struct ModemState * (opaque here).
- * @param com5025 COM5025 chip state, stored as COM5025State * (opaque here).
+ * @param signals The card's chip signal block, stored as HdlcSignals * (opaque here).
  */
 void dma_engine_init(DMAEngine *dma, bool burst_mode, struct Device *hdlc_device, void *modem,
-                     void *com5025);
+                     void *signals);
 
 /**
  * @brief Destroy the transmitter, receiver and DMA control blocks and free them.
@@ -131,7 +131,7 @@ void dma_engine_execute_command(DMAEngine *dma);
 
 /**
  * @brief Execute the DMA Device Clear command: clear the control blocks,
- * transmitter and receiver, disable the engine, and reset the COM5025 chip.
+ * transmitter and receiver, disable the engine, and reset the chip signals.
  * @param dma Engine structure.
  */
 void dma_engine_command_device_clear(DMAEngine *dma);

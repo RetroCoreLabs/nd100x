@@ -33,7 +33,7 @@
 #include <stdbool.h>
 
 #include "dma_control_blocks.h"
-#include "chip_com5025.h"
+#include "hdlc_signals.h"
 #include "dma_engine.h"
 #include "dma_enum.h"
 #include "device_hdlc.h"
@@ -43,7 +43,7 @@ static bool dma_transmitter_send_all_buffers(DMATransmitter *);
 static void dma_transmitter_set_engine_sender_state(DMATransmitter *, int);
 
 
-void dma_tx_init(DMATransmitter *transmitter, void *com5025, DMAControlBlocks *dma_cb,
+void dma_tx_init(DMATransmitter *transmitter, void *signals, DMAControlBlocks *dma_cb,
                  struct Device *hdlc_device)
 {
     if (!transmitter)
@@ -52,7 +52,7 @@ void dma_tx_init(DMATransmitter *transmitter, void *com5025, DMAControlBlocks *d
     }
     memset(transmitter, 0, sizeof(DMATransmitter));
 
-    transmitter->com5025 = (COM5025State *)com5025;
+    transmitter->signals = (HdlcSignals *)signals;
     transmitter->dmaCB = dma_cb;
     transmitter->hdlcDevice = hdlc_device;
     transmitter->active = false;

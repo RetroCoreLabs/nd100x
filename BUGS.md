@@ -1453,20 +1453,3 @@ After the fix: ctest Debug 134 of 134, Release with `-Werror` 134 of 134.
 **Still open:** `.github/workflows/build-release.yml` builds with `-Werror` only in Debug (the
 "Configure (Debug, -Werror, ASan + UBSan)" step), so a Release-only warning reaches master unseen.
 The workflow was not changed.
-
-## HDLC controller (`src/devices/hdlc/`)
-
-### H1. Two HDLC cards share one COM5025 register file
-
-**Shows up as:** `test_hdlc_iox --two-cards` (ctest `hdlc_iox_two_cards`, disabled until
-the fix lands) fails 3 of its 5 checks: card 1's IOX+6 reads the value written to card 2's
-IOX+7 (040), card 1's DUMP DATA MODULE shows card 2's sync/address register (0222), and
-resetting card 2 clears card 1's IOX+6.
-
-**Cause:** the chip model keeps its registers in one static variable for the whole program
-(`chip_com5025.c:50`, pointer set in `com5025_init`), so every card points at the same
-block. A real card has its own COM5025.
-
-**Fix:** the COM5025 removal on branch `hdlc-refactor`
-(`src/devices/hdlc/doc/com5025-removal.md`) gives each card its own signal block; turn on
-`hdlc_iox_two_cards` with it.

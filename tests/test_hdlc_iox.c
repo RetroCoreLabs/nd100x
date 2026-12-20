@@ -36,11 +36,14 @@
  * Register offsets are octal (IOX+10 is register 8). ND values are octal in
  * the comments and in the code, as on the machine.
  *
- * Run with --two-cards to run the two-card test. That test describes the
- * CORRECT per-card behaviour and FAILS on today's code, because the COM5025
- * register block is one static variable shared by every card
- * (chip_com5025.c:50). It is kept out of the passing suite (ctest registers it
- * DISABLED) until the refactor fixes the defect.
+ * Run with --two-cards to run the two-card test: each card has its own chip
+ * signal block (hdlc_signals.h), so one card never sees another's registers.
+ * It failed while the COM5025 model kept one static register block for every
+ * card; ctest runs it as hdlc_iox_two_cards.
+ *
+ * After the chip removal the checks that pinned programmed-I/O behaviour
+ * (iox5_tbmt, maintenance_loopback) assert the new defined behaviour: TBMT
+ * stays 0 after an IOX+5 write and IOX+0 reads 0.
  *
  * Output ends with "TB_RESULT: PASS" or "TB_RESULT: FAIL"; the exit code is 0
  * only on PASS.
@@ -584,12 +587,18 @@ static void test_iox7_iox6(void)
     wr(WTCR, 0000001);
     CHECK_EQ(rd(RTSR), 0001, "IOX+6 after IOX+7 start of message");
     CHECK_EQ(rd(RTTS), TS_TBMT, "underrun bit 1 is 0 after start of message");
+    /* DMA DEVICE CLEAR resets the transmitter control byte, so the IOX+7 write
+     * SINTRAN makes before its DEVICE CLEAR (recorded SINTRAN K boot: IOX+7
+     * <= 000020, then IOX+17 <= 000020) does not survive it. */
+    wr(WTCR, 0000020);
+    dma_cmd(0, CMD_DEVICE_CLEAR);
+    CHECK_EQ(rd(RTSR), 0, "IOX+6 = 0 after DMA DEVICE CLEAR");
     end();
 }
 
-/* IOX+5 (programmed-I/O transmit byte) drops TBMT. Before INITIALIZE the chip
- * is clocked every 625 ticks; with the transmitter enabled it takes the byte
- * and TBMT comes back. */
+/* IOX+5 (programmed-I/O transmit byte) drops TBMT. Programmed I/O is not
+ * emulated (com5025-removal.md, "Known effect"): nothing takes the byte, so
+ * TBMT stays 0 even with the transmitter enabled, until a reset. */
 static void test_iox5_tbmt(void)
 {
     begin("iox5_tbmt");
@@ -600,7 +609,7 @@ static void test_iox5_tbmt(void)
     wr(WTTC, TC_TXE);
     CHECK_EQ(rd(RTTS), TS_TX_ACTIVE, "TXE on, buffer still full: IOX+12 = 000004");
     ticks(625);
-    CHECK_EQ(rd(RTTS), TS_TBMT | TS_TX_ACTIVE, "chip took the byte: IOX+12 = 000005");
+    CHECK_EQ(rd(RTTS), TS_TX_ACTIVE, "no programmed-I/O transmitter: TBMT stays 0, 000004");
     CHECK_EQ(s_dev->interruptBits, 0, "no interrupt without enables");
     end();
 }
@@ -679,8 +688,10 @@ static void test_dtr_dsr(void)
     end();
 }
 
-/* Maintenance (IOX+11 bit 5): the card clears itself, forces RTS, and loops the
- * programmed-I/O transmitter back into the receiver data register. */
+/* Maintenance (IOX+11 bit 5): the card clears itself and forces RTS. The
+ * programmed-I/O loopback into the receiver data register is not emulated
+ * (com5025-removal.md, "Known effect"): IOX+0 reads 0 and TBMT stays 0 after
+ * an IOX+5 write. */
 static void test_maintenance_loopback(void)
 {
     begin("maintenance_loopback");
@@ -692,24 +703,22 @@ static void test_maintenance_loopback(void)
     wr(WTTC, TC_TXE);
     wr(WTDR, 0101);
     ticks(625);
-    CHECK_EQ(rd(RRDR), 0101, "loopback: IOX+0 returns the byte written at IOX+5");
-    CHECK_EQ(rd(RTTS), TS_TBMT | TS_TX_ACTIVE | TS_RFS, "byte taken, TBMT back");
-    /* The first byte went straight into the empty shift register. The next one
-     * waits until the chip has shifted the first out, one bit per 625 ticks. */
+    CHECK_EQ(rd(RRDR), 0, "no loopback: IOX+0 reads 0 after an IOX+5 write");
+    CHECK_EQ(rd(RTTS), TS_TX_ACTIVE | TS_RFS, "byte not taken, TBMT stays 0: 000104");
     wr(WTDR, 0176);
     ticks(625);
-    CHECK_EQ(rd(RRDR), 0101, "second byte not yet taken after one chip clock");
+    CHECK_EQ(rd(RRDR), 0, "no loopback: IOX+0 still 0");
     CHECK_EQ(rd(RTTS) & TS_TBMT, 0, "TBMT still 0 while the first byte shifts out");
     ticks(625 * 10);
-    CHECK_EQ(rd(RRDR), 0176, "loopback of 0x7E (escaped on the way) returns 0176");
-    CHECK_EQ(rd(RTTS), TS_TBMT | TS_TX_ACTIVE | TS_RFS, "second byte taken, TBMT back");
+    CHECK_EQ(rd(RRDR), 0, "no loopback of 0x7E: IOX+0 still 0");
+    CHECK_EQ(rd(RTTS), TS_TX_ACTIVE | TS_RFS, "second byte not taken, TBMT stays 0: 000104");
     /* A second bit-5 write while in maintenance does not clear the card again. */
     wr(WRTC, RC_DEVCLEAR_MAINT | RC_DTR);
     CHECK_EQ(rd(RRTS), RS_DSR, "second maintenance write keeps DTR (no clear): DSR");
     /* Writing 0 leaves maintenance; RTS follows the normal rule again (no carrier). */
     wr(WRTC, 0);
     wr(WTTC, 0);
-    CHECK_EQ(rd(RTTS), TS_TBMT, "out of maintenance, no carrier: RTS drops");
+    CHECK_EQ(rd(RTTS), 0, "out of maintenance, no carrier: RTS drops (TBMT still 0)");
     end();
 }
 
@@ -1327,7 +1336,7 @@ static void test_seq_send_receive(void)
 }
 
 /* ======================================================================== */
-/* Two cards (EXPECTED TO FAIL on today's code - see the file header)        */
+/* Two cards (see the file header)                                         */
 /* ======================================================================== */
 
 static void test_two_cards(void)

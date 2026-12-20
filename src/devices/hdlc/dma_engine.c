@@ -38,8 +38,7 @@
 #include "dma_param_buf.h"
 #include "dma_transmitter.h"
 #include "dma_receiver.h"
-#include "chip_com5025.h"
-#include "chip_com5025_registers.h"
+#include "hdlc_signals.h"
 #include "modem.h"
 #include "dma_enum.h"
 #include "hdlc_constants.h"
@@ -97,7 +96,7 @@ static void dma_engine_rx_interrupt(void *context, uint8_t bit)
 }
 
 void dma_engine_init(DMAEngine *dma, bool burst_mode, struct Device *hdlc_device, void *modem,
-                     void *com5025)
+                     void *signals)
 {
     (void)burst_mode;
     if (!dma)
@@ -120,7 +119,7 @@ void dma_engine_init(DMAEngine *dma, bool burst_mode, struct Device *hdlc_device
     // Store references
     dma->hdlcDevice = hdlc_device;
     dma->modem = (struct ModemState *)modem;
-    dma->com5025 = (COM5025State *)com5025;
+    dma->signals = (HdlcSignals *)signals;
 
     // Initialize transmitter and receiver
     dma->transmitter = malloc(sizeof(DMATransmitter));
@@ -128,7 +127,7 @@ void dma_engine_init(DMAEngine *dma, bool burst_mode, struct Device *hdlc_device
 
     if (dma->transmitter)
     {
-        dma_tx_init(dma->transmitter, com5025, dma->dmaCB, hdlc_device);
+        dma_tx_init(dma->transmitter, signals, dma->dmaCB, hdlc_device);
         // Wire transmitter callbacks through DMAEngine forwarding wrappers
         dma_tx_set_send_frame_callback(dma->transmitter, dma_engine_tx_send_frame);
         dma_tx_set_interrupt_callback(dma->transmitter, dma_engine_tx_interrupt);
@@ -137,7 +136,7 @@ void dma_engine_init(DMAEngine *dma, bool burst_mode, struct Device *hdlc_device
 
     if (dma->receiver)
     {
-        dma_rx_init(dma->receiver, com5025, dma->dmaCB, hdlc_device);
+        dma_rx_init(dma->receiver, signals, dma->dmaCB, hdlc_device);
         // Wire receiver interrupt callback through DMAEngine forwarding wrapper
         dma_rx_set_interrupt_callback(dma->receiver, dma_engine_rx_interrupt);
         dma->receiver->callbackContext = dma;
@@ -341,11 +340,12 @@ void dma_engine_command_device_clear(DMAEngine *dma)
 
     // Clear all components
     dma_engine_clear(dma);
-    dma->enabled = false; // allow COM5025 clocking for maintenance test
+    dma->enabled = false;
 
-    if (dma->com5025)
+    // The chip's reset input: registers to 0, TBMT to 1
+    if (dma->signals)
     {
-        com5025_reset(dma->com5025);
+        hdlc_signals_reset(dma->signals);
     }
 
     dma_engine_clear_dma_command(dma);
@@ -400,15 +400,12 @@ void dma_engine_command_initialize(DMAEngine *dma)
     dma_params_set_displacement_2(&dma->parameterBuffer, displacement2);
     dma_params_set_max_receiver_block_length(&dma->parameterBuffer, max_receiver_block_length);
 
-    // Configure COM5025 with parameters
-    if (dma->com5025)
+    // The chip's mode, sync/address and character length registers (stored only)
+    if (dma->signals)
     {
-        com5025_write_byte(dma->com5025, COM5025_REG_BYTE_MODE_CONTROL,
-                           (uint8_t)(parameter_control_register & 0xFF));
-        com5025_write_byte(dma->com5025, COM5025_REG_BYTE_SYNC_ADDRESS,
-                           (uint8_t)(sync_address_register & 0xFF));
-        com5025_write_byte(dma->com5025, COM5025_REG_BYTE_DATA_LENGTH_SELECT,
-                           (uint8_t)(character_length & 0xFF));
+        dma->signals->mode = (uint8_t)(parameter_control_register & 0xFF);
+        dma->signals->sync = (uint8_t)(sync_address_register & 0xFF);
+        dma->signals->length = (uint8_t)(character_length & 0xFF);
     }
 
     // Store displacement parameters in DMA registers
@@ -437,8 +434,7 @@ void dma_engine_command_initialize(DMAEngine *dma)
         dma_engine_dma_write(dma, dma_address, 0x8474); // 0102164 octal = 0x8474 hex
     }
 
-    // DMA is now initialized - COM5025 clocking can be stopped
-    // (burst mode handles all framing via DMA engine + HDLCFrame)
+    // DMA is now initialized (burst mode handles all framing via DMA engine + HDLCFrame)
     dma->enabled = true;
 
     dma_engine_clear_dma_command(dma);
@@ -556,24 +552,24 @@ void dma_engine_command_dump_data_module(DMAEngine *dma)
         return;
     }
 
-    if (dma->com5025)
+    if (dma->signals)
     {
         uint16_t data;
 
         // 1. Parameter Control Register
-        data = com5025_read_byte(dma->com5025, COM5025_REG_BYTE_MODE_CONTROL);
+        data = dma->signals->mode;
         dma_engine_dma_write(dma, dma_address++, (uint16_t)data);
 
         // 2. Sync/Address Register
-        data = com5025_read_byte(dma->com5025, COM5025_REG_BYTE_SYNC_ADDRESS);
+        data = dma->signals->sync;
         dma_engine_dma_write(dma, dma_address++, (uint16_t)data);
 
         // 3. Character Length
-        data = com5025_read_byte(dma->com5025, COM5025_REG_BYTE_DATA_LENGTH_SELECT);
+        data = dma->signals->length;
         dma_engine_dma_write(dma, dma_address++, (uint16_t)data);
 
         // 4. Receiver Status Register
-        data = com5025_read_byte(dma->com5025, COM5025_REG_BYTE_RECEIVER_STATUS);
+        data = hdlc_signals_read_rx_status(dma->signals);
         dma_engine_dma_write(dma, dma_address++, (uint16_t)data);
 
         // OR the Receiver Status Register into the Receiver Dataflow Status Register to prevent loss of information
@@ -583,7 +579,7 @@ void dma_engine_command_dump_data_module(DMAEngine *dma)
         }
 
         // 5. Transmitter Status Register
-        data = com5025_read_byte(dma->com5025, COM5025_REG_BYTE_TRANSMITTER_STATUS_CONTROL);
+        data = dma->signals->txControl;
         dma_engine_dma_write(dma, dma_address++, (uint16_t)data);
     }
 

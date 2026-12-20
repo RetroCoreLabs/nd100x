@@ -33,7 +33,7 @@
 #include <stdbool.h>
 
 #include "dma_control_blocks.h"
-#include "chip_com5025.h"
+#include "hdlc_signals.h"
 #include "device_hdlc.h"
 #include "../devices_types.h"
 static void dma_receiver_clear_receive_frame_state(DMAReceiver *);
@@ -45,7 +45,7 @@ static DMAReceiveStatus dma_receiver_receive_data_buffer_byte(DMAReceiver *, uin
 static void dma_receiver_set_rxdma_flag(DMAReceiver *, uint16_t);
 
 
-void dma_rx_init(DMAReceiver *receiver, void *com5025, DMAControlBlocks *dma_cb,
+void dma_rx_init(DMAReceiver *receiver, void *signals, DMAControlBlocks *dma_cb,
                  struct Device *hdlc_device)
 {
     if (!receiver)
@@ -54,7 +54,7 @@ void dma_rx_init(DMAReceiver *receiver, void *com5025, DMAControlBlocks *dma_cb,
     }
     memset(receiver, 0, sizeof(DMAReceiver));
 
-    receiver->com5025 = (COM5025State *)com5025;
+    receiver->signals = (HdlcSignals *)signals;
     receiver->dmaCB = dma_cb;
     receiver->hdlcDevice = hdlc_device;
     receiver->bytesReceived = 0;
@@ -149,8 +149,8 @@ static void stop_receiver(DMAReceiver *receiver)
         return;
     }
 
-    // Clear receiver active flag
-    hdlc_data->rxTransferStatus.bits.receiverActive = 0;
+    // Receiver active drops (drives receive transfer status bit 2)
+    hdlc_signals_set_rxa(receiver->signals, false);
 }
 
 
@@ -181,8 +181,8 @@ void dma_rx_set_receiver_state(DMAReceiver *receiver)
     hdlc_data->rxTransferStatus.bits.receiverOverrun = 0;
     hdlc_data->rxTransferStatus.bits.listEmpty = 0;
 
-    // Set receiver as active and ready to receive
-    hdlc_data->rxTransferStatus.bits.receiverActive = 1;
+    // Receiver active (drives receive transfer status bit 2)
+    hdlc_signals_set_rxa(receiver->signals, true);
 
     // Find the first empty receive buffer if not already loaded
     if (receiver->dmaCB && !receiver->dmaCB->rxDCB)
@@ -197,7 +197,7 @@ void dma_rx_set_receiver_state(DMAReceiver *receiver)
 // ---------------------------------------------------------------------------
 // ReceiveDataFromModem: non-blocking enqueue into ring buffer.
 // Called from modem layer when TCP data arrives. Returns immediately.
-// (Bypasses COM5025 chip for direct DMA receive in BLAST mode.)
+// (Does not pass through the chip: direct DMA receive in BLAST mode.)
 // ---------------------------------------------------------------------------
 void dma_rx_receive_data_from_modem(DMAReceiver *receiver, const uint8_t *data, int length)
 {
@@ -382,16 +382,15 @@ static bool dma_receiver_process_complete_frame(DMAReceiver *receiver)
 
     if (write_success)
     {
-        // Update receiver status register RSOM and REOM in COM5025 so SINTRAN can see it
-        com5025_set_receiver_status(receiver->com5025,
-                                    COM5025_RX_STATUS_RSOM | COM5025_RX_STATUS_REOM);
+        // Receive status RSOM and REOM (IOX+2), so SINTRAN can see it
+        hdlc_signals_set_rx_status(receiver->signals, HDLC_RXS_RSOM | HDLC_RXS_REOM);
 
         // RSOM and REOM
         dmacb_mark_buffer_received(receiver->dmaCB, 0x03);
 
         // Do NOT include RTS_DATA_AVAILABLE - it's bit 0, never auto-cleared on
         // IOX+10 read, and causes permanent IRQ 13 flood via CheckTriggerInterrupt.
-        // COM5025 is not clocked in DMA mode so nothing clears it.
+        // Nothing on the DMA path clears it.
         // SINTRAN uses DMAModuleRequest (bit 4) for DMA frame notification.
         dma_receiver_set_rxdma_flag(receiver, RTS_FRAME_END | RTS_BLOCK_END | RTS_DATA_AVAILABLE |
                                                   RTS_RECEIVER_ACTIVE | RTS_SYNC_FLAG_RECEIVED);
@@ -568,7 +567,7 @@ static void dma_receiver_set_rxdma_flag(DMAReceiver *receiver, uint16_t flag)
 // ---------------------------------------------------------------------------
 static void dma_receiver_enable_hdlc_receiver(DMAReceiver *receiver, bool enable)
 {
-    if (!receiver || !receiver->hdlcDevice || !receiver->com5025)
+    if (!receiver || !receiver->hdlcDevice || !receiver->signals)
     {
         return;
     }
@@ -580,5 +579,5 @@ static void dma_receiver_enable_hdlc_receiver(DMAReceiver *receiver, bool enable
     }
 
     hdlc_data->rxTransferControl.bits.enableReceiver = enable ? 1 : 0;
-    com5025_set_input_pin(receiver->com5025, COM5025_PIN_IN_RXENA, enable);
+    hdlc_signals_set_rxe(receiver->signals, enable);
 }
