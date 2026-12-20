@@ -1453,3 +1453,44 @@ After the fix: ctest Debug 134 of 134, Release with `-Werror` 134 of 134.
 **Still open:** `.github/workflows/build-release.yml` builds with `-Werror` only in Debug (the
 "Configure (Debug, -Werror, ASan + UBSan)" step), so a Release-only warning reaches master unseen.
 The workflow was not changed.
+
+## HDLC controller (`src/devices/hdlc/`)
+
+### H2. TPE HDLC-MEGALIN-D00 "RUN DMA" reports DMA data compare errors
+
+**Shows up as:** TPE floppy, `HDLC-MEGALIN-D00`, `SPECIFY-TEST-CONFIGURATION 1640 YES NO`
+(internal maintenance loop), `RUN DMA`, on an ND-110CX. The test repeats DMA INITIALIZE
+and DUMP DATA MODULE and then prints compare errors, first
+
+```
+305 DMA from 00112647/000000 >< to 01777404/162745(000342)
+306 DMA from 00112650/000000 >< to 01777405/001777(135011)
+```
+
+and loops ("Tests are looping"). In 30 minutes it printed 277694 such lines.
+
+**Same with and without the COM5025 model:** the full error list is byte-identical on a
+build with the chip (before commit 432bf10) and on the build without it, so the removal did
+not cause it.
+
+**Cause:** not found. NOT VERIFIED guesses to check first: how much memory nd100x gives an
+ND-110CX against the addresses the test uses (it has a `SET-MEMORY-LIMITS` command), and
+how INITIALIZE / DUMP DATA MODULE address memory with the bank bits.
+
+### H3. Programmed I/O on the HDLC card does not work (by design since the COM5025 removal)
+
+**Shows up as:** the same TPE test, `RUN PIO`, prints "No transmitter interrupt": after
+an IOX+5 (transmit data) write, transmit status reads 000104 for ever, because nothing
+takes the byte and "transmit buffer empty" never comes back.
+
+**Why:** the COM5025 model was replaced by a model of only the signals DMA uses
+(`src/devices/hdlc/doc/com5025-removal.md`). SINTRAN uses the card through DMA only.
+Before the removal `RUN PIO` failed too, one step later ("No receiver interrupt": the chip
+shifted the byte out but no byte came back to the receiver in maintenance mode).
+
+### H4. The TPE monitor stopped at start once: "The clock does not work"
+
+**Shows up as:** one boot of the TPE floppy (`--boot=floppy`, ND-110CX, `--hdlc=1:4797`,
+`--pipe`) stopped right after the banner with `==TPE42=> The clock does not work` and
+`Fatal error, STOP forced` (1140104 instructions run). Every other TPE boot in the
+same session started normally. Cause not found; not seen again.

@@ -4,8 +4,9 @@
 Machine A boots SINTRAN K as system 100 and listens on the HDLC port. Machine B boots a
 copy of the same disc changed to system 101 (ndtool --set-cpu 101, which also clears the
 "directory entered" stamp) and connects to A. On both machines the script makes the TAD
-service available, starts the XMSG link, names both systems and declares the direct HDLC
-route. Then A runs CONNECT-TO D101, sends ESC, logs in on B as SYSTEM and types commands,
+service available, starts the XMSG link and declares the direct HDLC route (the system
+names D100 and D101 are already on the K disc), and checks that each side shows a direct
+route to the other. Then A runs CONNECT-TO D101, sends ESC, logs in on B as SYSTEM and types commands,
 so real XMSG/TAD traffic crosses the link both ways.
 
 Each machine's hdlc log (every IOX to the card, every DMA block, every level 12/13
@@ -20,6 +21,7 @@ Exit code 0 when the remote login reached the remote command prompt, 1 otherwise
 """
 import argparse
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -97,14 +99,21 @@ def main():
             say(vm, name, "EXIT")
             say(vm, name, "XMSG-COMMAND")
             say(vm, name, "START-LINK,1360,,,-1,,")
-            say(vm, name, "DEF-REMOTE,,D100 100")
-            say(vm, name, "DEF-REMOTE,,D101 101")
-            say(vm, name, "DEFINE-SYSTEM-ROUTE,,%s" % peer)
+            # The names D100 and D101 are already on the K disc (DEF-REMOTE answers
+            # "Another port already has this name"), so they are not defined here.
+            say(vm, name, "DEFINE-SYSTEM-ROUTE,,%s" % peer)  # asks "Via system?"
+            say(vm, name, "")  # no via system = a direct line
         idle(30)
-        for vm, name in ((a, "a"), (b, "b")):
+        routed = True
+        for vm, name, peer_no in ((a, "a", "101"), (b, "b", "100")):
             say(vm, name, "LIST-LINK,,,,")
-            say(vm, name, "LIST-ROUTING-INFO,,,,")
+            info = say(vm, name, "LIST-ROUTING-INFO,,,,")
+            if not re.search(r"%s\s+L: \*->%s\s" % (peer_no, peer_no), info):
+                print("%s: no direct route to %s" % (name, peer_no))
+                routed = False
             say(vm, name, "EXIT")
+        if not routed:
+            raise SystemExit("XMSG route to the peer is missing")
         say(a, "a", "CONNECT-TO D101")
         a.note("=== ESC")
         a.send("\x1b")  # a fresh SINTRAN line answers only after ESC

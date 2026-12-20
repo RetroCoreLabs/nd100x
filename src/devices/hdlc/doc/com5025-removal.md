@@ -1,189 +1,177 @@
-# Taking the COM5025 chip out of the HDLC controller
+# The HDLC card without the COM5025 chip
 
-The HDLC card is used by SINTRAN through DMA. Frame bytes go from memory to TCP
-(byte-stuffed HDLC framing, `hdlc_frame.c`) and back, and never pass through the
-COM5025 model. This page records what the chip model still does, so it can be
-removed without changing anything SINTRAN sees. It is also the spec for the same
-simplification in other emulators of this card.
+The ND HDLC card has a COM5025 serial chip. SINTRAN III drives the card through DMA,
+and in an emulator the frame bytes go from memory to TCP (byte-stuffed HDLC framing,
+`hdlc_frame.c`) and back without ever passing through the chip. nd100x therefore
+replaced its COM5025 model with a small model of only the chip signals that DMA traffic
+needs. This page is the spec of that card: what was removed, what a card without the chip
+must still answer, and how SINTRAN uses it, measured. It is written so other emulators of
+this card (the LOKI NDDeviceCore HDLC core, RetroCore) can be made the same way.
 
-Line numbers refer to the code as it was before the removal.
+All ND values are octal. Line numbers refer to the code after the removal unless a line
+says otherwise.
 
-## What passes through the chip today
+## 1. How SINTRAN uses the card (measured)
 
-Nothing on the DMA data path:
+Recorded with `--log=*:warn,hdlc:debug` from SINTRAN K (`BIGDISK0-K-100.IMG`, ND-100/CX)
+with XMSG over HDLC TCP, card at IOX 1640 (offsets below are from 1640).
 
-- Transmit: IOX+17 TRANSMITTER START -> `dma_transmitter.c` reads the blocks ->
-  `hdlc_frame_build_frame` (flag, CCITT checksum, stuffing) -> `modem_send_bytes`
-  -> socket.
-- Receive: socket -> `modem_tick` -> `hdlc_on_modem_received_data`
-  (`device_hdlc.c:845`) -> ring buffer -> `hdlc_frame_add_byte` (CCITT check) ->
-  `dma_receiver_process_complete_frame` writes the blocks -> status + level 13.
+**Start-up**
 
-The chip's serial bit receiver reads a serial-input pin that nothing drives, so it
-never delivers a byte. Its transmit checksum is computed but never sent
-(`com5025_reg_calc_final_tx_crc` has no caller). `com5025_reg_is_next_byte_sync`
-and `com5025_reg_set_callback` have no callers.
-
-## What the chip still decides (must be kept, as card logic)
-
-| Signal | Where it shows | Why it matters |
-|---|---|---|
-| Receiver active | receive status bit 2 | Gates reception: every TCP byte is dropped while it is 0 (`device_hdlc.c:858`). Set by RECEIVER START/CONTINUE, cleared by list empty (`dma_receiver.c:153,185`). |
-| Status available | receive status bit 1, level 13 | Raised when a receive-status bit goes 0->1 (`chip_com5025.c:730`). Each received frame sets start + end of message (`dma_receiver.c:386`); end of message is cleared only by an IOX+2 read or the receiver enable falling, so this rises on the first frame after one of those. |
-| Transmit buffer empty | transmit status bit 0, level 12 | 1 after reset and stays 1 in DMA mode ("transmitter idle"). Drops on an IOX+5 write. Level 12 check on IOX+11 writes. |
-| Transmitter active | transmit status bit 2 | Follows the IOX+13 enable; feeds request-to-send -> clear-to-send -> "ready for sending" (bit 6) and a modem-change level 12. |
-| Underrun | transmit status bit 1 | Never set true; always 0. |
-| Receive status byte | IOX+2, and DUMP DATA MODULE low byte | Start/end of message after frames. |
-| Mode, sync, length registers | IOX+1, +3, INITIALIZE | Stored only; read back by DUMP DATA MODULE (`dma_engine.c:564-572`). |
-
-## Design: a high-level model of the chip's signals
-
-The chip model is replaced by a small per-card block that models only the pins and
-signals DMA traffic needs, at signal level, with no serial machinery:
-
-| Signal | Kind | Set by | Cleared by |
+| Step | IOX | Value | What it is |
 |---|---|---|---|
-| RXE (receiver enable) | input pin | IOX+11 enable bit, receiver DMA | IOX+11 |
-| RXA (receiver active) | output | RECEIVER START / CONTINUE | list empty (an RXE 1->0 does NOT clear it in DMA use: measured, see below) |
-| RSA (receiver status available) | output | a receive-status bit going 0->1 | receiver DMA on |
-| Receive status byte (RSOM, REOM, ...) | register | each received frame | IOX+2 read, RXE 1->0 |
-| TXE (transmitter enable) | input pin | IOX+13 | IOX+13 |
-| TXA (transmitter active) | output | follows TXE | follows TXE |
-| TBMT (transmit buffer empty) | output | reset | IOX+5 write |
-| TXU (underrun) | output | never | start of message |
-| Mode, sync, length | stored registers | IOX+1, +3, INITIALIZE | - |
+| 1 | read +10 | 000140 | receiver transfer status: signal detect, data set ready |
+| 2 | write +3 | 000020 | chip sync/address register |
+| 3 | write +7 | 000020 | chip transmitter control |
+| 4 | write +13 | 000020 | transmitter transfer control: DMA module interrupt enable |
+| 5 | write +17 | 000020 | DMA command 0 = DEVICE CLEAR |
+| 6 | write +7 | 000002 | chip transmitter control |
+| 7 | write +11 | 000100 | receiver transfer control: DTR |
+| 8 | write +11 | 000140 | DTR + device clear / maintenance |
+| 9 | write +17 | 000140 | DEVICE CLEAR |
+| 10 | write +11 | 000100 | DTR |
+| 11 | write +15, +17 | address, 000400 | INITIALIZE; the parameter block holds mode, sync and length all 0 and a maximum receive block of 001160 |
+| 12 | read +16 | 0 | |
 
-Each output drives the same status bit and interrupt check it drives today, through
-the same callbacks in `device_hdlc.c`, so the card logic does not change.
+**Receiver set-up:** write +11 = 000100, +15 = list address, +17 = 001000 (RECEIVER START,
+list key 001000), read +16 = 0, write +11 = 001734 (receive enable, receive DMA, DMA module,
+DTR, modem change, block end and frame end interrupt enables). That raises one level 13
+("modem status change"); SINTRAN then reads +10 = 000104 (receiver active, DSR).
 
-## Measured by the IOX test on the chip version
+**Each send:** write +11 = 001734, +15 = list address, +17 = 002004 (TRANSMITTER START,
+bank 4), read +16 = 0, write +13 = 001134 (transmit enable, transmit DMA, DMA module, RTS,
+frame end interrupt enable). The card marks the block sent (key 002403), raises level 12,
+and SINTRAN reads +12 = 007505 (buffer empty, transmitter active, ready for sending,
+block end, frame end, list end, finished).
 
-`tests/test_hdlc_iox.c` (297 checks) pins the behaviour before the removal. It found:
+**Each receive:** the frame lands in the next receive block (key 001403), level 13 is
+raised, SINTRAN reads +10 = 001515 (data available, receiver active, flag received, DSR,
+block end, frame end) and writes +11 = 001734 again.
 
-- Turning receiver enable off at IOX+11 does not clear receive bit 2: the chip drops only
-  a pin that DMA reception never raised.
-- Bit 4 (DMA module request) of IOX+10 and IOX+12 is cleared before the value is taken
-  (`device_hdlc.c:320,340`), so SINTRAN never reads it as 1, although it gates level 12/13.
-- SINTRAN writes IOX+11 = 000140 (device clear / maintenance + DTR) once and never 0, so the
-  whole session runs in maintenance mode: RTS is forced and "ready for sending" stays set.
-  Whether real hardware behaves this way is NOT VERIFIED.
-- The IOX+11 device clear zeroes the stored modem flags and the modem does not report them
-  again, so signal detect is missing from IOX+10 afterwards (034D has no SD).
-- Transmitter active stays set after a DMA send: the transmitter clears its enable, not the
-  chip's enable pin.
-- DMA DEVICE CLEAR also clears the chip's mode, sync and transmit-control registers, so
-  SINTRAN's IOX+3 and +7 writes before it are lost.
-- SINTRAN reads DataAvail (receive bit 0) after each frame today; `dma_receiver.c:390-395`
-  says it should not be set. Which is right is NOT VERIFIED.
+**Never touched by SINTRAN:** IOX +0, +1, +2, +4, +5, +6. In the chip registers SINTRAN
+only writes +3 and +7 before a DEVICE CLEAR that resets them again.
 
-These are pinned as they are; the removal keeps them. Changing any of them is a separate
-decision.
+## 2. What the card must answer
 
-## What can go
+| Offset | Read / write | Behaviour |
+|---|---|---|
+| +0 | read | receive data: always 0 (only programmed-I/O reception ever filled it) |
+| +1 | write | mode register, stored for DUMP DATA MODULE |
+| +2 | read | receive status byte; clears end-of-message, abort, overrun and status available |
+| +3 | write | sync/address register, stored for DUMP DATA MODULE |
+| +4 | read | returns 0 and clears the stored length (the old code's quirk; a write does nothing) |
+| +5 | write | transmit data: drops "transmit buffer empty"; nothing takes the byte |
+| +6 | read | transmitter control byte as written at +7, bit 7 read as 0 |
+| +7 | write | transmitter control; start of message clears underrun |
+| +10 | read | receiver transfer status, then bits 8-14 cleared |
+| +11 | write | receiver transfer control: device clear / maintenance, receive enable, DTR, interrupt checks |
+| +12 | read | transmitter transfer status, then bits 8-14 cleared |
+| +13 | write | transmitter transfer control: transmit enable, RTS, interrupt checks |
+| +14 / +15 | read / write | DMA address |
+| +16 / +17 | read / write | DMA command and bank bits (separate receive and transmit bank latches) |
 
-The serial bit shifter, bit stuffing, the bit receiver, the chip's own checksum and
-checksum mode, character lengths, the sync match, the IO timers and clock call
-(`device_hdlc.c:267-284`), the output pins and callbacks, and the shared static
-register block (`chip_com5025.c:50`).
+## 3. The signal model
 
-## Known effect: programmed I/O stops working
-
-Character-at-a-time use of the chip (IOX+5 writes, IOX+0 reads in loopback) is what
-SINTRAN's CONFIG-ROOL test and the TPE HDLC test program's PIO part use (commit
-aa3964b). Without the chip that path no longer works; DMA must keep working. This is
-the intended result of the removal, not a regression to fix.
-
-## Defects found on the way
-
-- The chip register block was one static variable shared by every HDLC card
-  (`chip_com5025.c:50`): two cards shared one mode, sync, status and transmit buffer,
-  and resetting one cleared the other. Fixed by the removal; `hdlc_iox_two_cards` passes.
-- `dma_receiver.c:390-395` says "Do NOT include RTS_DATA_AVAILABLE" and the next
-  line includes it. Which is right is NOT VERIFIED.
-- IOX+4 is named "write character length" (`device_hdlc.h:42`) but handled as a
-  read that writes 0 to the length register (`device_hdlc.c:310`).
-
-## Not verified
-
-- SINTRAN's own IOX order at setup: the driver source cited in comments
-  (`MP-P2-HDLC-DRIV.NPL`, `SINTRAN-HDLC.TXT`) is not in the repositories searched.
-- Whether SINTRAN depends on the once-per-arming status-available edge.
-- What CONFIG-ROOL checks beyond transmit buffer empty and loopback.
-
-## Test plan
-
-1. An IOX-level test of `device_hdlc.c` (none exists today) that pins every status
-   bit above, written and passing on the chip version first.
-2. Remove the chip; the same test must pass unchanged.
-3. Baseline on the chip version: boot SINTRAN with the HDLC card on, run HDLC
-   traffic (SINTRAN's own HDLC use and XMSG over HDLC between two machines), and record every IOX to the card (address, value written, value read)
-   and every level 12/13 raised. Repeat after the removal and compare the two
-   recordings; any difference is explained or fixed before going on.
-4. Two nd100x machines over HDLC TCP (`--hdlc=N:PORT` listens,
-   `--hdlc=N:HOST:PORT` connects), SINTRAN traffic both ways.
-5. nd100x against the RetroCore D100 over HDLC TCP.
-6. TPE HDLC test program: DMA part passes, PIO part fails as stated above.
-
-## Done: the chip is removed
-
-**Removed:** `chip_com5025.c`, `chip_com5025.h`, `chip_com5025_registers.c`,
-`chip_com5025_registers.h` (2116 lines): the serial bit shifter, bit stuffing, the bit
-receiver and receive queue, the chip checksum, character lengths, the IO timers, the
-625-tick clock call in `hdlc_tick`, the pin arrays and callbacks, and the shared static
-register block. The `cpuTicks` / `cpuTicksPerTx` fields went with the clock. `src/devices/hdlc`
-went from 12371 to 10494 lines of `.c` and `.h` (8337 to 7102 lines of `.c` alone).
-
-**The signal block:** `hdlc_signals.h` / `hdlc_signals.c`, one `HdlcSignals` inside each
-card's `HDLCData` (`device_hdlc.h:298`), so two cards no longer share anything.
+`hdlc_signals.h` / `hdlc_signals.c`, one `HdlcSignals` inside each card's `HDLCData`
+(`device_hdlc.h:298`), so two cards share nothing. Each output change goes to
+`hdlc_on_signal_changed` (`device_hdlc.c:1045`), which sets the status bit and runs the
+interrupt check or request-to-send update the chip pin used to drive.
 
 | Signal | Code | Rule |
 |---|---|---|
 | block | `hdlc_signals.h:69` | inputs, outputs, registers, change callback |
 | output reporting | `hdlc_signals.c:31` `set_output` | an output is reported only when it changes |
 | power-on / IOX+11 device clear | `hdlc_signals.c:55` | all 0 silently, then TBMT rises (reported) |
-| DMA DEVICE CLEAR (chip reset) | `hdlc_signals.c:72` | registers and RXE/TXE to 0 with no edge, TBMT 1; RXA, RSA, TXA kept |
-| RXE | `hdlc_signals.c:91` | 1->0 clears RSA and REOM/RAB/ROR/ABC; RXA not touched |
-| TXE -> TXA | `hdlc_signals.c:108` | TXA follows TXE |
-| RXA | `hdlc_signals.c:118` | START/CONTINUE 1, list empty 0; reported on every call (the DMA receiver also ORs bit 2 in by itself, as before) |
-| receive status, RSA rise | `hdlc_signals.c:131` | RSA rises when a bit other than RSOM goes 0->1 |
-| IOX+2 / DUMP read | `hdlc_signals.c:148` | returns the byte, clears REOM/RAB/ROR/ABC and RSA |
+| DMA DEVICE CLEAR | `hdlc_signals.c:72` | registers and RXE/TXE to 0 with no edge, TBMT 1; RXA, RSA, TXA kept |
+| RXE (receive enable) | `hdlc_signals.c:91` | 1->0 clears RSA and end-of-message/abort/overrun; RXA not touched |
+| TXE -> TXA (transmitter active) | `hdlc_signals.c:108` | TXA follows TXE |
+| RXA (receiver active) | `hdlc_signals.c:118` | RECEIVER START/CONTINUE 1, list empty 0; it gates reception: bytes from the line are dropped while it is 0 |
+| receive status, RSA (status available) | `hdlc_signals.c:131` | RSA rises when a status bit other than start-of-message goes 0->1; each frame sets start + end of message, so RSA rises on the first frame after an IOX+2 read or an RXE fall |
+| IOX+2 / DUMP read | `hdlc_signals.c:148` | returns the byte, clears end-of-message/abort/overrun and RSA |
 | IOX+5 -> TBMT | `hdlc_signals.c:160` | TBMT drops; nothing raises it again until a reset |
-| IOX+7 / IOX+6, underrun | `hdlc_signals.c:171` | stored with bit 7 = 0; start of message clears TXU (never set) |
-| mode, sync, length | fields `mode`, `sync`, `length` | IOX+1, IOX+3, INITIALIZE write; IOX+4 read clears length; DUMP DATA MODULE reads |
-| IOX+0 | `device_hdlc.c` `HDLC_READ_RX_DATA` | always 0 (only programmed-I/O reception ever filled it) |
+| IOX+7 / IOX+6, underrun | `hdlc_signals.c:171` | stored with bit 7 = 0; start of message clears underrun, which is never set |
+| mode, sync, length | fields `mode`, `sync`, `length` | IOX+1, IOX+3 and INITIALIZE write them; IOX+4 read clears length; DUMP DATA MODULE reads them |
 
-Each output goes to `hdlc_on_signal_changed` (`device_hdlc.c:1045`), which sets the same
-status bit and runs the same interrupt check / request-to-send update as the old chip pin
-callback did. Every quirk in "Measured by the IOX test" above is kept.
+## 4. Behaviour kept as it was (pinned by the IOX test)
 
-**Test expectations that changed** (`tests/test_hdlc_iox.c`, programmed I/O only; the
-other 290 checks are unchanged and pass):
+`tests/test_hdlc_iox.c` was written and passing before the removal and still passes; it
+pins these, which a port should copy or change only on purpose:
 
-| Test | Old expectation | New expectation |
+- Turning receive enable off at IOX+11 does not clear receive bit 2 (receiver active).
+- Bit 4 (DMA module request) of IOX+10 and IOX+12 is cleared before the value is taken,
+  so SINTRAN never reads it as 1, although it gates the level 12/13 interrupts.
+- Maintenance mode is latched by the device-clear bit of IOX+11 and cleared only by an
+  IOX+11 write of 0 (`device_hdlc.c:399-411`). SINTRAN writes 000140 at start-up and never
+  0, so in nd100x the whole SINTRAN session runs in maintenance mode: RTS is forced and
+  "ready for sending" stays set. Whether real hardware does this: NOT VERIFIED.
+- The IOX+11 device clear zeroes the stored modem flags, and the modem does not report them
+  again, so signal detect is missing from IOX+10 afterwards (001515 has no SD bit).
+- Transmitter active stays set after a DMA send: the transmitter clears its own enable,
+  not TXE.
+- DMA DEVICE CLEAR clears mode, sync and transmitter control, so SINTRAN's IOX+3 and +7
+  writes before it do not survive.
+- After each frame the DMA receiver sets data available (receive bit 0) and SINTRAN reads
+  it; the comment at `dma_receiver.c` above that line says it should not. Which is right:
+  NOT VERIFIED.
+
+## 5. What was removed, and what stops working
+
+Removed: `chip_com5025.c`, `chip_com5025.h`, `chip_com5025_registers.c`,
+`chip_com5025_registers.h` (2116 lines) - the serial bit shifter, bit stuffing, the bit
+receiver and receive queue, the chip checksum, character lengths, the IO timers, the
+625-tick clock call in `hdlc_tick`, the pin arrays and callbacks, and the register block
+that every card shared (`chip_com5025.c:50` before the removal). `src/devices/hdlc` went from
+12371 to 10494 lines of `.c` and `.h` (8337 to 7102 of `.c` alone).
+
+**Programmed I/O no longer works.** Nothing takes an IOX+5 byte or loops it back, so
+"transmit buffer empty" stays 0 after the first byte and IOX+0 reads 0. Seven checks of the
+IOX test that pinned the chip's programmed-I/O behaviour now pin this:
+
+| Test | Before | After |
 |---|---|---|
-| iox5_tbmt | after 625 ticks IOX+12 = 000005 (chip took the byte) | 000004 (TBMT stays 0) |
-| maintenance_loopback | IOX+0 = 0101 (loopback) | 0 |
+| iox5_tbmt | after 625 ticks IOX+12 = 000005 (chip took the byte) | 000004 |
+| maintenance_loopback | IOX+0 = 0101 (looped back) | 0 |
 | maintenance_loopback | IOX+12 = 000105 (byte taken) | 000104 |
 | maintenance_loopback | IOX+0 = 0101 (second byte not yet taken) | 0 |
 | maintenance_loopback | IOX+0 = 0176 (0x7E looped back) | 0 |
 | maintenance_loopback | IOX+12 = 000105 (second byte taken) | 000104 |
-| maintenance_loopback | out of maintenance IOX+12 = 000001 | 000000 (TBMT still 0) |
+| maintenance_loopback | out of maintenance IOX+12 = 000001 | 000000 |
 
-`hdlc_iox_two_cards` is enabled in ctest and passes (5 of 5); BUGS.md H1 is removed.
+**Fixed by the removal:** two cards used to share one chip register file (card 1's IOX+6
+read card 2's IOX+7 value, a reset of one cleared the other). `hdlc_iox_two_cards` now
+passes.
 
-**SINTRAN before and after.** `tools/examples/hdlc_xmsg_two_systems.py` was run on a
-build with the chip and on the build without it (systems 100 and 101, XMSG over HDLC TCP,
-CONNECT-TO D101 and a remote login): `RESULT: PASS` both times.
-`tools/examples/hdlc_compare_logs.py` on the two runs: `RESULT: SAME`.
+## 6. How it was checked
 
-- No IOX value, interrupt or block status word occurs in one run and not in the other,
-  on either machine.
-- Each machine received 42 data frames in both runs, the same bytes in the same order
-  (the hh.mm.ss clock text inside SINTRAN's banner masked).
-- The only count difference: machine A sent its 4-byte link-start frame 89 times with the
-  chip and 87 times without (B received one more of them with the chip). A starts first
-  and repeats that frame until B is up, so the count follows B's boot time, not the card.
+- **IOX test:** `tests/test_hdlc_iox.c`, 298 checks, ctest `hdlc_iox_tests` and
+  `hdlc_iox_two_cards`. Its sequence tests replay the recorded SINTRAN order of section 1.
+  Planted faults in the old and the new code were each caught (receive gate, status
+  available edge, transmit buffer empty, transmitter active, bank latches, INITIALIZE
+  write-back, DUMP layout, modem-change interrupt, IOX+6 after DEVICE CLEAR).
+- **Full nd100x suite** on the new build: 138 of 138 ctest tests pass.
+- **SINTRAN, two nd100x machines:** `tools/examples/hdlc_xmsg_two_systems.py` boots
+  systems 100 and 101 (the second made with `ndtool --set-cpu 101`), starts the XMSG link,
+  declares the direct route, and logs in from 100 to 101 with CONNECT-TO. Run with and
+  without the chip: `RESULT: PASS` both times. `tools/examples/hdlc_compare_logs.py` on the
+  two runs: no IOX value, interrupt or block status word in one run and not the other; the
+  same 42 data frames each way, same bytes, same order. The only difference: machine A
+  repeated its 4-byte link-start frame 89 times with the chip and 87 without, while B was
+  still booting.
+- **nd100x against RetroCore:** nd100x without the chip, as system 101, connected over HDLC
+  TCP to a RetroCore ND-100 running SINTRAN K as system 100; the link started,
+  `CONNECT-TO D100` answered `CONNECTION ESTABLISHED` and the remote banner and `ENTER`
+  came back after ESC. No login was made on the remote machine.
+- **TPE `HDLC-MEGALIN-D00`** (internal maintenance loop, ND-110CX):
+  - `RUN DMA` prints DMA compare errors and loops, with and without the chip; the error
+    lists are byte-identical. A defect from before the removal: BUGS.md H2.
+  - `RUN PIO` with the chip: "No receiver interrupt"; without it: "No transmitter
+    interrupt", as section 5 says. BUGS.md H3.
 
-**Test gap found while planting faults, closed:** no check read IOX+6 after a DMA DEVICE
-CLEAR, so not clearing the transmitter control byte there went unnoticed. `iox7_iox6` now
-checks it (298 checks); removing the clear makes it fail with IOX+6 = 000020.
+## 7. Not verified
+
+- SINTRAN's driver source (`MP-P2-HDLC-DRIV.NPL`, `SINTRAN-HDLC.TXT`, named in code
+  comments) was not found, so section 1 is what SINTRAN K did in these runs, not its full
+  set of paths (error handling, link loss, other SINTRAN versions).
+- Whether SINTRAN depends on status available rising only once per arming.
+- What SINTRAN's CONFIG-ROOL test checks beyond transmit buffer empty and loopback.
+- The marked items in section 4.
