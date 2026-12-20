@@ -1505,11 +1505,22 @@ contents. After the script stops nd100x (SIGTERM, which nd100x handles: "Caught 
 reads "Directory stamp: not entered" although SINTRAN entered the directory at boot. The
 image files' modification times are the moment of the stop, so something was written.
 
-**Cause:** not found. NOT VERIFIED guesses, in the order to check: SINTRAN still holding the
-directory and file pages in its own memory buffers when the machine is stopped (a real
-machine would have the same loss without a proper shutdown); nd100x's SIGTERM path not
-closing the disc file; ndtool reading the directory differently from SINTRAN. The image file
-is opened rb+ (`machine.c`, unmount closes it and reports a failed close).
+**Fixed 2026-12-20, in the script, not in nd100x.** The script handed each disc to
+`Nd100x(..., smd0=disc, work_dir=...)`. With `work_dir` the expect library
+(`tools/nd100x_expect.py`, `_copy`) copies the image into that folder and gives nd100x the
+copy; `close()` then deletes the copy (`keep_copies=False`). So nd100x wrote a second copy,
+that copy was thrown away at the stop, and `ndtool` afterwards read `OUT/K-100.IMG` and
+`OUT/K-101.IMG`, which nd100x never opened. B's "not entered" stamp is the one
+`ndtool --set-cpu 101` left before the run.
 
-**Matters because:** if it is in nd100x, every session that is stopped this way loses its
-disc changes.
+Measured with a one-machine run (K disc copy, `COPY-FILE "H5NEW:SYMB",H5SRC:SYMB`, then
+`close()`, i.e. SIGTERM; nd100x answered "Caught signal 15 ... Cleaning up", exit code 0):
+- nd100x given the image path itself: after the stop `ndtool -t` lists `(SYSTEM)H5NEW:SYMB;1`,
+  2800 bytes. The log shows 509 SMD write transfers; 20942 bytes of the image differ from
+  before the run, 83 of them changed between a copy taken at the @ prompt and the stop.
+- the same run with `work_dir` (and `keep_copies=True` to look): the kept copy lists
+  H5NEW:SYMB, the path handed in does not, and its modification time is the setup time.
+
+So SIGTERM loses nothing: every SMD write transfer is written and flushed at once
+(`machine_block_write`: fseek, fwrite, fflush). The script now passes no `work_dir`
+(its discs are already copies in OUT_DIR) and the file check counts toward the exit code.

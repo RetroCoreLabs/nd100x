@@ -11,11 +11,14 @@ route to the other. Then, from A over XMSG remote file access: LIST-FILES on B, 
 returned file on A: every line must come back as sent, in order. Last, A runs CONNECT-TO
 D101, sends ESC, logs in on B as SYSTEM and types commands.
 
-After the run the script also looks for the two copies in the disc image files with ndtool
-and prints what it finds, as information only: the new files were not in the image files
-after the machines were stopped (BUGS.md H5), and that is not a question about the link.
+After the run the script takes the two new files out of the disc image files with ndtool;
+each must hold exactly the lines that were sent.
 
 Both machines run on copies of the disc in OUT_DIR, so the original image is never written.
+nd100x opens those copies itself (no work_dir), so the files ndtool reads afterwards are the
+ones SINTRAN wrote. With work_dir the expect library would make a second copy, nd100x would
+write that one, close() would delete it, and ndtool would read an image nobody wrote
+(BUGS.md H5).
 
 Each machine's hdlc log (every IOX to the card, every DMA block, every level 12/13
 interrupt) is written to OUT/a.log and OUT/b.log, the screens to OUT/a.txt and OUT/b.txt.
@@ -97,8 +100,9 @@ def main():
                    check=True)
 
     def mk(name, smd0, hdlc):
+        # No work_dir: nd100x must write smd0 itself, the file checked after the run (H5).
         return Nd100x(exe=args.exe, boot="smd", smd0=smd0, cputype="ND100CX",
-                      work_dir=os.path.join(out, name), log_file=os.path.join(out, name + ".log"),
+                      log_file=os.path.join(out, name + ".log"),
                       log_keep=KEEP, echo=False, transcript=os.path.join(out, name + ".txt"),
                       extra_args=["--hdlc=" + hdlc, LOG])
 
@@ -214,11 +218,13 @@ def main():
             on_a = extract(disc100, "HDLCR:SYMB", os.path.join(out, "x100"))
             for where, data in (("B HDLCW:SYMB", on_b), ("A HDLCR:SYMB", on_a)):
                 if data is None:
-                    print("%s: not in the disc image file (information only)" % where)
+                    print("%s: not in the disc image file" % where)
+                    files_ok = False
                     continue
                 same = data.rstrip(b"\0") == want
                 print("%s: %d bytes, %s" % (where, len(data), "same as sent" if same else "DIFFERENT"))
-                # information only, see above
+                if not same:
+                    files_ok = False
         if not files_ok:
             keep = True  # look at the images by hand; they stay in OUT_DIR
             for img in (disc100, disc101):
