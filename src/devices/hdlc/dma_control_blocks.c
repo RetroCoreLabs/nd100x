@@ -63,7 +63,7 @@ void dmacb_init(DMAControlBlocks *dcbs, struct Device *hdlc_device)
     dcbs->hdlcDevice = hdlc_device;
 
     // Initialize outbound buffer
-    dcbs->outboundBufferCapacity = HDLC_MAX_FRAME_SIZE + 64;
+    dcbs->outboundBufferCapacity = HDLC_OUTBOUND_CAPACITY;
     dcbs->outboundBuffer = malloc(dcbs->outboundBufferCapacity);
     if (!dcbs->outboundBuffer)
     {

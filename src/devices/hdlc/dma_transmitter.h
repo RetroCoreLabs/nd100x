@@ -37,7 +37,8 @@ struct Device;
 #include "hdlc_frame.h"
 
 // DMA Transmitter callback function types (with context for forwarding)
-typedef void (*DMATransmitterSendFrameCallback)(void *context, HDLCFrame *frame);
+// line/length: the frame as it goes on the line (flags, escapes, FCS).
+typedef void (*DMATransmitterSendFrameCallback)(void *context, const uint8_t *line, int length);
 typedef void (*DMATransmitterSetInterruptCallback)(void *context, uint8_t bit);
 
 // DMA Transmitter state structure

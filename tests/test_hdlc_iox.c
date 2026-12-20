@@ -1042,6 +1042,41 @@ static void test_tx_frame(void)
     end();
 }
 
+/* The largest frame the receiver takes (HDLC_MAX_FRAME_SIZE - 2 = 1022 bytes),
+ * every byte 0x7E, so every byte goes on the line as 0x7D 0x5E: 2049 line
+ * bytes or more. The line bytes once had to fit HDLC_MAX_FRAME_SIZE + 10 =
+ * 1034 bytes; a frame needing more was dropped without a word while its block
+ * was still marked sent. Seen with random data in the nd100x <-> LOKI test:
+ * a 1021-byte frame needed 1036 line bytes and never left. */
+static void test_tx_largest_frame_stuffed(void)
+{
+    begin("tx_largest_frame_stuffed");
+    connect_line();
+    initialize_default();
+    enum { BIG = HDLC_MAX_FRAME_SIZE - 2 };
+    static uint8_t big[BIG];
+    memset(big, 0x7E, sizeof big);
+    put_bytes(TX_BUF, big, BIG);
+    put_entry(TX_LIST, KEY_TO_SEND | KEY_RSOM | KEY_REOM, BIG, TX_BUF);
+    s_mem[TX_LIST + 4] = 0;
+    dma_cmd(TX_LIST, CMD_TX_START);
+    wr(WTTC, TC_TXE | TC_TXDMA | TC_DMA_IE | TC_FRAME_END_IE);
+    ticks(SETTLE);
+    static uint8_t out[2 * BIG + 16];
+    static uint8_t expect[2 * BIG + 16];
+    int en = build_frame(big, BIG, expect);
+    int n = take_sent(out, (int)sizeof out);
+    CHECK_EQ(n, en, "largest frame, all bytes escaped: length on the line");
+    int same = 0;
+    for (int i = 0; i < n && i < en; i++)
+    {
+        same += (out[i] == expect[i]) ? 1 : 0;
+    }
+    CHECK_EQ(same, en, "largest frame, all bytes escaped: bytes on the line");
+    CHECK_EQ(s_mem[TX_LIST], KEY_SENT | KEY_RSOM | KEY_REOM, "entry key = 002403 (sent)");
+    end();
+}
+
 /* Two frames, the first in two blocks (RSOM on the first, REOM on the second). */
 static void test_tx_two_blocks(void)
 {
@@ -1402,6 +1437,7 @@ int main(int argc, char **argv)
         test_rx_gate();
         test_rx_status_available();
         test_tx_frame();
+        test_tx_largest_frame_stuffed();
         test_tx_two_blocks();
         test_bank_latches();
         test_seq_init();

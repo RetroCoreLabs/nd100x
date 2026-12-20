@@ -107,6 +107,58 @@ if(NOT PLATFORM_WINDOWS AND NOT PLATFORM_WASM)
     add_test(NAME hdlc_iox_two_cards COMMAND test_hdlc_iox --two-cards)
     set_tests_properties(hdlc_iox_two_cards PROPERTIES
         PASS_REGULAR_EXPRESSION "TB_RESULT: PASS")
+
+    # nd100x's HDLC card and LOKI's HDLC card core talk to each other over a
+    # real TCP connection on the loopback address, 200 frames each way, MD5
+    # checked frame by frame. LOKI's card core is NOT part of this repository:
+    # give its folder (the NDDeviceCore library inside a LOKI checkout) with
+    # -DND100X_NDDEVICECORE_DIR=<path>. Without it this test is not added.
+    set(ND100X_NDDEVICECORE_DIR "" CACHE PATH
+        "LOKI NDDeviceCore folder for the nd100x <-> LOKI HDLC test (optional)")
+    if(ND100X_NDDEVICECORE_DIR AND EXISTS "${ND100X_NDDEVICECORE_DIR}/src/nd_hdlc.c")
+        set(_ndc ${ND100X_NDDEVICECORE_DIR})
+        add_executable(test_hdlc_loki_interop
+            test_hdlc_loki_interop.c
+            ${ND100X_SOURCE_DIR}/src/devices/device.c
+            ${HDLC_DIR}/device_hdlc.c
+            ${HDLC_DIR}/hdlc_signals.c
+            ${HDLC_DIR}/dma_control_blocks.c
+            ${HDLC_DIR}/dma_dcb.c
+            ${HDLC_DIR}/dma_engine.c
+            ${HDLC_DIR}/dma_param_buf.c
+            ${HDLC_DIR}/dma_receiver.c
+            ${HDLC_DIR}/dma_transmitter.c
+            ${HDLC_DIR}/hdlc_frame.c
+            ${HDLC_DIR}/hdlc_crc.c
+            ${HDLC_DIR}/tcp_receive_buffer.c
+            ${HDLC_DIR}/modem.c
+            ${HDLC_DIR}/serial_port.c
+            ${HDLC_DIR}/hdlc_link_spec.c
+            ${_ndc}/src/nd_hdlc.c
+            ${_ndc}/src/nd_hdlc_dma.c
+            ${_ndc}/src/nd_hdlc_signals.c
+            ${_ndc}/src/nd_dma.c
+            ${_ndc}/src/nd_device.c
+            ${_ndc}/src/nd_trace.c
+        )
+        target_include_directories(test_hdlc_loki_interop PRIVATE
+            ${ND100X_SOURCE_DIR}/src/devices
+            ${ND100X_SOURCE_DIR}/src/cpu
+            ${ND100X_SOURCE_DIR}/src/machine
+            ${ND100X_SOURCE_DIR}/src/ndlib
+            ${ND100X_SOURCE_DIR}/src
+            ${_ndc}/include
+            ${_ndc}/src
+        )
+        target_link_libraries(test_hdlc_loki_interop PRIVATE ndlib m)
+        add_dependencies(test_hdlc_loki_interop cpu devices)
+        add_test(NAME hdlc_loki_interop COMMAND test_hdlc_loki_interop)
+        set_tests_properties(hdlc_loki_interop PROPERTIES
+            PASS_REGULAR_EXPRESSION "TB_RESULT: PASS"
+            TIMEOUT 300)
+    else()
+        message(STATUS "nd100x <-> LOKI HDLC test not added: set -DND100X_NDDEVICECORE_DIR=<LOKI checkout>/lib/NDDeviceCore to add it")
+    endif()
 endif()
 
 # ---------------------------------------------------------------------------

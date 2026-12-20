@@ -46,6 +46,15 @@ typedef void (*DmaControlBlocksInterruptCallback)(void *context, uint8_t bit);
 
 #include "dma_param_buf.h"
 
+// Bytes of one outgoing frame the transmitter collects from the send list
+// (address + control + information, no FCS). Bytes past it are read from
+// memory but not kept.
+#define HDLC_OUTBOUND_CAPACITY (HDLC_MAX_FRAME_SIZE + 64)
+
+// Line bytes of the largest outgoing frame: opening flag, every frame byte and
+// both FCS bytes escaped (0x7D + byte), closing flag.
+#define HDLC_TX_LINE_MAX (1 + 2 * (HDLC_OUTBOUND_CAPACITY + 2) + 1)
+
 // DMA Control Blocks structure
 typedef struct DMAControlBlocks
 {

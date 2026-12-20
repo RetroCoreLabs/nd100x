@@ -72,12 +72,12 @@ static void dma_engine_cb_write_dma(void *context, uint32_t address, uint16_t da
 }
 
 // DMATransmitter send frame callback: context is DMAEngine*, forward to onSendHDLCFrame
-static void dma_engine_tx_send_frame(void *context, HDLCFrame *frame)
+static void dma_engine_tx_send_frame(void *context, const uint8_t *line, int length)
 {
     DMAEngine *dma = (DMAEngine *)context;
     if (dma && dma->onSendHDLCFrame)
     {
-        dma->onSendHDLCFrame(dma->hdlcDevice, frame);
+        dma->onSendHDLCFrame(dma->hdlcDevice, line, length);
     }
 }
 

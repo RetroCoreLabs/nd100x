@@ -205,25 +205,26 @@ static void record_tx_history(DMATransmitter *transmitter, HdlcDCB *dcb,
     }
 }
 
-// Build an HDLC frame from the accumulated outbound buffer and hand it to
-// the send callback (and the TX history).
+// Build an HDLC frame from the accumulated outbound buffer and hand its line
+// bytes to the send callback (and the TX history).
+//
+// The line buffer holds the worst case: every byte of a full outbound buffer
+// and of the FCS escaped (HDLC_TX_LINE_MAX). It once held HDLC_MAX_FRAME_SIZE
+// + 10 = 1034 bytes, and the bytes were then copied into an HDLCFrame of
+// HDLC_MAX_FRAME_SIZE (1024): a frame needing more line bytes (a 1021-byte
+// frame with ten 0x7E/0x7D bytes is enough) was dropped without a word while
+// its block was still marked sent. Found by the nd100x <-> LOKI HDLC test.
 static void send_outbound_frame(DMATransmitter *transmitter, DMAControlBlocks *dma_cb)
 {
     if (dma_cb->outboundBuffer && dma_cb->outboundBufferSize > 0 && transmitter->onSendHDLCFrame)
     {
-        uint8_t frame_buffer[HDLC_MAX_FRAME_SIZE + 10];
-        int frame_length = hdlc_frame_build_frame(
-            dma_cb->outboundBuffer, dma_cb->outboundBufferSize, frame_buffer, sizeof(frame_buffer));
-        if (frame_length > 0)
+        uint8_t line[HDLC_TX_LINE_MAX];
+        int line_length = hdlc_frame_build_frame(dma_cb->outboundBuffer,
+                                                 dma_cb->outboundBufferSize, line, sizeof(line));
+        if (line_length > 0)
         {
-            record_tx_history(transmitter, dma_cb->txDCB, frame_buffer, frame_length);
-
-            HDLCFrame callback_frame;
-            hdlc_frame_init(&callback_frame);
-            memcpy(callback_frame.frameBuffer, frame_buffer, (size_t)frame_length);
-            callback_frame.frameLength = frame_length;
-            callback_frame.frameComplete = true;
-            transmitter->onSendHDLCFrame(transmitter->callbackContext, &callback_frame);
+            record_tx_history(transmitter, dma_cb->txDCB, line, line_length);
+            transmitter->onSendHDLCFrame(transmitter->callbackContext, line, line_length);
         }
     }
 }

@@ -46,7 +46,8 @@ struct HDLCFrame;
 typedef void (*DMAWriteCallback)(struct Device *device, uint32_t address, uint16_t data);
 typedef void (*DMAReadCallback)(struct Device *device, uint32_t address, int *data);
 typedef void (*DMASetInterruptCallback)(struct Device *device, uint8_t bit);
-typedef void (*DMASendFrameCallback)(struct Device *device, struct HDLCFrame *frame);
+// line/length: the frame as it goes on the line (flags, escapes, FCS).
+typedef void (*DMASendFrameCallback)(struct Device *device, const uint8_t *line, int length);
 typedef void (*DMAUpdateReceiverStatusCallback)(struct Device *device, uint16_t status);
 typedef void (*DMAClearCommandCallback)(struct Device *device);
 

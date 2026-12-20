@@ -147,7 +147,7 @@ static void hdlc_on_modem_data_terminal_ready(Device *device, bool pin_value);
 static void hdlc_on_dma_write_dma(Device *device, uint32_t address, uint16_t data);
 static void hdlc_on_dma_read_dma(Device *device, uint32_t address, int *data);
 static void hdlc_on_dma_set_interrupt_bit(Device *device, uint8_t bit);
-static void hdlc_on_dma_send_hdlc_frame(Device *device, HDLCFrame *frame);
+static void hdlc_on_dma_send_hdlc_frame(Device *device, const uint8_t *line, int length);
 static void hdlc_on_dma_update_receiver_status(Device *device, uint16_t status);
 static void hdlc_on_dma_clear_command(Device *device);
 
@@ -980,9 +980,9 @@ static void hdlc_on_dma_set_interrupt_bit(Device *device, uint8_t bit)
     dev_set_interrupt_status(device, true, bit);
 }
 
-static void hdlc_on_dma_send_hdlc_frame(Device *device, HDLCFrame *frame)
+static void hdlc_on_dma_send_hdlc_frame(Device *device, const uint8_t *line, int length)
 {
-    if (!device || !frame)
+    if (!device || !line)
     {
         return;
     }
@@ -994,10 +994,10 @@ static void hdlc_on_dma_send_hdlc_frame(Device *device, HDLCFrame *frame)
     }
 
     // Equivalent to C# DmaEngine_OnSendHDLCFrame
-    if (frame->frameLength > 0)
+    if (length > 0)
     {
         data->framesTx++;
-        modem_send_bytes(data->modem, frame->frameBuffer, frame->frameLength);
+        modem_send_bytes(data->modem, line, length);
     }
 }
 
