@@ -355,6 +355,10 @@ static void dma_transmitter_set_engine_sender_state(DMATransmitter *transmitter,
             }
         }
         transmitter->dmaCB->txListPointerOffset = 0;
+        // The block description was malloc'ed by dmacb_load_buffer_description and is
+        // owned here: dmacb_load_tx_buffer frees only a pointer it still finds set, so
+        // clearing it without free lost one block per stopped send.
+        free(transmitter->dmaCB->txDCB);
         transmitter->dmaCB->txDCB = NULL;
     }
 

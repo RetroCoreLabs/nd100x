@@ -483,6 +483,9 @@ static DMAReceiveStatus dma_receiver_receive_data_buffer_byte(DMAReceiver *recei
         // Tell ND that Block has ended (but FRAME is not yet ended)
         dma_receiver_set_rxdma_flag(receiver, RTS_BLOCK_END | RTS_RECEIVER_ACTIVE |
                                                   RTS_SYNC_FLAG_RECEIVED | RTS_DATA_AVAILABLE);
+        // Owned block description: dmacb_load_rx_buffer frees only a pointer it still
+        // finds set, so clearing it without free lost one block per full receive block.
+        free(dma_cb->rxDCB);
         dma_cb->rxDCB = NULL;
         return DMA_RECEIVE_BUFFER_FULL; // Caller must find new buffer and retry this byte
     }
