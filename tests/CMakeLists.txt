@@ -64,6 +64,53 @@ target_link_libraries(test_hdlc PRIVATE m)
 
 add_test(NAME hdlc_tests COMMAND test_hdlc)
 
+# The HDLC card at IOX level: every register, status bit, interrupt and DMA
+# command, plus SINTRAN's init/setup/send/receive IOX sequences. Pins the card
+# as SINTRAN sees it so the COM5025 chip model can be replaced without a
+# visible change (src/devices/hdlc/doc/com5025-removal.md). POSIX only: the
+# modem layer uses pthreads.
+if(NOT PLATFORM_WINDOWS AND NOT PLATFORM_WASM)
+    set(HDLC_DIR ${ND100X_SOURCE_DIR}/src/devices/hdlc)
+    add_executable(test_hdlc_iox
+        test_hdlc_iox.c
+        ${ND100X_SOURCE_DIR}/src/devices/device.c
+        ${HDLC_DIR}/device_hdlc.c
+        ${HDLC_DIR}/chip_com5025.c
+        ${HDLC_DIR}/chip_com5025_registers.c
+        ${HDLC_DIR}/dma_control_blocks.c
+        ${HDLC_DIR}/dma_dcb.c
+        ${HDLC_DIR}/dma_engine.c
+        ${HDLC_DIR}/dma_param_buf.c
+        ${HDLC_DIR}/dma_receiver.c
+        ${HDLC_DIR}/dma_transmitter.c
+        ${HDLC_DIR}/hdlc_frame.c
+        ${HDLC_DIR}/hdlc_crc.c
+        ${HDLC_DIR}/tcp_receive_buffer.c
+        ${HDLC_DIR}/modem.c
+        ${HDLC_DIR}/serial_port.c
+        ${HDLC_DIR}/hdlc_link_spec.c
+    )
+    target_include_directories(test_hdlc_iox PRIVATE
+        ${ND100X_SOURCE_DIR}/src/devices
+        ${ND100X_SOURCE_DIR}/src/cpu
+        ${ND100X_SOURCE_DIR}/src/machine
+        ${ND100X_SOURCE_DIR}/src/ndlib
+        ${ND100X_SOURCE_DIR}/src
+    )
+    target_link_libraries(test_hdlc_iox PRIVATE ndlib m)
+    add_dependencies(test_hdlc_iox cpu devices)
+    add_test(NAME hdlc_iox_tests COMMAND test_hdlc_iox)
+    set_tests_properties(hdlc_iox_tests PROPERTIES PASS_REGULAR_EXPRESSION "TB_RESULT: PASS")
+
+    # Two cards at once: the correct per-card behaviour. FAILS on today's code
+    # because the COM5025 register block is one static shared by every card
+    # (chip_com5025.c:50) - a known defect recorded in BUGS.md, fixed by the
+    # chip removal. Disabled until then; enable it with the refactor.
+    add_test(NAME hdlc_iox_two_cards COMMAND test_hdlc_iox --two-cards)
+    set_tests_properties(hdlc_iox_two_cards PROPERTIES
+        PASS_REGULAR_EXPRESSION "TB_RESULT: PASS" DISABLED TRUE)
+endif()
+
 # ---------------------------------------------------------------------------
 # nd100x --pipe TPE INSTRUCTION regression gate (ND-120), driven by tools/nd100x_expect.py
 # The floppy path comes from -DNDX_TPE_FLOPPY=... (or $ND100X_TPE_FLOPPY, or the
