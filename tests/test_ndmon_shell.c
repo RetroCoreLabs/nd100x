@@ -40,6 +40,7 @@
 #include <ndmon/mon_terminal_state.h>
 #include <ndmon/mon_config.h>
 #include <ndmon/mon_session.h>
+#include <ndmon/mon_mode.h>
 #include <ndmon/mon_call_log.h>
 #include <ndmon/mon_calling.h>
 
@@ -1053,6 +1054,27 @@ static void test_33b_34b_in_call_log(void)
     g_reg->reg_PCR[CURR_LEVEL] = 0;
 }
 
+/* The background termination commands after a user break with no MODE job (ndmonlib BUGS M172; lane 2, nd-lang
+ * docs/measurements/termination-handling-lane2-2026-12-20.md section 5: ESCAPE with user break enabled ran the
+ * defined commands right after USER BREAK AT). The shell asks for job lines only while nd100x_ndmon_job_running
+ * says true, so it must say true while termination commands wait. */
+static void test_termination_after_user_break(void)
+{
+    MonSystem *const sys = mon_system();
+    char line[128];
+    (void)snprintf(sys->term_commands[0], sizeof sys->term_commands[0], "WHO-IS-ON");
+    sys->term_count = 1;
+    mon_session()->bg_term = 1;
+    mon_mode_termination_user_break();
+    CHECK(nd100x_ndmon_job_running(), "termination commands waiting: the shell takes job lines");
+    CHECK(nd100x_ndmon_job_next(line, sizeof line) == 1 && strcmp(line, "WHO-IS-ON") == 0,
+          "the termination command comes as the next line");
+    CHECK(nd100x_ndmon_job_next(line, sizeof line) == 0 && !nd100x_ndmon_job_running(),
+          "then nothing more");
+    sys->term_count = 0;
+    mon_session()->bg_term = 0;
+}
+
 int main(void)
 {
     printf("=== MON through ndmonlib in shell mode ===\n");
@@ -1097,6 +1119,7 @@ int main(void)
     test_shell_parity();
     test_stop_wrap();
     test_33b_34b_in_call_log();
+    test_termination_after_user_break();
 
     /* Back to normal: the handler is gone again. */
     test_normal_mode_traps_to_level_14();

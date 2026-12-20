@@ -1108,7 +1108,10 @@ uint8_t nd100x_ndmon_received_byte(uint8_t byte)
 
 bool nd100x_ndmon_job_running(void)
 {
-    return mon_mode_running();
+    /* also while background termination commands wait (ndmonlib mon_mode_termination_waiting): after a user break
+     * with user break enabled they run as the next lines, with no MODE job (ndmonlib BUGS M172; lane 2, nd-lang
+     * docs/measurements/termination-handling-lane2-2026-12-20.md section 5) */
+    return mon_mode_running() || mon_mode_termination_waiting();
 }
 
 int nd100x_ndmon_job_next(char *line, size_t max)
