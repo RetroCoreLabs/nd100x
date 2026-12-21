@@ -298,6 +298,22 @@ void modem_set_request_to_send_callback(ModemState *modem, ModemSignalCallback c
  */
 void modem_set_data_terminal_ready_callback(ModemState *modem, ModemSignalCallback callback);
 
+/**
+ * @brief Report the line inputs the modem holds now, as stored in its state.
+ *
+ * Only reads the stored levels; it calls no callback and changes nothing. The
+ * card uses it after its own reset to show the line's present state again.
+ *
+ * @param modem Modem to read; NULL gives all four as false.
+ * @param signal_detector Out: signal detect (carrier) level.
+ * @param data_set_ready Out: data set ready level.
+ * @param ring_indicator Out: ring indicator level.
+ * @param clear_to_send Out: clear to send (ready for sending) level.
+ * @return void.
+ */
+void modem_get_line_inputs(const ModemState *modem, bool *signal_detector, bool *data_set_ready,
+                           bool *ring_indicator, bool *clear_to_send);
+
 #if defined(__EMSCRIPTEN__)
 void modem_set_wasm_bridge_channel(ModemState *modem, int channel);
 void modem_start_wasm_bridge(ModemState *modem);

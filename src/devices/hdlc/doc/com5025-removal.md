@@ -36,7 +36,7 @@ with XMSG over HDLC TCP, card at IOX 1640 (offsets below are from 1640).
 **Receiver set-up:** write +11 = 000100, +15 = list address, +17 = 001000 (RECEIVER START,
 list key 001000), read +16 = 0, write +11 = 001734 (receive enable, receive DMA, DMA module,
 DTR, modem change, block end and frame end interrupt enables). That raises one level 13
-("modem status change"); SINTRAN then reads +10 = 000104 (receiver active, DSR).
+("modem status change"); SINTRAN then reads +10 = 000144 (receiver active, signal detect, DSR).
 
 **Each send:** write +11 = 001734, +15 = list address, +17 = 002004 (TRANSMITTER START,
 bank 4), read +16 = 0, write +13 = 001134 (transmit enable, transmit DMA, DMA module, RTS,
@@ -45,8 +45,8 @@ and SINTRAN reads +12 = 007505 (buffer empty, transmitter active, ready for send
 block end, frame end, list end, finished).
 
 **Each receive:** the frame lands in the next receive block (key 001403), level 13 is
-raised, SINTRAN reads +10 = 001515 (data available, receiver active, flag received, DSR,
-block end, frame end) and writes +11 = 001734 again.
+raised, SINTRAN reads +10 = 001555 (data available, receiver active, flag received, signal
+detect, DSR, block end, frame end) and writes +11 = 001734 again.
 
 **Never touched by SINTRAN:** IOX +0, +1, +2, +4, +5, +6. In the chip registers SINTRAN
 only writes +3 and +7 before a DEVICE CLEAR that resets them again.
@@ -104,8 +104,10 @@ pins these, which a port should copy or change only on purpose:
   IOX+11 write of 0 (`device_hdlc.c:399-411`). SINTRAN writes 000140 at start-up and never
   0, so in nd100x the whole SINTRAN session runs in maintenance mode: RTS is forced and
   "ready for sending" stays set. Whether real hardware does this: NOT VERIFIED.
-- The IOX+11 device clear zeroes the stored modem flags, and the modem does not report them
-  again, so signal detect is missing from IOX+10 afterwards (001515 has no SD bit).
+- The IOX+11 device clear resets the card but copies the modem's present line inputs
+  (signal detect, DSR, ring indicator, ready for sending) back in, so signal detect stays
+  in IOX+10 on a connected line (000144, 001555). Before BUGS.md H6 was fixed the clear
+  zeroed them and the modem never reported signal detect again (000104, 001515).
 - Transmitter active stays set after a DMA send: the transmitter clears its own enable,
   not TXE.
 - DMA DEVICE CLEAR clears mode, sync and transmitter control, so SINTRAN's IOX+3 and +7

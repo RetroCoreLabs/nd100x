@@ -1271,7 +1271,9 @@ static const IoxStep SEQ_RX_SETUP[] = {
     {'W', WRTC, 001734, -1,      "rec:51 +11 <= 0x03DC"},
     {'L', 0,    13,     1,       "rec:53 level 13: RX modem status change"},
     {'I', 0,    13,     IDENT_CARD1, "rec:54 IDENT level 13"},
-    {'R', RRTS, 0,      0000104, "rec:55 RRTS = 0x0044 (RxActive DSR)"},
+    /* rec:55 recorded 0x0044 (000104): signal detect lost by the device
+     * clear, BUGS.md H6. Fixed: the clear keeps the line's carrier. */
+    {'R', RRTS, 0,      0000144, "rec:55 RRTS = 000144 (RxActive SD DSR; recorded 000104 before H6)"},
     {'W', WRTC, 001734, -1,      "rec:57 +11 <= 0x03DC"},
     {'L', 0,    13,     0,       "rec: no level 13 after the second 0x03DC"},
 };
@@ -1296,7 +1298,8 @@ static const IoxStep SEQ_SEND_DONE[] = {
 static const IoxStep SEQ_RECEIVE_DONE[] = {
     {'L', 0,    13,     1,       "rec:114 level 13: DMA RX"},
     {'I', 0,    13,     IDENT_CARD1, "rec:123 IDENT level 13"},
-    {'R', RRTS, 0,      0001515, "rec:124 RRTS = 0x034D"},
+    /* rec:124 recorded 0x034D (001515) without signal detect, BUGS.md H6. */
+    {'R', RRTS, 0,      0001555, "rec:124 RRTS = 001555 (recorded 001515 before H6)"},
     {'W', WRTC, 001734, -1,      "rec:126 +11 <= 0x03DC"},
     {'L', 0,    13,     0,       "rec: no level 13 after the 0x03DC re-arm"},
 };
@@ -1324,6 +1327,36 @@ static void test_seq_rx_setup(void)
     seq_start("seq_rx_setup");
     run_steps(SEQ_RX_SETUP, NSTEPS(SEQ_RX_SETUP));
     CHECK_EQ(s_mem[REC_RX_LIST], KEY_EMPTY_RX, "receive list untouched by RECEIVER START");
+    end();
+}
+
+/* BUGS.md H6: the IOX+11 device clear (+11 = 000140 in SINTRAN's start-up)
+ * resets the card, but signal detect, data set ready and ring indicator are
+ * inputs from the line, which a card-side clear cannot change. After the clear
+ * the card must show the modem's present line state again: on a connected
+ * line +10 keeps signal detect (040) and the receiver set-up read is 000144.
+ * On a line that never came up, signal detect stays 0. */
+static void test_device_clear_keeps_carrier(void)
+{
+    seq_start("device_clear_keeps_carrier");
+    CHECK_EQ(rd(RRTS) & (RS_SD | RS_DSR), RS_SD | RS_DSR,
+             "after +11 = 000140 on a connected line: +10 still shows SD + DSR (000140)");
+    end();
+
+    seq_start("device_clear_keeps_carrier_rx_setup");
+    wr(WRTC, 000100);
+    wr(WDMA, 0121416);
+    wr(WDCR, CMD_RX_START);
+    wr(WRTC, 001734);
+    CHECK_EQ(level(13), 1, "modem-change level 13 at receiver set-up");
+    CHECK_EQ(ident(13), IDENT_CARD1, "IDENT level 13");
+    CHECK_EQ(rd(RRTS), 0000144, "receiver set-up read: +10 = 000144 (RxActive SD DSR)");
+    end();
+
+    begin("device_clear_no_line");
+    wr(WRTC, RC_DTR);
+    wr(WRTC, RC_DEVCLEAR_MAINT | RC_DTR);
+    CHECK_EQ(rd(RRTS) & RS_SD, 0, "no line: signal detect stays 0 after the device clear");
     end();
 }
 
@@ -1442,6 +1475,7 @@ int main(int argc, char **argv)
         test_bank_latches();
         test_seq_init();
         test_seq_rx_setup();
+        test_device_clear_keeps_carrier();
         test_seq_send_receive();
     }
 

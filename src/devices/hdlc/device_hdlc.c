@@ -210,9 +210,29 @@ static void hdlc_reset(Device *self)
     // Chip signals: all pins and registers to 0, then TBMT rises (reported)
     hdlc_signals_power_clear(&data->signals);
 
-    // Initialize modem signal flags and masks
+    // Initialize modem signal flags and masks.
+    //
+    // Signal detect, data set ready, ring indicator and ready for sending are
+    // inputs from the line (the modem), not card state: a card reset cannot
+    // change them. The modem reports each one only when it changes (signal
+    // detect only once, when the line comes up), so zeroing our copy here would
+    // lose it for good: SINTRAN's IOX+11 device clear (+11 = 000140) then left
+    // +10 without signal detect forever (000104 / 001515 instead of 000144 /
+    // 001555; BUGS.md H6). So after clearing, copy the modem's present stored
+    // levels back. With no modem, or a line that is not up, they read 0.
     data->rxModemFlags.raw = 0;
     data->txModemFlags.raw = 0;
+    {
+        bool sd = false;
+        bool dsr = false;
+        bool ri = false;
+        bool cts = false;
+        modem_get_line_inputs(data->modem, &sd, &dsr, &ri, &cts);
+        data->rxModemFlags.bits.signalDetector = sd ? 1 : 0;
+        data->rxModemFlags.bits.dataSetReady = dsr ? 1 : 0;
+        data->rxModemFlags.bits.ringIndicator = ri ? 1 : 0;
+        data->txModemFlags.bits.readyForSending = cts ? 1 : 0;
+    }
     data->rxModemFlagsMask.raw =
         (1 << 5) | (1 << 6) | (1 << 7);    // SignalDetector, DataSetReady, RingIndicator
     data->txModemFlagsMask.raw = (1 << 6); // ReadyForSending

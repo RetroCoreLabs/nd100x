@@ -931,6 +931,38 @@ void modem_set_cts(ModemState *modem, bool value)
     }
 }
 
+void modem_get_line_inputs(const ModemState *modem, bool *signal_detector, bool *data_set_ready,
+                           bool *ring_indicator, bool *clear_to_send)
+{
+    bool sd = false;
+    bool dsr = false;
+    bool ri = false;
+    bool cts = false;
+    if (modem)
+    {
+        sd = modem->signalDetector;
+        dsr = modem->dataSetReady;
+        ri = modem->ringIndicator;
+        cts = modem->clearToSend;
+    }
+    if (signal_detector)
+    {
+        *signal_detector = sd;
+    }
+    if (data_set_ready)
+    {
+        *data_set_ready = dsr;
+    }
+    if (ring_indicator)
+    {
+        *ring_indicator = ri;
+    }
+    if (clear_to_send)
+    {
+        *clear_to_send = cts;
+    }
+}
+
 // ============================================================================
 // Callback setup
 // ============================================================================
