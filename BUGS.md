@@ -1525,7 +1525,7 @@ So SIGTERM loses nothing: every SMD write transfer is written and flushed at onc
 (`machine_block_write`: fseek, fwrite, fflush). The script now passes no `work_dir`
 (its discs are already copies in OUT_DIR) and the file check counts toward the exit code.
 
-### H6. After the IOX+11 device clear the card never shows carrier (signal detect) again
+### H6. After the IOX+11 device clear the card never shows carrier (signal detect) again (FIXED)
 
 **Shows up as:** SINTRAN K's own start-up on nd100x. The first IOX+10 read gives 000140
 (signal detect 040 + data set ready 100). After SINTRAN's device clear (+11 = 000140)
@@ -1551,5 +1551,11 @@ present state again. What a real card shows here is NOT VERIFIED (no capture fro
 hardware). LOKI's NDDeviceCore copied this behaviour, and the nd100x-LOKI interop test
 (`tests/test_hdlc_loki_interop.c`) accepts 001515 / 000515, so both change together.
 
-**Stays open** until fixed with a test that fails first: after +11 = 000140 on a connected
-line, +10 must still show 040.
+**Fixed 2026-12-21, commit 2eea19c.** `hdlc_reset()` still clears the flags, then copies
+the modem's present stored levels (signal detect, data set ready, ring indicator, clear to
+send) back in through the new `modem_get_line_inputs()` (`modem.c`); with no line up they
+stay 0. Test: `test_device_clear_keeps_carrier` in `tests/test_hdlc_iox.c` failed first
+(+10 after the clear 000100, receiver set-up 000144 expected, 000104 got) and passes now.
+SINTRAN's receiver set-up read is 000144 and each frame 001555, as on RetroCore. LOKI's
+NDDeviceCore has the same fix (its `test_device_clear_keeps_carrier`); the interop test
+expects 000144 / 001555 / 000555 and its MD5 totals did not change.
