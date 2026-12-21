@@ -1524,3 +1524,32 @@ Measured with a one-machine run (K disc copy, `COPY-FILE "H5NEW:SYMB",H5SRC:SYMB
 So SIGTERM loses nothing: every SMD write transfer is written and flushed at once
 (`machine_block_write`: fseek, fwrite, fflush). The script now passes no `work_dir`
 (its discs are already copies in OUT_DIR) and the file check counts toward the exit code.
+
+### H6. After the IOX+11 device clear the card never shows carrier (signal detect) again
+
+**Shows up as:** SINTRAN K's own start-up on nd100x. The first IOX+10 read gives 000140
+(signal detect 040 + data set ready 100). After SINTRAN's device clear (+11 = 000140)
+the receiver set-up read gives 000104 and every received frame 001515: data set ready is
+back, signal detect (040) never is. RetroCore's card keeps carrier on and gives 000144 and
+001555 in the same places (RetroCore 7bd8530d9). Both cards carry XMSG, file transfers
+and logins against each other, so SINTRAN K does not act on the missing bit.
+
+**Cause, read in the code (`src/devices/hdlc/device_hdlc.c`):**
+- `hdlc_reset()` sets `data->rxModemFlags.raw = 0` (line 214); the IOX+11 device clear
+  calls it (line 409).
+- The +10 read copies signal detect, data set ready and ring indicator from
+  `rxModemFlags` (mask 0340, lines 289-291 and 1164-1165).
+- Data set ready returns because SINTRAN's next +11 writes set DTR (`modem_set_dtr`, line
+  426) and the modem loops DTR back as DSR (line 932).
+- Signal detect is reported by the modem once, when the connection comes up
+  (`hdlc_on_modem_signal_detector`, line 866). The reset throws that copy away and the
+  modem never reports it again.
+
+Signal detect is an input from the line; a card-side clear cannot take the line's carrier
+away. So the card should not forget it: after the reset it should read the modem's
+present state again. What a real card shows here is NOT VERIFIED (no capture from real
+hardware). LOKI's NDDeviceCore copied this behaviour, and the nd100x-LOKI interop test
+(`tests/test_hdlc_loki_interop.c`) accepts 001515 / 000515, so both change together.
+
+**Stays open** until fixed with a test that fails first: after +11 = 000140 on a connected
+line, +10 must still show 040.
