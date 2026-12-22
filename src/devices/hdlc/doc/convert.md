@@ -1,3 +1,5 @@
+> **Out of date.** This page describes the first C port of the COM5025 chip model. That model (`chip_com5025*.c`) has since been removed: the card now runs on a small signal model and DMA only. Read [com5025-removal.md](com5025-removal.md) for the current design. The text below is kept as history.
+
 Summary
 
   I have successfully converted the C# COM5025 chip implementation to C and integrated it into the ND100X codebase. Here's what was
