@@ -220,6 +220,21 @@ int prog_load(const char *filename, bool verbose)
         return -1;
     }
 
+    /* SINTRAN III refuses a file whose bank 1 ends below its first word (header word 3 below
+     * word 2, unsigned) with error 325B, before anything is loaded: L07 resident 013667B
+     * (LDD ,X 2 / SKP IF DD MGRE SA, else JMP 013766B: LDA 014027B = 325B). Lane 2 (lane B,
+     * 2026-12-22, nd-lang ue-installer-commands-lane2-2026-12-21.md section 5.46): headers
+     * 0,0,177777,0 and 0,0,5,4 gave WRONG FORMAT IN FILE. An all-zero header is bank 1 0..0, one
+     * word, and is no error; an empty bank 2 is never one (twoBank false). */
+    if (hdr.lastBank1 < hdr.firstBank1)
+    {
+        LOG(LOG_CAT_LOADER, LOG_INFO, "PROG load: bank 1 0o%o..0o%o ends below its start in '%s'\n",
+            hdr.firstBank1, hdr.lastBank1, filename);
+        snprintf(s_last_error, sizeof s_last_error, "%s", PROG_WRONG_FORMAT_TEXT);
+        fclose(f);
+        return PROG_WRONG_FORMAT;
+    }
+
     if (verbose)
     {
         LOG(LOG_CAT_LOADER, LOG_INFO, "PROG load OK\n");

@@ -346,6 +346,37 @@ static void test_truncated(void)
     unlink(p);
 }
 
+static void test_wrong_format(void)
+{
+    printf("TEST: LoadPROG bank 1 last below first -> SINTRAN error 325B\n");
+    /* SINTRAN III L07 resident 013667B: LDD ,X 2 / SKP IF DD MGRE SA; when header word 3 (last of
+     * bank 1) is below word 2 (first), unsigned, LDA 014027B (325B) and out. Lane 2 (lane B,
+     * 2026-12-22, nd-lang ue-installer-commands-lane2-2026-12-21.md section 5.46): headers
+     * 0,0,177777,0 (an empty BRF linked to a :PROG) and 0,0,5,4 answer WRONG FORMAT IN FILE and
+     * the program is not started. */
+    static const uint16_t firsts[2] = {0xFFFFu, 05u};
+    static const uint16_t lasts[2] = {0u, 04u};
+    for (int k = 0; k < 2; k++)
+    {
+        memset(g_mem, 0, sizeof(g_mem));
+        g_writes = 0;
+        uint16_t data[1] = {0x1234};
+        const char *p = make_prog(0, firsts[k], lasts[k], 0xFFFF, 0x0000, data, 1);
+        CHECK(p != NULL, "temp");
+        if (!p)
+        {
+            return;
+        }
+        int rc = prog_load(p, false);
+        CHECK(rc == PROG_WRONG_FORMAT, "bank 1 %o..%o: PROG_WRONG_FORMAT, got %d", firsts[k],
+              lasts[k], rc);
+        CHECK(g_writes == 0, "nothing written, wrote %d", g_writes);
+        CHECK(strcmp(prog_last_error(), PROG_WRONG_FORMAT_TEXT) == 0, "the text is 325B: %s",
+              prog_last_error());
+        unlink(p);
+    }
+}
+
 static void test_missing(void)
 {
     printf("TEST: LoadPROG missing file -> error\n");
@@ -362,6 +393,7 @@ int main(void)
     test_two_bank_load();
     test_two_bank_detect();
     test_truncated();
+    test_wrong_format();
     test_missing();
     printf("\nChecks: %d   Failures: %d\nResult: %s\n\n", g_checks, g_fails,
            g_fails ? "FAIL" : "PASS");

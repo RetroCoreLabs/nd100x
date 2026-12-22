@@ -148,6 +148,17 @@ Nd100LoadResult nd100_run_load(const char *path, bool verbose, Nd100Loaded *out,
         if (machine_program_load(BOOT_PROG, 0, path, verbose, 0, false) < 0)
         {
             const char *short_file = prog_last_error();
+            if (strcmp(short_file, PROG_WRONG_FORMAT_TEXT) == 0)
+            {
+                /* SINTRAN III's own answer, error 325B (prog_load, load_prog.c): the text alone,
+                 * as S3CP prints it on lane 2 */
+#ifdef ND100X_WITH_NDMON
+                (void)mon_error_text(0325u, why, whyn);
+#else
+                snprintf(why, whyn, "%s", PROG_WRONG_FORMAT_TEXT);
+#endif
+                return ND100_LOAD_FAILED;
+            }
             snprintf(why, whyn, "Could not load the :PROG file - not running.%s%s%s",
                      short_file[0] ? " " : "", short_file, short_file[0] ? "." : "");
             return ND100_LOAD_FAILED;

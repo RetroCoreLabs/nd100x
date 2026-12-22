@@ -211,6 +211,13 @@ int prog_load_bank2(const char *filename, uint32_t phys_base, bool verbose);
 #define PROG_BANK2_NOT_ON_FILE      (-2)
 #define PROG_BANK2_NOT_ON_FILE_TEXT "WARNING; NO SUCH PAGE IN DATA BANK, PROGRAM STARTS AS 1-BANK"
 
+/* prog_load(): header word 3 (last of bank 1) is below word 2 (first), unsigned. SINTRAN III
+ * refuses the file with error 325B before it loads anything (L07 resident 013667B..013766B,
+ * measured on lane 2; load_prog.c). Bank 2 empty, or a start address outside the bank, is no
+ * error. */
+#define PROG_WRONG_FORMAT      (-3)
+#define PROG_WRONG_FORMAT_TEXT "WRONG FORMAT IN FILE"
+
 /**
  * @brief Put the console into cbreak mode so keys arrive one at a time without
  *        being echoed.
