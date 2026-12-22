@@ -610,6 +610,10 @@ if(ND100X_WITH_NDMON AND TARGET nd100_run AND NOT PLATFORM_WINDOWS)
                 COMMAND ${PYTHON_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/dump_dap.py
                         $<TARGET_FILE:nd100x> $<TARGET_FILE:test_dap_dump>)
             set_tests_properties(dump_dap PROPERTIES TIMEOUT 120)
+            # a client that leaves leaves the machine running, and the next one is served (BUGS D1)
+            add_test(NAME dap_reconnect
+                COMMAND ${PYTHON_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/dap_reconnect.py $<TARGET_FILE:nd100x>)
+            set_tests_properties(dap_reconnect PROPERTIES TIMEOUT 120)
         endif()
     endif()
     # A program in a session of its own reads its terminal input from that session's

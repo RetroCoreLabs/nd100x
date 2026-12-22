@@ -345,7 +345,7 @@ static pthread_t s_debugger_thread;
 
 // Add atomic flag for thread termination
 static atomic_bool debugger_thread_should_exit = false;
-static bool s_client_left; // debugger_serve(): disconnect was answered
+static bool s_client_left; // disconnect was answered: serve the next client (BUGS D1)
 static int s_serve_port; // debugger_serve(): the port; 0: the debugger of the booted machine
 #endif /* __EMSCRIPTEN__ */
 
@@ -845,8 +845,13 @@ static void *debugger_thread(void *arg)
     LOG(LOG_CAT_DAP, LOG_INFO, "NDX debugger listening on port %d...\n", port);
     LOG(LOG_CAT_DAP, LOG_INFO, "Press Ctrl+C to exit\n");
 
-    // Run the server's message processing loop with periodic checks for exit
-    while (g_dap_server->is_running || s_serve_port != 0)
+    // Run the server's message processing loop with periodic checks for exit.
+    // A client that leaves (a disconnect request, or its socket just closes) does not end
+    // the loop, for the booted machine as for debugger_serve(): the machine runs on and the
+    // next client is served. Before, the booted machine's loop ended with its first client
+    // and asked the CPU to shut down, so a second client's initialize was never answered
+    // (BUGS D1). The loop ends when debugger_stop_thread() asks it to, or on an error.
+    while (true)
     {
         if (atomic_load(&debugger_thread_should_exit))
         {
@@ -855,7 +860,7 @@ static void *debugger_thread(void *arg)
 
         if (!g_dap_server->is_running || s_client_left)
         {
-            // debugger_serve(): the client has left, another one may come.
+            // The client has left, another one may come.
             // Only the client socket is closed: stopping and starting the server also
             // closed the listening socket, and a client that had connected in that
             // moment was reset ("Connection reset by peer", BUGS T3).
@@ -5732,7 +5737,8 @@ static int cmd_disconnect(DAPServer *server)
                              server->current_command.request_seq, true, NULL);
 
 #ifndef __EMSCRIPTEN__
-    s_client_left = s_serve_port != 0;
+    // the next client is served, also on the booted machine (BUGS D1)
+    s_client_left = true;
 #endif
     if (nothing_runs())
     {

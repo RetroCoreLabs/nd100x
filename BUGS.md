@@ -1053,7 +1053,7 @@ or the restore, so a file copy to the streamer does not use them.
 
 ## DAP debugger (`src/debugger/`, `external/libdap`)
 
-### D1. The debugger serves only the first client for the life of the process
+### D1. The debugger serves only the first client for the life of the process (fixed)
 
 **Found by:** connecting a second time to one `--debugger --port=4790` run, 2026-10-31.
 
@@ -1067,6 +1067,27 @@ queue, never read.
 socket or accepts the next one. Whether this is in nd100x's debugger thread
 (`debugger_thread`, `dap_server_run`) or in libdap's TCP transport is not traced yet. Until it
 is fixed, one debugging session has to do everything over a single connection.
+
+**Cause (2026-12-22, traced with strace on the debugger thread):** two faults, one in each place.
+- libdap: a client that closes its socket in an orderly way makes `recv()` give 0 and set no
+  errno. `dap_server_run()` tells "no data yet" from "the client is gone" by errno alone, and the
+  last errno was the EAGAIN that `dap_transport_accept()` sets on purpose when its 100 ms wait
+  ends. So the server read the closed socket again every 10 ms, forever (strace: `recvfrom(...)
+  = 0` without end), and never accepted the next client. A client that closed with unread data
+  sent a reset instead, which was seen; that is why it worked now and then.
+- nd100x: the booted machine's debugger loop (`debugger_thread`) ran only while the server ran,
+  so once the first client was seen as gone it ended and asked the CPU to shut down. The
+  disconnect handler's own comment already said a detach must leave the machine running for a
+  new client; only `debugger_serve()` did that.
+
+**Fixed:** libdap 1291fe7 (b93002c corrects its BUGS number): `recv()` 0 sets ECONNRESET, with a
+check in `tests/test_transport_reconnect.c` that failed before. nd100x: the loop keeps serving
+for the booted machine too and ends only when `debugger_stop_thread()` asks or on an error; a
+disconnect always ends the client. `tests/dap_reconnect.py` (ctest `dap_reconnect`): a client
+that sends disconnect, one that just closes, then one with terminateDebuggee; it failed before.
+Debug and Release ctest 139/139. In the first parallel `ctest -j8` after the change,
+`dap_reconnect` failed once; its output was not kept and the failure did not come back (two more
+full runs, and eight copies of the test side by side, all passed). Cause not known.
 
 ### D3. A step's temporary breakpoints stay armed when a user breakpoint ends the step (fixed)
 
