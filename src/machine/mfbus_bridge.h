@@ -108,6 +108,26 @@ void mfbus_nd100_inbound_counts(unsigned long *queued, unsigned long *delivered,
  */
 bool mfbus_is_attached(void);
 
+/** The most characters of a MON 50B file name the call log prints (NC-A06 passes 128-byte names). */
+#define MFBUS_NAME_LOG_MAX 128u
+
+/**
+ * @brief The text of a file name an ND-500 program passes to MON 50B, for the call log.
+ *
+ * Printable ASCII after bit 7 is taken off; any other byte is '.'. Stops at the first byte that
+ * cannot be read, at the declared length, at MFBUS_NAME_LOG_MAX characters, or when out is full.
+ *
+ * @param declared  the length word of the name's descriptor
+ * @param read_byte reads byte i of the name into *b; false when it cannot be read
+ * @param ctx       passed to read_byte
+ * @param out       gets the text, ended with a NUL
+ * @param out_max   the size of out (at least 1)
+ * @return the characters written to out
+ */
+uint32_t mfbus_name_log_text(uint32_t declared,
+                             bool (*read_byte)(void *ctx, uint32_t i, uint8_t *b), void *ctx,
+                             char *out, size_t out_max);
+
 /*
  * Put an ND-5000 station on the octobus at `station_number` (070B..076B) with
  * the shared pool behind it. Returns false for an illegal station number, a

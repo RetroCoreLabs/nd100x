@@ -2039,6 +2039,53 @@ static void mfbus_declare_capability_table(MfbusCpuSlot *c)
         c->name, (unsigned)base, (unsigned)ps, (unsigned)c->cpu.THA);
 }
 
+uint32_t mfbus_name_log_text(uint32_t declared,
+                             bool (*read_byte)(void *ctx, uint32_t i, uint8_t *b), void *ctx,
+                             char *out, size_t out_max)
+{
+    uint32_t len = 0u;
+    if (out == NULL || out_max == 0u)
+    {
+        return 0u;
+    }
+    uint32_t want = declared < MFBUS_NAME_LOG_MAX ? declared : MFBUS_NAME_LOG_MAX;
+    if ((size_t)want > out_max - 1u)
+    {
+        want = (uint32_t)(out_max - 1u);
+    }
+    while (len < want)
+    {
+        uint8_t b = 0u;
+        if (!read_byte(ctx, len, &b))
+        {
+            break;
+        }
+        uint8_t ch = (uint8_t)(b & 0x7Fu);
+        out[len++] = (ch >= 0x20u && ch <= 0x7Eu) ? (char)ch : '.';
+    }
+    out[len] = '\0';
+    return len;
+}
+
+/* The name of a MON 50B call, read through the calling CPU's data side (non-faulting). */
+typedef struct
+{
+    MfbusCpuSlot *c;
+    uint32_t at;
+} MfbusNamePeek;
+
+static bool mfbus_name_peek_byte(void *ctx, uint32_t i, uint8_t *b)
+{
+    MfbusNamePeek *np = (MfbusNamePeek *)ctx;
+    uint32_t pa = nd500_mmu_peek(&np->c->cpu, np->at + i);
+    if (pa == 0xFFFFFFFFu)
+    {
+        return false;
+    }
+    *b = ndbus_pool_read8(&s_pool, pa);
+    return true;
+}
+
 /*
  * The ND-5000 made a monitor call, and SINTRAN on this ND-100 owns it.
  *
@@ -2219,7 +2266,8 @@ static int mfbus_mon_call(void *ctx, uint32_t mon_number, uint32_t arg_count,
          * argument 2 - the length, then the address of the characters - so the
          * plain text scan above never sees it (measured: length 0x11 at 0x08000464,
          * address 0x08000474, text "DDBTABLES-G..."). Diagnostic, non-faulting
-         * peek; at most 64 characters. */
+         * peek; at most MFBUS_NAME_LOG_MAX characters (64 before 2026-12-22: NC-A06's
+         * 128-byte names printed nothing). */
         if (mon_number == 050u && arg_addresses != NULL && count >= 3u)
         {
             uint32_t d = arg_addresses[2];
@@ -2234,20 +2282,9 @@ static int mfbus_mon_call(void *ctx, uint32_t mon_number, uint32_t arg_count,
                     w[j / 4u] = (w[j / 4u] << 8) | ndbus_pool_read8(&s_pool, pa);
                 }
             }
-            char name[65];
-            uint32_t len = 0;
-            uint32_t want = (ok && w[0] < 64u) ? w[0] : 0u;
-            while (len < want)
-            {
-                uint32_t pa = nd500_mmu_peek(&c->cpu, w[1] + len);
-                if (pa == 0xFFFFFFFFu)
-                {
-                    break;
-                }
-                uint8_t ch = (uint8_t)(ndbus_pool_read8(&s_pool, pa) & 0x7Fu);
-                name[len++] = (ch >= 0x20u && ch <= 0x7Eu) ? (char)ch : '.';
-            }
-            name[len] = '\0';
+            char name[MFBUS_NAME_LOG_MAX + 1u];
+            MfbusNamePeek np = {c, w[1]};
+            (void)mfbus_name_log_text(ok ? w[0] : 0u, mfbus_name_peek_byte, &np, name, sizeof name);
             LOG(LOG_CAT_MMS, LOG_INFO,
                 "MFbus: %s   MON 50B file name: length %u at 0x%08X: '%s'%s\n",
                 c->name, (unsigned)w[0], (unsigned)w[1], name,

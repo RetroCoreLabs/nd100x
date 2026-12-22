@@ -77,8 +77,52 @@ static void remove_dir(void)
     }
 }
 
+/* MON 50B's file name in the call log (mfbus_name_log_text): bytes from a test buffer; offsets at
+ * or past s_name_readable cannot be read. */
+static uint8_t s_name_bytes[300];
+static uint32_t s_name_readable = 300u;
+
+static bool name_byte(void *ctx, uint32_t i, uint8_t *b)
+{
+    (void)ctx;
+    if (i >= s_name_readable || i >= sizeof s_name_bytes)
+    {
+        return false;
+    }
+    *b = s_name_bytes[i];
+    return true;
+}
+
+static void test_name_log_text(void)
+{
+    char out[MFBUS_NAME_LOG_MAX + 1u];
+    /* NC-A06 passes 128-byte name buffers; the log printed nothing for a length of 64 or more. */
+    for (uint32_t i = 0; i < sizeof s_name_bytes; i++)
+    {
+        s_name_bytes[i] = (uint8_t)('A' + (i % 26u));
+    }
+    s_name_bytes[3] = 0xC1u; /* bit 7 set: printed without it */
+    s_name_bytes[4] = 0x01u; /* not printable: '.' */
+    s_name_readable = 300u;
+    uint32_t n = mfbus_name_log_text(17u, name_byte, NULL, out, sizeof out);
+    CHECK(n == 17u && strlen(out) == 17u && strncmp(out, "ABCA.FGHIJKLMNOPQ", 17) == 0,
+          "a 17-byte name is printed whole, bit 7 taken off, others as '.'");
+    n = mfbus_name_log_text(128u, name_byte, NULL, out, sizeof out);
+    CHECK(n == 128u && strlen(out) == 128u && out[127] == (char)('A' + (127 % 26)),
+          "a 128-byte name (NC's buffers) is printed whole");
+    n = mfbus_name_log_text(200u, name_byte, NULL, out, sizeof out);
+    CHECK(n == MFBUS_NAME_LOG_MAX, "a longer name: the first MFBUS_NAME_LOG_MAX characters");
+    s_name_readable = 5u;
+    n = mfbus_name_log_text(128u, name_byte, NULL, out, sizeof out);
+    CHECK(n == 5u && strlen(out) == 5u, "the text ends where a byte cannot be read");
+    char small[8];
+    n = mfbus_name_log_text(128u, name_byte, NULL, small, sizeof small);
+    CHECK(n <= 7u && strlen(small) == n, "never more than the buffer holds");
+}
+
 int main(void)
 {
+    test_name_log_text();
     /* A scratch directory for the load test's image. */
     char *dir = mkdtemp(s_dir);
     if (dir == NULL)
