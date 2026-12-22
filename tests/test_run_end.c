@@ -96,6 +96,8 @@ typedef struct HostThread
     int quit;
 } HostThread;
 
+static volatile int g_alt_at_120 = -1; /* mon_program()->alternative_page_table at the last 120B */
+
 static void *host_thread_main(void *p)
 {
     HostThread *t = (HostThread *)p;
@@ -111,6 +113,11 @@ static void *host_thread_main(void *p)
             break;
         }
         pthread_mutex_unlock(&t->lock);
+        if (t->mon_number == 0120u)
+        {
+            /* what ndmonlib knows of the page table when 120B comes (mon_page_table_switch_told) */
+            g_alt_at_120 = mon_program()->alternative_page_table ? 1 : 0;
+        }
         nd100_mon_glue_call(t->glue, t->mon_number);
         pthread_mutex_lock(&t->lock);
         t->busy = 0;
@@ -663,13 +670,16 @@ static void mon_page_table_switch_told(const char *root)
     static const uint16_t back[] = {0153033u, 0153034u, 0153120u, 0153000u};
     snprintf(path, sizeof path, "%s/PTS.PROG", root);
     make_prog_banks(path, alt, 3, NULL, 0);
-    Nd100RunEnd end = run(path, HOST_HANDLER, &res);
-    check(end == ND100_RUN_MON_STOP && strstr(res.text, "alternative page") != NULL,
-          "after MON 33B ndmonlib knows the program is on its alternative page table (120B stops "
-          "by name)");
+    /* Since ndmonlib d3720ca, 120B after MON 33B is carried out (lane 2, probe LBWA), so the switch is read off
+     * ndmonlib's program record at the 120B instead of off a stop. 120B here has no open file and fails. */
+    g_alt_at_120 = -1;
+    (void)run(path, HOST_HANDLER, &res);
+    check(g_alt_at_120 == 1,
+          "after MON 33B ndmonlib knows the program is on its alternative page table");
     make_prog_banks(path, back, 4, NULL, 0);
-    end = run(path, HOST_HANDLER, &res);
-    check(strstr(res.text, "alternative page") == NULL,
+    g_alt_at_120 = -1;
+    (void)run(path, HOST_HANDLER, &res);
+    check(g_alt_at_120 == 0,
           "after MON 33B and 34B ndmonlib knows the program is back on its normal page table");
     unlink(path);
 }
