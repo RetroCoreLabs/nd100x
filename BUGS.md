@@ -1486,27 +1486,6 @@ The workflow was not changed.
 
 ## HDLC controller (`src/devices/hdlc/`)
 
-### H2. TPE HDLC-MEGALIN-D00 "RUN DMA" reports DMA data compare errors
-
-**Shows up as:** TPE floppy, `HDLC-MEGALIN-D00`, `SPECIFY-TEST-CONFIGURATION 1640 YES NO`
-(internal maintenance loop), `RUN DMA`, on an ND-110CX. The test repeats DMA INITIALIZE
-and DUMP DATA MODULE and then prints compare errors, first
-
-```
-305 DMA from 00112647/000000 >< to 01777404/162745(000342)
-306 DMA from 00112650/000000 >< to 01777405/001777(135011)
-```
-
-and loops ("Tests are looping"). In 30 minutes it printed 277694 such lines.
-
-**Same with and without the COM5025 model:** the full error list is byte-identical on a
-build with the chip (before commit 432bf10) and on the build without it, so the removal did
-not cause it.
-
-**Cause:** not found. NOT VERIFIED guesses to check first: how much memory nd100x gives an
-ND-110CX against the addresses the test uses (it has a `SET-MEMORY-LIMITS` command), and
-how INITIALIZE / DUMP DATA MODULE address memory with the bank bits.
-
 ### H3. Programmed I/O on the HDLC card does not work (by design since the COM5025 removal)
 
 **Shows up as:** the same TPE test, `RUN PIO`, prints "No transmitter interrupt": after

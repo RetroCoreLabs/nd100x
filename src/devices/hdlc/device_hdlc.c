@@ -516,13 +516,14 @@ static void hdlc_write(Device *self, uint32_t address, uint16_t value)
                 data->dmaBankBits = data->txBankBits;
                 break;
             default:
-                // INITIALIZE / DUMP / LOAD / DEVICE_CLEAR: use the carried bank,
-                // falling back to the last resolved bank when D=0 (INITIALIZE
-                // carries bank=1). Unchanged from before.
-                if (new_bank != 0)
-                {
-                    data->dmaBankBits = new_bank;
-                }
+                // INITIALIZE / DUMP / LOAD / DEVICE_CLEAR: the bank bits in this word ARE the bank,
+                // 0 included. "Load/Dump and Initialize is started by first writing the least
+                // significant 16 bits of a buffer address ... (IOX GP + 15 (octal)) and then writing
+                // the two most significant buffer address bits (bank bits) together with the command
+                // bits" (ND-12.018.01 A.5.2). Until 2026-12-22 a 0 kept the bank of the command
+                // before, so TPE HDLC-MEGALIN-D00 did its LOAD in bank 0 from bank 7 (was BUGS.md H2).
+                // The receive and transmit latches above are unchanged.
+                data->dmaBankBits = new_bank;
                 break;
             }
         }

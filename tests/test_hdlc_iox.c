@@ -819,6 +819,27 @@ static void test_dma_load_dump_registers(void)
     end();
 }
 
+/* Load/Dump and Initialize "is started by first writing the least significant 16 bits of a buffer
+ * address to the interface (IOX GP + 15 (octal)) and then writing the two most significant buffer
+ * address bits (bank bits) together with the command bits" (ND-12.018.01 A.5.2): bank bits 0 mean
+ * bank 0. The card kept the bank of the command before when they were 0, so TPE HDLC-MEGALIN-D00
+ * RUN DMA did its LOAD in bank 0 from bank 7 after a DUMP there and failed words 305-337 of every
+ * block (was BUGS.md H2). */
+static void test_dma_load_dump_bank_zero(void)
+{
+    begin("dma_load_dump_bank_zero");
+    s_mem[BANK(1) + DUMP_AREA + 0] = 040; /* first register */
+    s_mem[BANK(1) + DUMP_AREA + 1] = 1;   /* count */
+    s_mem[BANK(1) + DUMP_AREA + 2] = 01234;
+    dma_cmd(DUMP_AREA, CMD_LOAD_REGS | 1);
+    s_mem[DUMP_AREA + 0] = 040;
+    s_mem[DUMP_AREA + 1] = 1;
+    s_mem[DUMP_AREA + 2] = 0;
+    dma_cmd(DUMP_AREA, CMD_DUMP_REGS);
+    CHECK_EQ(s_mem[DUMP_AREA + 2], 01234, "DUMP with bank bits 0 went to bank 0");
+    end();
+}
+
 /* DEVICE CLEAR (command 0) forgets a pending transmit list. */
 static void test_dma_device_clear(void)
 {
@@ -1464,6 +1485,7 @@ int main(int argc, char **argv)
         test_dma_initialize();
         test_dma_dump_data_module();
         test_dma_load_dump_registers();
+        test_dma_load_dump_bank_zero();
         test_dma_device_clear();
         test_rx_frame();
         test_rx_bad_fcs();
