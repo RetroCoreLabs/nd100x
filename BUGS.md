@@ -1085,9 +1085,18 @@ check in `tests/test_transport_reconnect.c` that failed before. nd100x: the loop
 for the booted machine too and ends only when `debugger_stop_thread()` asks or on an error; a
 disconnect always ends the client. `tests/dap_reconnect.py` (ctest `dap_reconnect`): a client
 that sends disconnect, one that just closes, then one with terminateDebuggee; it failed before.
-Debug and Release ctest 139/139. In the first parallel `ctest -j8` after the change,
-`dap_reconnect` failed once; its output was not kept and the failure did not come back (two more
-full runs, and eight copies of the test side by side, all passed). Cause not known.
+Debug and Release ctest 139/139.
+
+**A third fault, found by CI (2026-12-22, a44d00b):** `dap_reconnect` failed in the ASan/UBSan job
+(and once in a local parallel run): the machine had ended after the first client left. The test
+now keeps nd100x's output and prints it on a failure; with the sanitizer build it failed 1 run in
+3 and showed exit status -13: SIGPIPE. After the client had closed, the server wrote its last
+events to the closed socket; the second such write raises SIGPIPE, whose default action ends the
+process. Timing decides whether a second write comes, which is why it showed in the slower
+sanitizer build. Fixed in libdap 9f06930: every send() uses MSG_NOSIGNAL (SO_NOSIGPIPE on the
+accepted socket where there is no MSG_NOSIGNAL), so the write gives an error and the server goes on;
+`tests/test_transport_reconnect.c` writes twice to a gone client and was killed by signal 13 before
+(exit 141). After it: 15 sanitizer runs of `dap_reconnect`, no failure.
 
 ### D3. A step's temporary breakpoints stay armed when a user breakpoint ends the step (fixed)
 

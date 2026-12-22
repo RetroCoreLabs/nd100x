@@ -70,8 +70,9 @@ def main():
             s.bind(("localhost", 0))
             port = s.getsockname()[1]
         # no disc image: the machine runs whatever is in memory, which is enough for the debugger
-        p = subprocess.Popen([nd100x, "--debugger-no-pause", "-p", str(port)], cwd=tmp, stdin=subprocess.DEVNULL,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        log = open(os.path.join(tmp, "nd100x.txt"), "w")
+        p = subprocess.Popen([nd100x, "--debugger-no-pause", "-p", str(port), "--log=dap:debug"], cwd=tmp,
+                             stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
 
         c = Client(port, p)
         m = c.ask("initialize", adapterID="nd100")
@@ -109,6 +110,14 @@ def main():
         if p is not None and p.poll() is None:
             p.terminate()
             p.wait()
+        if failed:
+            # what nd100x said, so that a failure can be read rather than guessed at
+            try:
+                with open(os.path.join(tmp, "nd100x.txt"), errors="replace") as f:
+                    print("---- nd100x output (last 60 lines) ----")
+                    print("".join(f.readlines()[-60:]))
+            except OSError:
+                pass
         shutil.rmtree(tmp, ignore_errors=True)
     return 1 if failed else 0
 
