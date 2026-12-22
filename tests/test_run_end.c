@@ -650,6 +650,30 @@ static void mon_outputs_through_alt_page_table(const char *root)
     unlink(path);
 }
 
+/* nd100x tells ndmonlib when a program switches page tables (mon_program_page_table_switched, ndmonlib
+ * mon_session.h; the owner's answer to question 38): true after MON 33B, false after MON 34B. ndmonlib then
+ * stops 120B from a program on its alternative page table by name: lane 2 refused it with 174B after 33B (nd-lang
+ * probe M2SGY; the control M2SGZ without 33B wrote the words; ndmonlib BUGS M183).
+ * Here: MON 33B, MON 120B must stop on the alternative page table; MON 33B, MON 34B, MON 120B must not. */
+static void mon_page_table_switch_told(const char *root)
+{
+    char path[600];
+    Nd100RunResult res;
+    static const uint16_t alt[] = {0153033u, 0153120u, 0153000u};
+    static const uint16_t back[] = {0153033u, 0153034u, 0153120u, 0153000u};
+    snprintf(path, sizeof path, "%s/PTS.PROG", root);
+    make_prog_banks(path, alt, 3, NULL, 0);
+    Nd100RunEnd end = run(path, HOST_HANDLER, &res);
+    check(end == ND100_RUN_MON_STOP && strstr(res.text, "alternative page") != NULL,
+          "after MON 33B ndmonlib knows the program is on its alternative page table (120B stops "
+          "by name)");
+    make_prog_banks(path, back, 4, NULL, 0);
+    end = run(path, HOST_HANDLER, &res);
+    check(strstr(res.text, "alternative page") == NULL,
+          "after MON 33B and 34B ndmonlib knows the program is back on its normal page table");
+    unlink(path);
+}
+
 static void start_registers_and_subsystem(const char *root)
 {
     char path[600], why[512];
@@ -1461,6 +1485,7 @@ int main(void)
     prog_one_bank_keeps_two_bank_area(root);
     mon_parameters_through_alt_page_table(root);
     mon_outputs_through_alt_page_table(root);
+    mon_page_table_switch_told(root);
     binary_memory();
     /* IOT 161000B-161177B as a monitor call, as SINTRAN III's level-14 handler runs it (last: its
      * stops make dumps, which the checks above count) */

@@ -495,9 +495,14 @@ static MonResult ndmon_alt_page_table(MonContext *ctx, MonNd100 *cpu)
         const uint16_t pcr = g_reg->reg_PCR[CURR_LEVEL];
         g_reg->reg_PCR[CURR_LEVEL] = (uint16_t)((pcr & ~(0x3u << 7)) | ((unsigned)table << 7));
         rt->actual.apit = table;
+        mon_program_page_table_switched(true);
         return MON_SUCCESS;
     }
     mms_alt_page_table(ctx->mon_number == 033u);
+    /* ndmonlib is told, for the program of the session being served (mon_program_page_table_switched, ndmonlib
+     * mon_session.h; the owner's answer to question 38): calls SINTRAN III refuses after 33B stop by name there
+     * (120B: lane 2 gave 174B, nd-lang probe M2SGY, ndmonlib BUGS M183). */
+    mon_program_page_table_switched(ctx->mon_number == 033u);
     return MON_SUCCESS;
 }
 
