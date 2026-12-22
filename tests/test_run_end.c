@@ -584,6 +584,72 @@ static void mon_parameters_through_alt_page_table(const char *root)
     unlink(path);
 }
 
+/* SINTRAN III writes a monitor call's outputs through the alternative page table too: after MON 33B a 1-bank
+ * program's outputs land behind page table 2 only. Lane 2 (nd-lang probe M2SGU, 2026-12-22): 57B GetUserParam's
+ * five words at a list address were written behind page table 2, and the same words in the program's own page
+ * stayed as they were (ndmonlib docs/BUGS.md M183). ndmonlib writes outputs through MonNd100.write_list_word
+ * (mon_calling.h); nd100x gives it, writing as ndmon_read_list_word reads (status bit 0 set).
+ * Here: MON 33B, PTM 1, behind page table 2: 56B's list at 100B pointing at 120B (0, 0, 0, 111B, 222B) and 57B's
+ * list at 101B pointing at 130B (five 177777B); PTM 0, SAA 100, MON 56B, SAA 101, MON 57B; PTM 1, LDA ,X 33
+ * and LDT ,X 34 (page table 2); PTM 0, LDX ,X 33 (page table 1, where the image holds 177777B); MON 0B.
+ * 57B must give back 56B's user-defined words 3 and 4 in page table 2 and leave page table 1's word. */
+static void mon_outputs_through_alt_page_table(const char *root)
+{
+    char path[600];
+    Nd100RunResult res;
+    uint16_t regs[8];
+    uint16_t code[0200];
+    memset(code, 0, sizeof code);
+    /* page table 2 words, X-relative from 100B, and their templates at 140B in page table 1 */
+    static const uint16_t off[] = {0u,   1u,   020u, 021u, 022u, 023u,
+                                   024u, 030u, 031u, 032u, 033u, 034u};
+    static const uint16_t val[] = {0120u, 0130u,    0u,       0u,       0u,       0111u,
+                                   0222u, 0177777u, 0177777u, 0177777u, 0177777u, 0177777u};
+    const unsigned n = sizeof off / sizeof off[0];
+    unsigned k = 0;
+    code[k++] = 0153033u; /* MON 33B */
+    code[k++] = 0174200u; /* BSET ONE SSPTM */
+    code[k++] = 0171500u; /* SAX 100 */
+    for (unsigned i = 0; i < n; i++)
+    {
+        code[k] = (uint16_t)(0044000u | ((0140u + i - k) &
+                                         0377u)); /* LDA template[i], P-relative: page table 1 */
+        k++;
+        code[k++] = (uint16_t)(0006000u | off[i]); /* STA ,X: page table 2 (PTM 1) */
+        code[0140u + i] = val[i];
+    }
+    code[k++] = 0174000u; /* BSET ZRO SSPTM */
+    code[k++] = 0170500u; /* SAA 100 */
+    code[k++] = 0153056u; /* MON 56B SetUserParam */
+    code[k++] = 0170501u; /* SAA 101 */
+    code[k++] = 0153057u; /* MON 57B GetUserParam */
+    code[k++] = 0174200u; /* BSET ONE SSPTM */
+    code[k++] = 0046033u; /* LDA ,X 33: page table 2 */
+    code[k++] = 0052034u; /* LDT ,X 34: page table 2 */
+    code[k++] = 0174000u; /* BSET ZRO SSPTM */
+    code[k++] = 0056033u; /* LDX ,X 33: page table 1 */
+    code[k++] = 0153000u; /* MON 0B */
+    for (unsigned i = 0; i < 5u; i++)
+    {
+        code[0130u + i] = 0177777u; /* page table 1: the program's own words at 57B's buffer */
+    }
+    snprintf(path, sizeof path, "%s/PTO.PROG", root);
+    make_prog_banks(path, code, 0200, NULL, 0);
+    const Nd100RunEnd end = run(path, HOST_HANDLER, &res);
+    if (end != ND100_RUN_ENDED)
+    {
+        printf("  PTO end %d: %s\n", (int)end, res.text);
+    }
+    check(end == ND100_RUN_ENDED,
+          "after MON 33B 57B's outputs are written, not stopped (write_list_word)");
+    nd100_run_registers(regs);
+    check(regs[3] == 0111u && regs[2] == 0222u,
+          "after MON 33B 57B writes its words 3 and 4 behind page table 2 (lane 2 M2SGU)");
+    check(regs[1] == 0177777u,
+          "after MON 33B 57B leaves the program's own word in page table 1 (lane 2 M2SGU)");
+    unlink(path);
+}
+
 static void start_registers_and_subsystem(const char *root)
 {
     char path[600], why[512];
@@ -1394,6 +1460,7 @@ int main(void)
     prog_one_bank_alt_page_table_keeps_ptm(root);
     prog_one_bank_keeps_two_bank_area(root);
     mon_parameters_through_alt_page_table(root);
+    mon_outputs_through_alt_page_table(root);
     binary_memory();
     /* IOT 161000B-161177B as a monitor call, as SINTRAN III's level-14 handler runs it (last: its
      * stops make dumps, which the checks above count) */

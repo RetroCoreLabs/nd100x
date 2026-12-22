@@ -267,6 +267,21 @@ static void ndmon_write_word(void *cpu, uint16_t word_addr, uint16_t val)
     ndmon_note_fault((NdmonFault *)cpu, before, word_addr, true);
 }
 
+/* An output word of a monitor call (MonNd100.write_list_word, ndmonlib mon_calling.h): written as SINTRAN III
+ * writes a call's outputs, through the level's alternative page table, the write twin of ndmon_read_list_word:
+ * status bit 0 (PTM) set around the same write ndmon_write_word makes (its protect-violation handling included),
+ * then the program's own PTM put back. Lane 2 after MON 33B (2026-12-22): 57B's five words and 262B's buffer
+ * (nd-lang probe M2SGU), 25B's block (M2IC), 7B's area and 256B's text (M2WB) were written behind page table 2
+ * only, the program's own page left as it was (ndmonlib docs/BUGS.md M183; the owner's answer to question 40). */
+static void ndmon_write_list_word(void *cpu, uint16_t word_addr, uint16_t val)
+{
+    uint16_t *const sts = &g_reg->reg[gPIL][_STS];
+    const uint16_t ptm_before = (uint16_t)(*sts & (1u << STS_PAGE_TABLE_MODE));
+    *sts = (uint16_t)(*sts | (1u << STS_PAGE_TABLE_MODE));
+    ndmon_write_word(cpu, word_addr, val);
+    *sts = (uint16_t)((*sts & ~(1u << STS_PAGE_TABLE_MODE)) | ptm_before);
+}
+
 /* MON 323B SegmentOverlay (ndmonlib mon_323B_SegmentOverlay.c has the SINTRAN sources): the
  * reentrant segment's pages are put in physical memory once on this machine and the program's
  * page-table entries point at them; nothing is copied into the program's own pages.
@@ -553,6 +568,7 @@ static void glue_call(Nd100MonGlue *glue, uint16_t mon_number)
     c.read_word = ndmon_read_word;
     c.write_word = ndmon_write_word;
     c.read_list_word = ndmon_read_list_word;
+    c.write_list_word = ndmon_write_list_word;
 
     mon_wait_enter(glue ? &glue->call_wait : NULL, &ctx);
     ND100_CPU->mon_call_fault = 0;
