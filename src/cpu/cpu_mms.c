@@ -839,7 +839,14 @@ bool mms_check_page_protection(uint32_t vpn, uint32_t page_table, uint32_t page_
  * writes the PCR only.
  * The PCR fields are the 4-table layout used by machine_prog_map_two_bank (machine.c) (PT bits 10:9,
  * APT bits 8:7, ND-100 FD ND-06.015.02 3.3.2).
- * Not known: what SINTRAN leaves in A after these calls; the registers are not changed here.
+ * The registers are not changed here, as on lane 2 (MON lane low, 2026-12-22, nd-lang
+ * docs/measurements/moncall-33b-34b-ped-lane2-2026-12-22.md): PED-ENG-J stopped by the debugger before
+ * and after its MON 34B (word 4) and MON 33B (word 6) kept A, D, T, X, B, L and the status word; 34B
+ * left PCR 004204B as it was (the alternative table already the normal one), 33B made it 004404B; both
+ * came back at P+1. Lane 2's PCR words are in another layout than the 4-table one used here (its PCR
+ * has bit 2 set, the 16-page-table form; where its fields sit was not checked in the manual), so the
+ * numbers are not compared, only that 34B changed nothing and 33B changed the alternative table.
+ * Not measured: 34B with status bit 0 set before it.
  */
 void mms_alt_page_table(bool on)
 {
