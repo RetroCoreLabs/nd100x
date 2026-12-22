@@ -13,13 +13,9 @@
 
 #include <stdint.h>
 
-/* The call a level-1 program gave last (-1: no answer waited for) and the address after it, with its
- * A, D and T. cpu_run tests g_guest_mon_number before it calls cpu_guest_mon_trace_return. */
-extern uint16_t g_guest_mon_return;
-extern int g_guest_mon_number;
-extern uint16_t g_guest_mon_a;
-extern uint16_t g_guest_mon_d;
-extern uint16_t g_guest_mon_t;
+/* ND100X_GUEST_MON_TRACE: how many calls of level-1 programs wait for their answer (one per
+ * program, BUGS G1). cpu_run tests it before it calls cpu_guest_mon_trace_return. */
+extern int g_guest_mon_pending;
 
 /* MON 200B (XMSG): D bytes of the user buffer at A, on stderr with the tag. */
 void cpu_guest_mon_xmsg_bytes(const char *tag, uint16_t a, uint16_t d);

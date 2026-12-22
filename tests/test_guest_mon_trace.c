@@ -24,9 +24,7 @@
 
 #include "cpu_types.h"
 
-/* cpu_instr.c: the call the level-1 program gave last and the address after it. */
-extern uint16_t g_guest_mon_return;
-extern int g_guest_mon_number;
+#include "cpu_guest_mon_debug.h"
 
 static int s_failed = 0;
 static int s_passed = 0;
@@ -109,6 +107,37 @@ static void give_mon200(uint16_t function)
     g_instr_funcs[0153200](0153200);
 }
 
+/* A MON given on level 1 by one program: its PCR (page table and ring) and its B register. */
+static void give_mon_as(uint16_t instr, uint16_t pcr, uint16_t b, uint16_t a)
+{
+    g_reg->reg_STS = (uint16_t)(1u << 8);
+    g_reg->reg_PCR[1] = pcr;
+    gB = b;
+    gA = a;
+    gD = 0;
+    gT = 0;
+    gPC = (uint16_t)(CODE_WORD + 1u);
+    capture_begin();
+    g_instr_funcs[instr](instr);
+    char discard[1024];
+    capture_end(discard, sizeof discard);
+}
+
+/* Level 1 runs one instruction at p as the program with this PCR and B, with A as SINTRAN set it;
+ * stderr in out. */
+static void run_level1_at(uint16_t p, uint16_t pcr, uint16_t b, uint16_t a, char *out, size_t size)
+{
+    g_reg->reg_STS = (uint16_t)(1u << 8);
+    g_reg->reg_PCR[1] = pcr;
+    gB = b;
+    gA = a;
+    gPC = p;
+    cpu_set_run_mode(CPU_RUNNING);
+    capture_begin();
+    (void)cpu_run(1);
+    capture_end(out, size);
+}
+
 int main(void)
 {
     char text[4096];
@@ -134,12 +163,12 @@ int main(void)
     give_mon200(6);
     capture_end(text, sizeof text);
     CHECK(strstr(text, "GXFREA") == NULL, "XFREA prints nothing at the call");
-    CHECK(g_guest_mon_number == 0200, "the answer to MON 200B is waited for");
+    CHECK(g_guest_mon_pending == 1, "the answer to MON 200B is waited for");
 
     /* SINTRAN has answered: level 1 runs at the address after the MON. One SAA 0 there. */
-    mms_write_physical_memory((int)g_guest_mon_return, 0170400u, true);
+    mms_write_physical_memory((int)CODE_WORD + 1, 0170400u, true);
     g_reg->reg_STS = (uint16_t)(1u << 8);
-    gPC = g_guest_mon_return;
+    gPC = (uint16_t)(CODE_WORD + 1u);
     cpu_set_run_mode(CPU_RUNNING);
     capture_begin();
     (void)cpu_run(1);
@@ -154,6 +183,36 @@ int main(void)
     give_mon200(4);
     capture_end(text, sizeof text);
     CHECK(strstr(text, "[GXF") == NULL, "function 4 prints no buffer");
+
+    /* BUGS G1: the answer belongs to the program that gave the MON. Two programs run the same
+     * code (a shared segment): same P, another PCR and B. Program 1 gives MON 0, program 2 runs at
+     * the address after it - that is not program 1's answer and prints nothing. */
+    setup();
+    /* The calls above that were never answered still wait (a program of PCR 0 and B 0); the
+     * counts below are relative to them. */
+    int before = g_guest_mon_pending;
+    mms_write_physical_memory((int)CODE_WORD + 1, 0170400u, true); /* SAA 0 after the MON */
+    mms_write_physical_memory((int)CODE_WORD + 2, 0170400u, true);
+    give_mon_as(0153000u, 0x0400u, 0100u, 1u); /* program 1: MON 0, PCR 1 (page table 1), B 100B */
+    run_level1_at(CODE_WORD + 1u, 0x0800u, 0200u, 2u, text, sizeof text); /* program 2 */
+    CHECK(strstr(text, "[GRET") == NULL, "another program at the same address is not the answer");
+    CHECK(g_guest_mon_pending == before + 1, "program 1's call is still waited for");
+    run_level1_at(CODE_WORD + 1u, 0x0400u, 0100u, 5u, text, sizeof text); /* program 1 */
+    CHECK(strstr(text, "[GRET 0B] P+1 A=000005") != NULL, "program 1's own answer is traced");
+    CHECK(g_guest_mon_pending == before, "nothing waited for after it");
+
+    /* A second program's MON while the first one waits: both answers are kept and traced. */
+    setup();
+    before = g_guest_mon_pending;
+    mms_write_physical_memory((int)CODE_WORD + 1, 0170400u, true);
+    give_mon_as(0153033u, 0x0400u, 0100u, 1u); /* program 1: MON 33B */
+    give_mon_as(0153017u, 0x0800u, 0200u, 2u); /* program 2: MON 17B, same code */
+    CHECK(g_guest_mon_pending == before + 2, "two calls waited for");
+    run_level1_at(CODE_WORD + 1u, 0x0800u, 0200u, 7u, text, sizeof text);
+    CHECK(strstr(text, "[GRET 17B] P+1 A=000007") != NULL, "program 2's answer under its own MON");
+    run_level1_at(CODE_WORD + 1u, 0x0400u, 0100u, 0177777u, text, sizeof text);
+    CHECK(strstr(text, "[GRET 33B] P+1 A=177777") != NULL, "program 1's answer is not lost");
+    CHECK(g_guest_mon_pending == before, "both answered");
 
     mms_destroy_paging_tables();
     printf("guest MON trace: %d passed, %d failed\n", s_passed, s_failed);

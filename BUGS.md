@@ -1589,3 +1589,28 @@ stay 0. Test: `test_device_clear_keeps_carrier` in `tests/test_hdlc_iox.c` faile
 SINTRAN's receiver set-up read is 000144 and each frame 001555, as on RetroCore. LOKI's
 NDDeviceCore has the same fix (its `test_device_clear_keeps_carrier`); the interop test
 expects 000144 / 001555 / 000555 and its MD5 totals did not change.
+
+## Guest MON trace (`src/cpu/cpu_guest_mon_debug.c`, ND100X_GUEST_MON_TRACE)
+
+### G1. [GRET] printed another program's registers as the answer, and lost answers (fixed)
+
+**What was wrong.** With ND100X_GUEST_MON_TRACE set, `cpu_guest_mon_trace_return` printed a
+`[GRET]` line for the first code that ran on level 1 at the address after the last MON (or the
+skip). It did not check that this was the program that gave the MON. Two programs that run the same
+code (a shared segment) have the same P, so the other program's registers were printed as the
+caller's answer. It also kept only one waiting call (`g_guest_mon_number`): a second program's MON
+on level 1 overwrote the first one's, and the first answer was never printed.
+
+**The wrong results it gave.** MON lane high's OR-MAIN-EN-C00 analysis, from lane B's lane-2 dump
+(`~/laneB-keep/dump322-OR-MAIN-EN-C00*`, not rechecked by the core lane): the trace showed the
+answer as A=5, X=042312B, while the program had really been given A=177777B. Any `[GRET]` line
+from a run with more than one program on level 1 may be another program's registers, or may be
+missing, and is not evidence until it is checked again with the fix.
+
+**Fix.** One waiting call per program, up to 32. A program is told apart by level 1's PCR (page
+table, without the ring bits, `BKPT_PCR_MASK`) and its B register at the call; the answer is
+printed only when the same PCR and B run at the address after the MON or the skip. That B stays
+the same across a MON for every program is NOT VALIDATED on lane 2; if it does not, the answer is
+left out (not printed wrong). A 33rd waiting call is said on stderr, not dropped quietly.
+`cpu_run` now tests `g_guest_mon_pending`. Test: `tests/test_guest_mon_trace.c` (two programs on
+the same code; a second MON while the first waits), which fails 6 checks on the old code.

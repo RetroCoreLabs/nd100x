@@ -1393,7 +1393,7 @@ int cpu_run(int ticks_arg)
                 uint16_t pre_pil = gPIL;
                 /* ND100X_GUEST_MON_TRACE: the answer, when the level-1 program that gave a MON runs
                  * again (cpu_guest_mon_debug.c); the test here keeps the call off the common path */
-                if (g_guest_mon_number >= 0)
+                if (g_guest_mon_pending > 0)
                 {
                     cpu_guest_mon_trace_return(pre_pc, pre_pil);
                 }

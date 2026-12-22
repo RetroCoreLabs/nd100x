@@ -8,6 +8,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -16,15 +17,26 @@
 #include "cpu_protos.h"
 #include "cpu_guest_mon_debug.h"
 
-/* ND100X_GUEST_MON_TRACE: the call a level-1 program gave last and the address after it;
- * g_guest_mon_number is -1 when no answer is waited for (cpu_run prints the answer). */
-uint16_t g_guest_mon_return = 0;
-int g_guest_mon_number = -1;
-/* The A, D and T of that call: for the XMSG buffer bytes of MON 200B XFREA, printed at its answer
- * (cpu_guest_mon_xmsg_bytes). */
-uint16_t g_guest_mon_a = 0;
-uint16_t g_guest_mon_d = 0;
-uint16_t g_guest_mon_t = 0;
+/* ND100X_GUEST_MON_TRACE: the calls waited for, one per level-1 program (BUGS G1). A program is
+ * told by its PCR on level 1 (page table, ring bits removed) and its B register: two programs can
+ * run the same code at the same P (a shared segment), so the address alone does not say whose
+ * answer it is. The A, D and T of the call are kept for the XMSG buffer bytes of MON 200B XFREA,
+ * printed at its answer (cpu_guest_mon_xmsg_bytes). */
+typedef struct
+{
+    bool used;
+    uint16_t pcr;    /* level 1's PCR at the call, ring bits removed */
+    uint16_t b;      /* B at the call */
+    uint16_t ret;    /* the address after the MON */
+    uint16_t number; /* the MON number */
+    uint16_t a;
+    uint16_t d;
+    uint16_t t;
+} GuestMonPending;
+
+#define GUEST_MON_SLOTS 32
+static GuestMonPending s_pending[GUEST_MON_SLOTS];
+int g_guest_mon_pending = 0;
 
 /* ND100X_GUEST_MON_TRACE, MON 200B (XMSG): the user buffer of XFWRI (function 7, at the call) and
  * XFREA (function 6, at the answer), and of XFABR (function 18, at the answer: the block read from
@@ -134,6 +146,12 @@ void cpu_guest_mon_dump_at(uint16_t operand)
     }
 }
 
+/* The PCR of level 1 without its ring bits: they change while one program runs (cpu_types.h). */
+static uint16_t level1_pcr(void)
+{
+    return (uint16_t)(g_reg->reg_PCR[1] & BKPT_PCR_MASK);
+}
+
 void cpu_guest_mon_trace_call(uint16_t operand)
 {
     /* ND100X_GUEST_MON_TRACE set: one line on stderr for each MON a program on level 1
@@ -148,13 +166,44 @@ void cpu_guest_mon_trace_call(uint16_t operand)
         fprintf(stderr, "[GMON %oB] P=%06o A=%06o D=%06o T=%06o X=%06o B=%06o L=%06o\n",
                 (unsigned)(operand & 0xFFu), (unsigned)gPC, (unsigned)gA, (unsigned)gD,
                 (unsigned)gT, (unsigned)gX, (unsigned)gB, (unsigned)gL);
-        /* cpu_run prints the registers when level 1 runs again at P (here the address
-         * after the MON) or P+1 (the skip return): what SINTRAN answered. */
-        g_guest_mon_return = gPC;
-        g_guest_mon_number = (int)(operand & 0xFFu);
-        g_guest_mon_a = gA;
-        g_guest_mon_d = gD;
-        g_guest_mon_t = gT;
+        /* cpu_run prints the registers when this program runs again on level 1 at P (here the
+         * address after the MON) or P+1 (the skip return): what SINTRAN answered. A program
+         * waits for one call at a time, so a new call of the same program takes its slot. */
+        uint16_t pcr = level1_pcr();
+        int slot = -1;
+        for (int i = 0; i < GUEST_MON_SLOTS; i++)
+        {
+            if (s_pending[i].used && s_pending[i].pcr == pcr && s_pending[i].b == gB)
+            {
+                slot = i;
+                break;
+            }
+            if (!s_pending[i].used && slot < 0)
+            {
+                slot = i;
+            }
+        }
+        if (slot < 0)
+        {
+            /* Said, not dropped quietly: the answer of this call will not be traced. */
+            fprintf(stderr, "[GMON] %d calls already waited for: the answer of %oB is not traced\n",
+                    GUEST_MON_SLOTS, (unsigned)(operand & 0xFFu));
+        }
+        else
+        {
+            if (!s_pending[slot].used)
+            {
+                g_guest_mon_pending++;
+            }
+            s_pending[slot].used = true;
+            s_pending[slot].pcr = pcr;
+            s_pending[slot].b = gB;
+            s_pending[slot].ret = gPC;
+            s_pending[slot].number = (uint16_t)(operand & 0xFFu);
+            s_pending[slot].a = gA;
+            s_pending[slot].d = gD;
+            s_pending[slot].t = gT;
+        }
         if ((operand & 0xFFu) == 0200u && (gT & 077u) == 7u)
         {
             cpu_guest_mon_xmsg_bytes("GXFWRI", gA, gD);
@@ -165,22 +214,33 @@ void cpu_guest_mon_trace_call(uint16_t operand)
 void cpu_guest_mon_trace_return(uint16_t pre_pc, uint16_t pre_pil)
 {
     /* The registers when the level-1 program that gave a MON runs again, at the address after it
-     * (P+1) or the skip (P+2). */
-    if (g_guest_mon_number >= 0 && pre_pil == 1 &&
-        (pre_pc == g_guest_mon_return || pre_pc == (uint16_t)(g_guest_mon_return + 1u)))
+     * (P+1) or the skip (P+2). Only that program: same PCR and B as at the call (BUGS G1). */
+    if (pre_pil != 1)
     {
-        fprintf(stderr, "[GRET %oB] %s A=%06o D=%06o T=%06o X=%06o\n",
-                (unsigned)g_guest_mon_number,
-                pre_pc == g_guest_mon_return ? "P+1" : "skip",
-                (unsigned)gA, (unsigned)gD, (unsigned)gT, (unsigned)gX);
-        if (g_guest_mon_number == 0200 && (g_guest_mon_t & 077u) == 6u)
+        return;
+    }
+    uint16_t pcr = level1_pcr();
+    for (int i = 0; i < GUEST_MON_SLOTS; i++)
+    {
+        GuestMonPending *w = &s_pending[i];
+        if (!w->used || w->pcr != pcr || w->b != gB ||
+            (pre_pc != w->ret && pre_pc != (uint16_t)(w->ret + 1u)))
         {
-            cpu_guest_mon_xmsg_bytes("GXFREA", g_guest_mon_a, g_guest_mon_d);
+            continue;
         }
-        if (g_guest_mon_number == 0200 && (g_guest_mon_t & 077u) == 022u)
+        fprintf(stderr, "[GRET %oB] %s A=%06o D=%06o T=%06o X=%06o\n", (unsigned)w->number,
+                pre_pc == w->ret ? "P+1" : "skip", (unsigned)gA, (unsigned)gD, (unsigned)gT,
+                (unsigned)gX);
+        if (w->number == 0200u && (w->t & 077u) == 6u)
         {
-            cpu_guest_mon_xmsg_bytes("GXFABR", g_guest_mon_a, g_guest_mon_d);
+            cpu_guest_mon_xmsg_bytes("GXFREA", w->a, w->d);
         }
-        g_guest_mon_number = -1;
+        if (w->number == 0200u && (w->t & 077u) == 022u)
+        {
+            cpu_guest_mon_xmsg_bytes("GXFABR", w->a, w->d);
+        }
+        w->used = false;
+        g_guest_mon_pending--;
+        return;
     }
 }
