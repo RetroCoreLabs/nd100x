@@ -552,6 +552,9 @@ static void glue_call(Nd100MonGlue *glue, uint16_t mon_number)
     ctx.instruction_address = (uint16_t)(gPC - 1u);
     ctx.return_address = gPC;
     ctx.session = glue ? glue->session : NULL; /* NULL: the console session */
+    /* This host sets B from escape_b at an ESC restart (below), so ndmonlib may give the ESC restart after
+     * 60B 15B instead of stopping by name (ndmonlib MonContext.escape_b_host, BUGS.md M190). */
+    ctx.escape_b_host = 1;
     ctx.nd100_segment_in_memory = ndmon_segment_in_memory;
     ctx.nd100_pit_write = ndmon_pit_write;
     ctx.nd100_swap_write = ndmon_swap_write;
@@ -636,7 +639,8 @@ static void glue_call(Nd100MonGlue *glue, uint16_t mon_number)
     {
         /* ESCAPE went to the program's own escape handler (300B): the call is not committed and
          * gives no answer; the program goes on at the handler with A, T, X and L as SINTRAN III
-         * gives them, D and B as they were (ndmonlib MonContext.escape_to_handler, BUGS.md M84;
+         * gives them, D and B as they were unless ndmonlib sets them (escape_set_d, escape_set_b)
+         * (ndmonlib MonContext.escape_to_handler, BUGS.md M84;
          * nd-lang docs/measurements/user-escape-nd100-2026-12-07.md, probes EUSLA and EUSLB). */
         gA = ctx.escape_a;
         gT = ctx.escape_t;
@@ -647,6 +651,12 @@ static void glue_call(Nd100MonGlue *glue, uint16_t mon_number)
             /* ESCAPE while MONED read device 0: D as MONED's ETCI left it, 026125B (ndmonlib
              * MonContext.escape_set_d; nd-lang probe MPAC on lane 2) */
             gD = ctx.escape_d;
+        }
+        if (ctx.escape_set_b)
+        {
+            /* The ESC restart after 60B 15B: B of the program's last 60B call (ndmonlib
+             * MonContext.escape_set_b, BUGS.md M190; lane B 2026-12-23, write watch on the record) */
+            gB = ctx.escape_b;
         }
         gPC = ctx.escape_p;
         return;

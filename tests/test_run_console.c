@@ -48,6 +48,7 @@
 #include <ndmon/mon_calling.h>
 #include <ndmon/mon_config.h>
 #include <ndmon/mon_wait.h>
+#include <ndmon/mon_nd500_state.h>
 
 static int g_checks = 0;
 static int g_fails = 0;
@@ -303,6 +304,38 @@ static void escape_handler_cases(const char *root)
     end = run_in(&s, hl, &tc, &res);
     check(end == ND100_RUN_ENDED && gA == 4u && gT == 04214u && gX == 01005u && gL == 0177777u,
           "LOCAL while computing with a 276B handler: on at the handler, A 4 T 4214B X 1005B L 177777B (LOCFF)");
+}
+
+/* ESC after 60B 15B set the ESC restart address (ndmonlib BUGS.md M190, mon_nd500_escape_break_stop): SINTRAN goes
+ * on in the program at the address with the registers of its last 60B call, B among them (lane B 2026-12-23, write
+ * watch on the record, WSL ~/laneB-keep/qmonjrec). The run library sets B from MonContext.escape_b, so ndmonlib is
+ * told the host can (escape_b_host); without that the restart stops by name. The ESC here comes while 1B waits:
+ * ndmonlib 301d9e8 takes the restart only in 1B (mon_1B_InByte.c); an ESC while the program computes in no call
+ * does not reach it there. B is 55B at the 60B call and 66B after it, so a B that is left as it was fails. The 60B
+ * list: the function word's address, the first parameter's address (the restart address), no second parameter. */
+static void escape_restart_cases(const char *root)
+{
+    char hw[600];
+    snprintf(hw, sizeof hw, "%s/ESCR2.BPUN", root);
+    /* 1000 SAB 55; LDA 1012; MON 60; JMP *+1; SAB 66; SAT 1; MON 1; SAA 77; MON 0; 1011 MON 0 (the restart);
+     * 1012 1013 (the list); 1016 (function); 1011 (restart); 0; 1016 15B */
+    static const uint16_t ww[] = {0170055, 0044011, 0153060, 0124001, 0170066,
+                                  0171001, 0153001, 0170477, 0153000, 0153000,
+                                  01013,   01016,   01011,   0,       015};
+    make_bpun(hw, ww, (uint16_t)(sizeof ww / sizeof ww[0]));
+
+    static MonSession s;
+    TestConsole tc;
+    Nd100RunResult res;
+    mon_nd500_forget();
+    mon_session_init(&s);
+    memset(&tc, 0, sizeof tc);
+    tc.bytes = "\033";
+    tc.len = 1;
+    const Nd100RunEnd end = run_in(&s, hw, &tc, &res);
+    check(end == ND100_RUN_ENDED && gB == 055u && gA != 077u,
+          "ESC in 1B after 60B 15B: on at the restart address with B of the last 60B (55B)");
+    mon_nd500_forget();
 }
 
 static Nd100RunEnd run(const char *path, TestConsole *tc, Nd100RunResult *res)
@@ -1040,6 +1073,7 @@ int main(void)
     }
     program_end_cases(root);
     escape_handler_cases(root);
+    escape_restart_cases(root);
 
     {
         pthread_t mon_tid;
