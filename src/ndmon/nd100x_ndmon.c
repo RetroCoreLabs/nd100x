@@ -186,6 +186,13 @@ void nd100_mon_glue_input_ended(Nd100MonGlue *glue)
     ndmon_stop(glue, glue->wait_mon, why, false);
 }
 
+void nd100_mon_glue_stop_named(Nd100MonGlue *glue, const char *why)
+{
+    /* ndmon_stop shows P one back (the MON); with no MON this shows P itself */
+    gPC = (uint16_t)(gPC + 1u);
+    ndmon_stop(glue, 0, why, true);
+}
+
 #ifdef ND100X_WITH_NDMON
 
 /* The first access of a call that faulted (Nd100Cpu.mon_call_fault); the CPU argument of ndmonlib. */

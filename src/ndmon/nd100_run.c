@@ -753,13 +753,31 @@ static int run_poll_handler(void *arg)
 }
 
 /* After a slice: 1 and the program's registers and P set for its handler, else 0. */
-static int run_poll(const Nd100RunRequest *req)
+static int run_poll(const Nd100RunRequest *req, Nd100MonGlue *glue)
 {
     RunPoll poll;
     memset(&poll, 0, sizeof poll);
     poll.req = req;
+    /* This host sets B from escape_b (below), so ndmonlib may give the ESC restart after 60B 15B while
+     * the program computes (ndmonlib MonContext.escape_b_host, BUGS.md M190, probe MR15E on lane 2). */
+    poll.ctx.escape_b_host = 1;
     if (run_mon(req, run_poll_handler, &poll) != 1)
     {
+        return 0;
+    }
+    if (poll.ctx.halt_requested)
+    {
+        /* ndmonlib stopped the program by name: the registers are not set for a handler, so the
+         * program is not sent on (it would go on at P 0). */
+        if (glue != NULL)
+        {
+            const char *why = poll.ctx.halt_reason ? poll.ctx.halt_reason : "stopped";
+            nd100_mon_glue_stop_named(glue, why);
+        }
+        else
+        {
+            cpu_set_run_mode(CPU_SHUTDOWN);
+        }
         return 0;
     }
     gA = poll.ctx.escape_a;
@@ -769,6 +787,11 @@ static int run_poll(const Nd100RunRequest *req)
     if (poll.ctx.escape_set_d)
     {
         gD = poll.ctx.escape_d;   /* ESCAPE in MONED: D as ETCI left it (ndmonlib MonContext.escape_set_d) */
+    }
+    if (poll.ctx.escape_set_b)
+    {
+        /* the ESC restart after 60B 15B: B of the last 60B (MonContext.escape_set_b) */
+        gB = poll.ctx.escape_b;
     }
     gPC = poll.ctx.escape_p;
     return 1;
@@ -857,7 +880,7 @@ static Nd100RunEnd run_bound(const Nd100RunRequest *req, Nd100RunResult *res)
 #ifdef ND100X_WITH_NDMON
         if (run_mode != CPU_SHUTDOWN)
         {
-            (void)run_poll(req);
+            (void)run_poll(req, run_mon.glue);
         }
 #endif
         if (req->tick)

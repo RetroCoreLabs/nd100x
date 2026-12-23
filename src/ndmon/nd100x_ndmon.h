@@ -64,6 +64,10 @@ typedef struct Nd100MonGlue {
  * call. */
 void nd100_mon_glue_input_ended(Nd100MonGlue *glue);
 
+/* A stop by name outside any MON call (the run library's poll after a slice, when ndmonlib asked
+ * for a halt): why is the whole text. Makes no ndmonlib call. */
+void nd100_mon_glue_stop_named(Nd100MonGlue *glue, const char *why);
+
 /* The stop reason in lines of at most ND100X_STOP_COLUMNS characters, each starting "[STOP] ", broken
  * at a space (a word longer than a line is cut where the line is full). The consoles are 80 columns
  * wide; a longer line was cut off at the edge of the screen and the end of the reason was lost. */

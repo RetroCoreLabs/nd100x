@@ -309,14 +309,20 @@ static void escape_handler_cases(const char *root)
 /* ESC after 60B 15B set the ESC restart address (ndmonlib BUGS.md M190, mon_nd500_escape_break_stop): SINTRAN goes
  * on in the program at the address with the registers of its last 60B call, B among them (lane B 2026-12-23, write
  * watch on the record, WSL ~/laneB-keep/qmonjrec). The run library sets B from MonContext.escape_b, so ndmonlib is
- * told the host can (escape_b_host); without that the restart stops by name. The ESC here comes while 1B waits:
- * ndmonlib 301d9e8 takes the restart only in 1B (mon_1B_InByte.c); an ESC while the program computes in no call
- * does not reach it there. B is 55B at the 60B call and 66B after it, so a B that is left as it was fails. The 60B
+ * told the host can (escape_b_host); without that the restart stops by name. Both ways an ESC is seen: while 1B
+ * waits, and while the program computes in no call (ndmonlib 15189c8, probe MR15E on lane 2; the run library's
+ * poll after each slice). B is 55B at the 60B call and 66B after it, so a B that is left as it was fails. The 60B
  * list: the function word's address, the first parameter's address (the restart address), no second parameter. */
 static void escape_restart_cases(const char *root)
 {
-    char hw[600];
+    char hc[600], hw[600];
+    snprintf(hc, sizeof hc, "%s/ESCR1.BPUN", root);
     snprintf(hw, sizeof hw, "%s/ESCR2.BPUN", root);
+    /* 1000 SAB 55; LDA 1011; MON 60; JMP *+1; SAB 66; 1005 JMP * (computes); 1006 MON 0 (the restart); 0; 0;
+     * 1011 1012 (the list); 1015 (function); 1006 (restart); 0; 1015 15B */
+    static const uint16_t wc[] = {0170055, 0044010, 0153060, 0124001, 0170066, 0124000, 0153000,
+                                  0,       0,       01012,   01015,   01006,   0,       015};
+    make_bpun(hc, wc, (uint16_t)(sizeof wc / sizeof wc[0]));
     /* 1000 SAB 55; LDA 1012; MON 60; JMP *+1; SAB 66; SAT 1; MON 1; SAA 77; MON 0; 1011 MON 0 (the restart);
      * 1012 1013 (the list); 1016 (function); 1011 (restart); 0; 1016 15B */
     static const uint16_t ww[] = {0170055, 0044011, 0153060, 0124001, 0170066,
@@ -332,9 +338,20 @@ static void escape_restart_cases(const char *root)
     memset(&tc, 0, sizeof tc);
     tc.bytes = "\033";
     tc.len = 1;
-    const Nd100RunEnd end = run_in(&s, hw, &tc, &res);
+    Nd100RunEnd end = run_in(&s, hw, &tc, &res);
     check(end == ND100_RUN_ENDED && gB == 055u && gA != 077u,
           "ESC in 1B after 60B 15B: on at the restart address with B of the last 60B (55B)");
+
+    mon_nd500_forget();
+    mon_session_init(&s);
+    memset(&tc, 0, sizeof tc);
+    tc.bytes = "\033";
+    tc.len = 1;
+    tc.stop_after = 2000; /* a run that stays in its loop is stopped, and fails the check */
+    end = run_in(&s, hc, &tc, &res);
+    check(end == ND100_RUN_ENDED && gB == 055u && gPC != 0u,
+          "ESC while computing after 60B 15B: on at the restart address with B of the last 60B "
+          "(55B)");
     mon_nd500_forget();
 }
 
