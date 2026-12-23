@@ -1593,3 +1593,15 @@ the same across a MON for every program is NOT VALIDATED on lane 2; if it does n
 left out (not printed wrong). A 33rd waiting call is said on stderr, not dropped quietly.
 `cpu_run` now tests `g_guest_mon_pending`. Test: `tests/test_guest_mon_trace.c` (two programs on
 the same code; a second MON while the first waits), which fails 6 checks on the old code.
+
+## Shell: LOAD-BINARY refused with an empty reason (`src/ndmon/nd100x_ndmon.c`) - OPEN
+
+Seen 2026-12-23 on nd100x 6439851, `--shell --nd100-root=<a copy of the test root>`, user SYSTEM:
+`LOAD-BINARY F32-MAC-1628C` and `LOAD-BINARY F32-MAC-1628C:BPUN` (the file in SYSTEM) both printed
+`LOAD-BINARY: not carried out ()` and ran nothing. The same file typed by name (`F32-MAC-1628C:BPUN`) loads
+and starts at 000000B. The text comes from one of the two `printf("%s: not carried out (%s)\n", ...)` lines
+that print ndmonlib's `step.why` (in the command step and in the `default:` case of the command switch), with
+`why` empty. Which of the two, which command step ndmonlib returned, and why LOAD-BINARY is refused at all,
+are NOT VALIDATED. A refusal must name its cause: an empty `why` is a defect on its own. On lane 2 (real
+SINTRAN III), `LOAD-BINARY F32-MAC-1628C` loads the file and starts it at 000000B (lane B, 2026-12-23).
+
