@@ -1414,7 +1414,17 @@ So the watch itself works; only the address text goes wrong.
 **What to decide when fixing (not done here):** one rule for a bare number after `phys:` in both
 requests (octal, as the `P:` dataId and the ND convention, or the base-0 rule everywhere), and
 setDataBreakpoints either taking the long prefixes or answering with an error a client cannot miss.
-Whether `readMemory` reads a bare `phys:<digits>` the same way: NOT VALIDATED. Open.
+Open.
+
+**Same rule in libdap's memoryReference parser (added 2026-12-24):** `disassemble` with
+memoryReference `114552@1` listed from 137570, not from 114552: 114552 read as DECIMAL (0x1BF78,
+cut to 16 bits 0xBF78 = 137570 octal). `0114552@1` (a leading 0) listed the right words, and so
+did `062117@1`. The parse is libdap's `parse_memory_reference` (`external/libdap/libdap/src/
+dap_server_cmds.c` ~213-247, at pin 9f06930): it strips `phys:` / `P:` / `ispace:` / `I:` /
+`dspace:` / `D:` / `virt:` / `V:` and reads the number with `strtoul(s, &endptr, 0)`. It is called
+at ~1367 (disassemble) and at ~1709 and ~1831 (two other requests with a memoryReference; which
+ones was not checked). So a bare `phys:<digits>` in those requests is read as decimal too, by the
+code; measured only for disassemble. A fix belongs in libdap (root repository first), then the pin.
 
 ## Program start (`src/machine/machine.c` machine_prog_map_two_bank)
 
