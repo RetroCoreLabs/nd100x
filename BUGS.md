@@ -1382,6 +1382,40 @@ page table": a breakpoint condition is then a condition error (logged, no stop, 
 the error, a mapped word compares equal and stops.
 
 
+### D12. "phys:" watch addresses: refused by setDataBreakpoints, read as DECIMAL by dataBreakpointInfo
+
+**Found by:** a live run on lane 2 (SINTRAN III VSX/500 L, nd100x `--pipe`, the debugger on a
+private port), 2026-12-24, while a write watch on a user entry never fired.
+
+**Shows up as:** a physical write watch set with the long prefix `phys:` never stops, with nothing
+a client notices.
+- `setDataBreakpoints` with dataId `phys:71446` answers `{"id": N, "verified": false, "message":
+  "Invalid dataId format"}`. `cmd_set_data_breakpoints` (`src/debugger/debugger.c` ~4966-5000)
+  knows only the one-letter prefixes `P:` `I:` `D:` `V:`; `phys:` is left on the text, and
+  `strtoul(addr_str, &endptr, 8)` stops at the `p`. The reply still carries an id, and a client
+  that reads only the id (or only `verified` of a later reply) carries on as if it were set.
+- `dataBreakpointInfo` with name `phys:71446` answers dataId `P:213426`: 71446 read as a DECIMAL
+  number (71446 = 0213426). `cmd_data_breakpoint_info` (~4776-4846) strips `phys:` and parses the
+  rest with `strtoul(lookup_name, &endptr, 0)`, so a bare number is decimal, a leading 0 octal,
+  0x hex. `phys:0x7326` gives `P:071446` (right). A client that turns `phys:<octal>` into a watch
+  through this request arms it on a different word, and it never fires on the one meant.
+- The dataId it returns (`P:` + octal) is then read as octal by setDataBreakpoints, so the two
+  requests do not agree on how to read the same digits.
+
+**Steps:** connect, `initialize`, `attach` `{"pid": 1}`; `dataBreakpointInfo` `{"name":
+"phys:71446"}` (answer `P:213426`); `setDataBreakpoints` `[{"dataId": "phys:71446", "accessType":
+"write"}]` (answer verified false, "Invalid dataId format"); `setDataBreakpoints` `[{"dataId":
+"P:71446", "accessType": "write"}]` (answer verified true).
+
+**Positive control, same run:** a word found changing between two `readMemory` reads 3 s apart
+(physical 010741, read as `phys:0x...`), watched as `P:10741`, stopped at P=010761 with EA=010741.
+So the watch itself works; only the address text goes wrong.
+
+**What to decide when fixing (not done here):** one rule for a bare number after `phys:` in both
+requests (octal, as the `P:` dataId and the ND convention, or the base-0 rule everywhere), and
+setDataBreakpoints either taking the long prefixes or answering with an error a client cannot miss.
+Whether `readMemory` reads a bare `phys:<digits>` the same way: NOT VALIDATED. Open.
+
 ## Program start (`src/machine/machine.c` machine_prog_map_two_bank)
 
 ### L1. Page table 2 of a 1-bank :PROG: zero memory here, Bank 1 in lane C's probes (fixed)
