@@ -1000,9 +1000,22 @@ int machine_prog_map_two_bank(const char *image_file, uint32_t phys_base, bool v
      * at the first instruction (nd-lang docs/measurements/lane-c-round5-2026-12-14.md): the 2-bank
      * PTMT had PCR 004404B (PT 1, APT 2), the 1-bank TAILT and PED-ENG-J and the :BPUN COS-FAU-VSX-E03
      * and XMSG-XROUT-L03 had 004204B (PT 1, APT 1), all with status bit 0 as set below. */
+    machine_prog_set_start_map(bank2_loaded);
+    cpu_setbit_sts_msb(STS_PAGING_ON, 1);
+    return result;
+}
+
+/* The page-table setting (PCR) and status bit 0 (PTM) a background program starts with, the
+ * page tables themselves unchanged: page table 1, alternative page table 2 and PTM 1 for a 2-bank
+ * :PROG whose Bank 2 was loaded; else page table 1 for both fields and PTM 0; ring 0. Also the
+ * start of every LOAD-BINARY (nd100_run_start_at: SINTRAN's BACTP 004214). */
+void machine_prog_set_start_map(bool bank2)
+{
+    const uint32_t pit_normal = 1;    /* UPITN */
+    const uint32_t pit_alternate = 2; /* UPITA */
     g_reg->reg_PCR[CURR_LEVEL] =
-        (uint16_t)((pit_normal << 9) | ((bank2_loaded ? pit_alternate : pit_normal) << 7));
-    if (bank2_loaded)
+        (uint16_t)((pit_normal << 9) | ((bank2 ? pit_alternate : pit_normal) << 7));
+    if (bank2)
     {
         g_reg->reg[gPIL][_STS] |= 1u; /* PTM = 1: a 2-bank :PROG starts on Bank 2 for data (lane 2, PTMT) */
     }
@@ -1010,8 +1023,6 @@ int machine_prog_map_two_bank(const char *image_file, uint32_t phys_base, bool v
     {
         g_reg->reg[gPIL][_STS] &= (uint16_t)~1u; /* PTM = 0 (lane 2: TAILT, PED-ENG-J, the :BPUN files); MON 33B does not set it */
     }
-    cpu_setbit_sts_msb(STS_PAGING_ON, 1);
-    return result;
 }
 
 int machine_rt_map_segment(const uint16_t *words, unsigned low, unsigned high, unsigned ring)

@@ -1164,6 +1164,43 @@ static void binary_memory(void)
           "a block past 177777B: refused, why names it");
 }
 
+/* ---- LOAD-BINARY's start state (nd100_run_start_at) ----
+ * SINTRAN III L07 sets the program's page-table setting at every LOAD-BINARY start, whatever the
+ * program before used (NDInsight tools/sintran-segment-carver/versions/L-VSX-500/re/
+ * CARVE-ANSWER-LOAD-BINARY-START-STATE-2026-12-25.md): LOAD stores 004214 in BACTP (S3CP 071022),
+ * XSETU (013571) loads PCR := BACTP AND 077777, i.e. normal page table 1, alternative page table 1,
+ * ring 0; LOAD clears status bit 0 (PTM) in ESCBL (071037..071041) and RCOM (014220) leaves it 0
+ * for 004214; X, T, A, D, L and B are not written (LRB from ESCBL as the previous program left it).
+ * The case: PED leaves APT = 2 (MON 33B) and FTN-2090H, started next by LOAD-BINARY, then read its
+ * data through page table 2 and printed zeros. Here the state PED leaves is set by hand, with PTM
+ * set as well, and the start must put PCR and PTM back and keep the six registers. */
+static void binary_start_state(void)
+{
+    char why[256];
+    uint16_t regs[8];
+    check(nd100_run_load_empty(why, sizeof why) == ND100_LOAD_HELD, "start state: an empty memory");
+    mms_alt_page_table(true); /* the APT = 2 that MON 33B leaves (PED) */
+    g_reg->reg[gPIL][_STS] |= 1u;
+    g_reg->reg_PCR[CURR_LEVEL] |= 3u; /* ring 3 */
+    gX = 011u;
+    gT = 022u;
+    gA = 033u;
+    gD = 044u;
+    gL = 066u;
+    gB = 055u;
+    check(nd100_run_start_at(0100, why, sizeof why) == ND100_LOAD_ARMED,
+          "start state: armed at 100B");
+    check(g_reg->reg_PCR[CURR_LEVEL] == (uint16_t)((1u << 9) | (1u << 7)),
+          "start state: PCR is page table 1, alternative page table 1, ring 0 (BACTP 004214)");
+    check((g_reg->reg[gPIL][_STS] & 1u) == 0u, "start state: status bit 0 (PTM) cleared");
+    nd100_run_registers(regs);
+    check(regs[0] == 0100u, "start state: P is the start address");
+    check(regs[1] == 011u && regs[2] == 022u && regs[3] == 033u && regs[4] == 044u &&
+              regs[5] == 066u && regs[7] == 055u,
+          "start state: X, T, A, D, L, B kept from the program before");
+    cpu_set_run_mode(CPU_STOPPED);
+}
+
 int main(void)
 {
     char root[] = "/tmp/nd100x-runend-XXXXXX";
@@ -1497,6 +1534,7 @@ int main(void)
     mon_outputs_through_alt_page_table(root);
     mon_page_table_switch_told(root);
     binary_memory();
+    binary_start_state();
     /* IOT 161000B-161177B as a monitor call, as SINTRAN III's level-14 handler runs it (last: its
      * stops make dumps, which the checks above count) */
     for (int m = 0; m < 2; m++)

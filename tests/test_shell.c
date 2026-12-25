@@ -96,6 +96,12 @@ int machine_rt_map_two_segments(const uint16_t *words, unsigned low, unsigned hi
     return -1;
 }
 
+/* nd100_run_start_at's page-table setting (LOAD-BINARY, GOTO-USER): tested in test_run_end.c. */
+void machine_prog_set_start_map(bool bank2)
+{
+    (void)bank2;
+}
+
 /* Records of the last machine_prog_map_two_bank() call (2-bank :PROG). */
 static int g_map2_calls = 0;
 static uint32_t g_map2_base = 0;

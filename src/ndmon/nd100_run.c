@@ -428,6 +428,15 @@ Nd100LoadResult nd100_run_start_at(uint16_t start, char *why, size_t whyn)
         snprintf(why, whyn, "Cannot start: this thread works with no ND-100 CPU (cpu_bind)");
         return ND100_LOAD_FAILED;
     }
+    /* SINTRAN III L07 at every LOAD-BINARY start (NDInsight tools/sintran-segment-carver/versions/
+     * L-VSX-500/re/CARVE-ANSWER-LOAD-BINARY-START-STATE-2026-12-25.md): LOAD (S3CP 071022) stores
+     * 004214 in BACTP and clears status bit 0 (PTM) in ESCBL; XSETU (013571) loads PCR := BACTP
+     * AND 077777: page table 1 for both fields, ring 0, whatever the program before used. X, T, A,
+     * D, L and B are not written: LRB takes them from ESCBL as the previous program left it. Without
+     * this FTN-2090H after PED ran with PED's APT = 2 and read its data as zeros. GOTO-USER
+     * starts here too; that SINTRAN takes it through XSETU as well was not checked (the page reads
+     * LOAD-BINARY only). */
+    machine_prog_set_start_map(false);
     gPC = start;
     cpu_set_run_mode(CPU_RUNNING);
     return ND100_LOAD_ARMED;
