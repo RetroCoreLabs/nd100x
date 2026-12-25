@@ -776,6 +776,26 @@ slowed to the line speed.
 - Input status bit 3 is not held back while MOPC is active (B.1, IOX 302); nd100x does not
   model that.
 
+### T2. The terminal card throws away every 0 byte a program writes, before it traces it - OPEN
+
+**Where:** `src/devices/terminal/device_terminal.c`, `case TERMINAL_WRITE_DATA`: `if (value == 0) break;`
+comes before `terminal_input_trace('W', ...)` and before the byte goes to the screen. It has been there since
+the first commit (47dee77, 2025-04-20) with no comment, manual or measurement behind it (`git log -S`).
+
+**Why it matters:**
+- A program that writes 0 on purpose loses it. BACKGAMMON (NO-GA) sends `DLE 05 NUL ESC # 6` before each board
+  line; a TDV takes the two bytes after DLE as the cursor position, so without the NUL it takes `05 ESC` and shows
+  `#6` as text (sintranx m8, the application lane's `~/app-keep/sys-use9-m8`; sintranx has a drop of its own,
+  `run/run.c io_write_char`).
+- sintranx 430e82b took "SINTRAN III sends no 0 to the console card" from an `ND100X_INPUT_TRACE` run on nd100x.
+  That trace could never show a 0, because of this drop, so it measured nd100x, not SINTRAN.
+- SINTRAN's own output path (version L source: TRTPUT, RBPUT, the level-10 driver) tests no byte value (silent
+  lane, NDInsight `tools/sintran-segment-carver/versions/L-VSX-500/re/mon-analysis/2B-OutByte/ZERO-BYTE-OUTPUT.md`;
+  read, not run). What the real card does with a 0 is not found in ND-06.016.01 yet: NOT VALIDATED.
+
+**Settled by:** boot 8b's breakpoint on OUTBT (032355) with A=0 (MON lane low), then the card change and the
+sintranx change together, each with a test that fails first.
+
 ## Interrupt system
 
 ### I3. `run_end_tests` failed once, cause unknown
