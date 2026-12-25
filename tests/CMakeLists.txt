@@ -1089,6 +1089,17 @@ if(ND100X_WITH_NDMON)
                 LABELS "unit"
                 ENVIRONMENT "ND100X_EXE=$<TARGET_FILE:nd100x>"
             )
+            # The debugger has the CPU while the shell waits at its prompt for a line (a program
+            # RUN-PROGRAM held at its start).
+            add_test(
+                NAME shell_debugger
+                COMMAND ${PYTHON_EXECUTABLE} ${ND100X_SOURCE_DIR}/tests/test_shell_debugger.py
+            )
+            set_tests_properties(shell_debugger PROPERTIES
+                TIMEOUT 120
+                LABELS "unit"
+                ENVIRONMENT "ND100X_EXE=$<TARGET_FILE:nd100x>"
+            )
         endif()
     endif()
 endif()

@@ -918,7 +918,7 @@ static int insert_line_start(void)
 /**
  * Read a line from input (with or without readline)
  */
-static char *read_line(const char *prompt)
+static char *read_typed_line(const char *prompt)
 {
 #ifdef HAVE_READLINE
     static char ahead[MAX_CMD_LEN];
@@ -968,6 +968,22 @@ static char *read_line(const char *prompt)
     }
     return start > 0 && !stop_asked() ? buffer : NULL;
 #endif
+}
+
+/**
+ * Read a command line. While the shell waits for it, nothing runs the CPU (no machine_run): a
+ * program RUN-PROGRAM held (a :BPUN with a non-zero action word) sits at its start, and the
+ * debugger is told to have the CPU meanwhile, with the mark the input wait of a monitor call uses
+ * (cpu_debugger_wait_begin). Before, a debugger request waited for a grant only machine_run gives,
+ * and attach, configurationDone and readMemory failed after 10 s each (tests/test_shell_debugger.py).
+ * The line is carried out only when the debugger has let go of the CPU (cpu_debugger_wait_end).
+ */
+static char *read_line(const char *prompt)
+{
+    cpu_debugger_wait_begin();
+    char *const line = read_typed_line(prompt);
+    cpu_debugger_wait_end(s_stop);
+    return line;
 }
 
 /* The script file, open while a program it started runs: the next lines are read when the

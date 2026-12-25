@@ -1460,6 +1460,40 @@ at ~1367 (disassemble) and at ~1709 and ~1831 (two other requests with a memoryR
 ones was not checked). So a bare `phys:<digits>` in those requests is read as decimal too, by the
 code; measured only for disassemble. A fix belongs in libdap (root repository first), then the pin.
 
+### D13. At the shell's prompt every request that holds the CPU failed after 10 s (fixed)
+
+**Found by:** the instruction lane (sintranx test plan, GRAFS register test), 2026-12-25:
+`--shell -d -p <port>`, `RUN-PROGRAM GRAFS` (a :BPUN with action word 005114B: "CPU held"), then
+attach failed and setInstructionBreakpoints failed.
+
+**Measured** (nd100x a05b838, `tests/test_shell_debugger.py`, a held one-word :BPUN): `initialize`
+answered in 0.01 s; `attach` answered "Attach failed" after 11.0 s, `configurationDone` failed after
+11.0 s, `readMemory` failed after 11.1 s.
+
+**Cause, read in the code:** `cmd_wait_for_debugger` (`src/debugger/debugger.c`) asks for the
+pause and waits up to 10 s until the CPU thread grants it (`cpu_get_debugger_control_granted`) or
+stands in the input wait of a monitor call (`cpu_debugger_in_wait`). The grant is given only in
+`machine_run` (`src/machine/machine.c`). While the shell waits at its prompt for a line, no thread
+calls `machine_run`, so neither ever came.
+
+**Fix:** the shell's wait for a command line (`read_line` in `src/frontend/nd100x/nd100x_shell.c`)
+carries the same mark as the monitor-call input wait (`cpu_debugger_wait_begin` /
+`cpu_debugger_wait_end`): the debugger has the CPU while the shell waits, and the line is carried
+out only once the debugger has let go. The test answers all four requests in under 3 s and reads
+the loaded word back.
+
+### D14. "continue" does not start a program RUN-PROGRAM held at its start
+
+**Shows up as:** after `RUN-PROGRAM` of a :BPUN with a non-zero action word the shell prints "Use
+the debugger to run it", but a debugger `continue` cannot run it. Read in the code (not measured):
+the load leaves the CPU `CPU_STOPPED` (`src/ndmon/nd100_run.c`, `nd100_run_load`), `cmd_continue`
+(`src/debugger/debugger.c`) starts only a CPU that is `CPU_PAUSED` or `CPU_BREAKPOINT` and answers
+an error otherwise, and the shell, waiting at its prompt for a line, has no way to see that the
+debugger wants the program to run and hand control to the run loop (`SHELL_RESULT_RUN`). Needed by
+the GRAFS register test (set the registers at the start, then run). Open: what "continue" on a held
+program should do in the shell (start it as RUN-PROGRAM of an autostart image does) is to be built
+with a test that fails first.
+
 ## Program start (`src/machine/machine.c` machine_prog_map_two_bank)
 
 ### L1. Page table 2 of a 1-bank :PROG: zero memory here, Bank 1 in lane C's probes (fixed)

@@ -1831,7 +1831,7 @@ void cpu_debugger_wait_begin(void)
 #endif
 }
 
-void cpu_debugger_wait_end(volatile int *stop_flag)
+void cpu_debugger_wait_end(const volatile int *stop_flag)
 {
 #ifdef WITH_DEBUGGER
     /* The debugger asks for the pause and then looks at the mark; here the mark goes first and the

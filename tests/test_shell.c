@@ -245,7 +245,7 @@ void cpu_debugger_wait_begin(void)
 {
 }
 
-void cpu_debugger_wait_end(volatile int *stop_flag)
+void cpu_debugger_wait_end(const volatile int *stop_flag)
 {
     (void)stop_flag;
 }

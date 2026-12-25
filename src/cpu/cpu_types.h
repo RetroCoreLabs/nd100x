@@ -1309,7 +1309,7 @@ void cpu_debugger_wait_begin(void);
  * @brief The wait is over; stays here while the debugger has the CPU.
  * @param stop_flag The run is to end (non-zero, set by any thread): it stays no longer. NULL: none.
  */
-void cpu_debugger_wait_end(volatile int *stop_flag);
+void cpu_debugger_wait_end(const volatile int *stop_flag);
 
 /** @brief Whether the CPU's thread waits in a monitor call (cpu_debugger_wait_begin). */
 bool cpu_debugger_in_wait(void);
