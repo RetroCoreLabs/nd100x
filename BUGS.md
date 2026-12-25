@@ -1532,6 +1532,27 @@ T 17B); the probes give MON 33B once.
 **Next:** measure PED-ENG-J's own reads on lane 2 (a breakpoint at its first X-relative read after
 33B), or a probe that gives MON 34B then MON 33B with PED-ENG-J's registers.
 
+### L2. A reentrant subsystem starts with other D and B than SINTRAN III gives it - OPEN
+
+**Shows up as:** BACKUP-SYSTEM-I (segment 130B, from the FORTRAN500 pack), started by `@BACKUP-SYSTEM COPY,...`.
+On lane 2 (SINTRAN III VSX/500 L on nd100x, nd-lang MON lane low, boot 57) the stop at its first instruction 171201B
+on level 1 read A 0, T 0, X 0, D 144B, B 262B, L 015551B. Here the run's monitor-call log has D 166B and B 201B at its
+first call, MON 34B at 171217B (sintranx m14, nd-lang ND-500 lane). Whether the instructions from 171201B to
+171216B write D or B was not read, so it is not known that D and B already differ at the start.
+
+**What is known:** nd100_run_load_reentrant (`src/ndmon/nd100_run.c`) gives a subsystem X, T, A, D, L and B as
+the program before left them at its MON 0 (start_registers, ndmonlib mon_nd100_start_registers), and 0 when no
+program left any (ndmonlib BUGS M99: lane 2 showed the command processor's own values there, which are not
+modelled). Where SINTRAN III takes D and B from at a subsystem start is not carved.
+
+**Not built:** nothing here sets D or B for a subsystem start. The page-table setting and status bit 0 of a
+two-bank subsystem are built (test_run_end: "a two-bank subsystem starts with ..."); what SINTRAN III's page
+table 2 maps at each page at that start was not read (the debugger reaches no page-table words), so the pages
+are left as machine_prog_map_two_bank and ndmonlib mon_nd100_reentrant_enter make them.
+
+**Next:** a lane-2 stop at 171201B and at 171217B (the MON 34B) in the same BACKUP-SYSTEM boot, reading D and B at
+both, and a carve of where the subsystem start (S3CP RECOVER 070274B, resident 014164B) loads D and B.
+
 ## Test suite
 
 ### T2. `shell_commands` failed once in a full `ctest` run, cause not found

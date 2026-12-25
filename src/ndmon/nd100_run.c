@@ -62,6 +62,7 @@ void nd100_run_stop_text(char *out, size_t size, const char *reason)
 #include <ndmon/mon_error_text.h>
 #include <ndmon/mon_file_table.h>
 #include <ndmon/mon_host_files.h> /* mon_hf_stat */
+#include <ndmon/mon_segments.h> /* mon_segment_by_number */
 #include <ndmon/mon_session.h>
 #include <ndmon/mon_terminal_state.h>
 #include <ndmon/mon_types.h>
@@ -330,6 +331,26 @@ Nd100LoadResult nd100_run_load_reentrant(const char *name, unsigned segment, uin
         snprintf(why, whyn, "Could not start subsystem %s - not running. %s", name, reason);
         return ND100_LOAD_FAILED;
     }
+    /* The page-table setting and status bit 0 (PTM) of a subsystem start. Lane 2 (SINTRAN III VSX/500 L on nd100x,
+     * nd-lang MON lane low, boots 57 and 59: BACKUP-SYSTEM-I from the FORTRAN500 pack, stopped at its first
+     * instruction 171201B and at 171206B on level 1): PCR 004404B, page table 1, alternative page table 2, ring 0,
+     * and status 170545B / 170641B, bit 0 set. So its data reads go through page table 2: the indirect read of
+     * 171160B gave 0 there, not the segment's own 3, and the program went to 171341B with no MON 34B and no open.
+     * BACKUP-SYSTEM-I's segment 130B has 170B pages at LOGAD 100B, so it reaches page table 2 (a second bank,
+     * mon_nd100_reentrant_enter enters its pages 100B-167B there). That is the start a 2-bank :PROG with its Bank 2
+     * loaded gets (machine_prog_set_start_map). A subsystem whose segment stays inside page table 1 keeps the
+     * 1-bank start (PT 1 for both fields, PTM 0): no lane-2 stop has read the PCR of one, and the one-bank and
+     * two-page probe subsystems (MONSV, MONST: a word written through an indirect address read back) ran with it.
+     * What SINTRAN's page table 2 maps at each page at this start was not read (the debugger reaches no page-table
+     * words); the pages are left as machine_prog_map_two_bank and mon_nd100_reentrant_enter make them. The D and B
+     * a subsystem starts with still differ from lane 2 (BUGS.md: a reentrant subsystem starts with other D and B). */
+#ifdef ND100X_WITH_NDMON
+    const MonSegment *const seg = mon_segment_by_number(segment);
+    const bool second_bank = seg != NULL && seg->logad >= 0100u && (seg->logad - 0100u) + seg->pages > 0100u;
+#else
+    const bool second_bank = false; /* not reached: with no ndmonlib nd100x_ndmon_reentrant_enter refuses above */
+#endif
+    machine_prog_set_start_map(second_bank);
     start_registers();
     out->is_prog = true;
     out->two_bank = true;

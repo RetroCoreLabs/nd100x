@@ -749,6 +749,11 @@ static void start_registers_and_subsystem(const char *root)
     check(lr == ND100_LOAD_ARMED && loaded.start == 0u && gPC == 0u, "the subsystem REGSUB is armed at its start 0B");
     check(rsegm == 0132u, "RSEGM: the segment 132B (MON 167 REENT; the load made it 0 first, mon_program_load)");
     check(gX == 011u && gT == 022u && gB == 055u, "it starts with the registers the program before left");
+    /* A subsystem whose segment stays inside page table 1 (one page here) keeps the 1-bank start: page table 1 for
+     * both fields, status bit 0 (PTM) clear (nd100_run_load_reentrant; no lane-2 stop has read one, and the probe
+     * subsystems MONSV and MONST ran with it). */
+    check(g_reg->reg_PCR[CURR_LEVEL] == (uint16_t)((1u << 9) | (1u << 7)) && (g_reg->reg[gPIL][_STS] & 1u) == 0u,
+          "a one-bank subsystem starts with page table 1 for both fields and PTM clear");
     Nd100RunRequest req;
     memset(&req, 0, sizeof req);
     check(nd100_run_execute(&req, &res) == ND100_RUN_ENDED, "the subsystem runs from its segment to its MON 0B");
@@ -883,6 +888,39 @@ static void start_registers_and_subsystem(const char *root)
           "the segment's second page is not changed either: the next start reads 0 at 002001B");
     snprintf(path, sizeof path, "%s/SEGMENTS/136.SEG", root);
     remove(path);
+
+    /* A subsystem whose segment reaches page table 2 (65 pages at LOGAD 100B, so page 100B of the call is in page
+     * table 2). Lane 2 (nd-lang MON lane low, boots 57 and 59: BACKUP-SYSTEM-I from the FORTRAN500 pack, segment
+     * 130B, 170B pages at LOGAD 100B, stopped at its first instruction 171201B and at 171206B on level 1): PCR
+     * 004404B (page table 1, alternative page table 2, ring 0) and status 170545B, bit 0 (PTM) set, so its data
+     * reads go through page table 2 (the read of 171160B gave 0, not the segment's own 3). Lane 2's PCR is in the
+     * 16-page-table form; in the 4-table layout used here (machine_prog_set_start_map) that is PT 1, APT 2,
+     * ring 0, the start a 2-bank :PROG gets. */
+    snprintf(path, sizeof path, "%s/SEGMENTS.JSON", root);
+    f = fopen(path, "w");
+    fputs("{\"first_free\": 96, \"segments\": [{\"name\": \"BIGSG\", \"number\": 95, \"file\": "
+          "\"(SYSTEM)SHOWREG\", \"pages\": 65, \"logad\": 64, \"sgsta\": 57344}],"
+          " \"reentrant\": [{\"name\": \"BIGSUB\", \"start\": 0, \"restart\": 0, \"segment\": 95}]}\n",
+          f);
+    fclose(f);
+    snprintf(path, sizeof path, "%s/SEGMENTS/137.SEG", root);
+    f = fopen(path, "wb");
+    for (unsigned w = 0; w < 65u * 1024u; w++)
+    {
+        put_be16(f, w == 0u ? 0153000u : 0u);
+    }
+    fclose(f);
+    mon_segments_forget();
+    const Nd100LoadResult lrb = nd100_run_load_reentrant("BIGSUB", 0137u, 0u, &loaded, why, sizeof why);
+    if (lrb != ND100_LOAD_ARMED)
+    {
+        printf("  %s\n", why);
+    }
+    check(lrb == ND100_LOAD_ARMED && g_reg->reg_PCR[CURR_LEVEL] == (uint16_t)((1u << 9) | (2u << 7)),
+          "a two-bank subsystem starts with page table 1, alternative page table 2, ring 0 (lane 2: PCR 004404B)");
+    check((g_reg->reg[gPIL][_STS] & 1u) == 1u, "a two-bank subsystem starts with status bit 0 (PTM) set (lane 2: 170545B)");
+    remove(path);
+    mon_segments_forget();
 
     check(nd100_run_load_reentrant("NOSUCH", 0133u, 0u, &loaded, why, sizeof why) == ND100_LOAD_FAILED &&
               strstr(why, "133") != NULL,
