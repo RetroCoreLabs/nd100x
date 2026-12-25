@@ -1540,6 +1540,13 @@ on level 1 read A 0, T 0, X 0, D 144B, B 262B, L 015551B. Here the run's monitor
 first call, MON 34B at 171217B (sintranx m14, nd-lang ND-500 lane). Whether the instructions from 171201B to
 171216B write D or B was not read, so it is not known that D and B already differ at the start.
 
+Read since (segment 130B disassembled, nd-lang ND-500 lane): the instructions from the start 0 to the MON 34B
+(000000 JMP, 000004 STZ I, 000005 JMP I to 015547B, SAX 0, JPL I to 171201B, then JXZ, LDA I, SAT 3, SKP, JMP,
+BSET ZRO SSPTM) and those on lane 2's path to 171341B write neither D nor B, so the difference is at entry. Typed
+at @ as the first command after a log-in as SYSTEM, as in boots 57 and 59 (sintranx m14, 2026-12-25), the first
+call has D 0 and B 0 against lane 2's D 144B and B 262B: no program before left registers, so the reset's 0
+stays (ndmonlib BUGS M99, the command processor's own values not modelled). A 0 and T 0 agree with lane 2.
+
 **What is known:** nd100_run_load_reentrant (`src/ndmon/nd100_run.c`) gives a subsystem X, T, A, D, L and B as
 the program before left them at its MON 0 (start_registers, ndmonlib mon_nd100_start_registers), and 0 when no
 program left any (ndmonlib BUGS M99: lane 2 showed the command processor's own values there, which are not
