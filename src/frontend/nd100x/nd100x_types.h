@@ -182,6 +182,8 @@ typedef struct {
     char *traceFloatFile;    // its output file; NULL = stdout
     long ringAtPf;           // --ring-at-pf=N: dump the instruction ring at the N'th page fault; -1 = not given
     long ringAtClpt;         // --ring-at-clpt=N: same at the N'th CLPT; -1 = not given
+    char *recordCode;        // --record-code=FILE / [runtime] record_code; NULL = off
+    char *recordWrites;      // --record-writes=RANGES[,LOG] / [runtime] record_writes; NULL = off
 } Config;
 // clang-format on
 

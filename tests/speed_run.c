@@ -7,7 +7,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  * Copyright (c) 2026 Ronny Hansen
  *
- * Usage: speed_run loop
+ * Usage: speed_run loop [CODEFILE RANGES]   (with the code and write recorder on, cpu_recorder.h)
  *        speed_run <sintran root> <user> <path of the :PROG> <what is typed, \r for RETURN>
  */
 #include <stdint.h>
@@ -19,6 +19,7 @@
 
 #include "nd100_run.h"
 #include "cpu_protos.h"
+#include "cpu_recorder.h"
 #include <ndmon/mon.h>
 #include <ndmon/mon_config.h>
 #include <ndmon/mon_file_table.h>
@@ -148,10 +149,11 @@ int main(int argc, char **argv)
     char root[] = "/tmp/nd100x-speed-XXXXXX";
     char path[300];
     char why[512];
-    const int loop = argc == 2 && strcmp(argv[1], "loop") == 0;
+    const int loop = (argc == 2 || argc == 4) && strcmp(argv[1], "loop") == 0;
     if (!loop && argc != 5)
     {
-        fprintf(stderr, "usage: speed_run loop | speed_run <root> <user> <:PROG> <typed>\n");
+        fprintf(stderr, "usage: speed_run loop [CODEFILE RANGES] | "
+                        "speed_run <root> <user> <:PROG> <typed>\n");
         return 2;
     }
     if (!mkdtemp(root))
@@ -194,9 +196,16 @@ int main(int argc, char **argv)
     }
     else
     {
+        if (loop && argc == 4 && (recorder_code_start(argv[2], why, sizeof why) != 0 ||
+                                  recorder_writes_start(argv[3], NULL, why, sizeof why) != 0))
+        {
+            fprintf(stderr, "%s\n", why);
+            return 1;
+        }
         const double before = user_seconds();
         const Nd100RunEnd end = nd100_run_execute(&req, &res);
         const double after = user_seconds();
+        (void)recorder_finish();
         printf("%llu %.6f\n", (unsigned long long)g_instr_counter, after - before);
         failed = end != ND100_RUN_ENDED;
         if (failed)

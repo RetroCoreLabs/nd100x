@@ -78,6 +78,7 @@ static uint64_t throttle_get_ns(void)
 #include "cpu_types.h"
 #include "cpu_protos.h"
 #include "cpu_guest_mon_debug.h" /* ND100X_GUEST_MON_TRACE */
+#include "cpu_recorder.h"
 #include "atomic_compat.h"
 #include "log.h"
 
@@ -999,8 +1000,16 @@ static void private_cpu_tick(void)
     // Check for level shift (typically after an interrupt or WAIT instruction)
     check_and_switch();
 
-    // Fetch next instruction
-    g_reg->myreg_PFB = memory_fetch(gPC, false); //TODO: Remove this  step?
+    // Fetch next instruction. The code record (--record-code) does the same fetch and counts
+    // it; when it is off this is the one test it costs.
+    if (g_rec_code_on)
+    {
+        g_reg->myreg_PFB = recorder_fetch(gPC);
+    }
+    else
+    {
+        g_reg->myreg_PFB = memory_fetch(gPC, false); //TODO: Remove this  step?
+    }
     g_reg->myreg_IR = g_reg->myreg_PFB;
 
     ND100_CPU->operand = g_reg->myreg_IR;

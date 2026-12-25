@@ -31,6 +31,7 @@
 #include "cpu_types.h"
 #include "cpu_protos.h"
 #include "../ndlib/log.h"
+#include "cpu_recorder.h"
 
 // Global MMS type variable definition
 MMSType g_mms_type = MMS2;    // Change this to force MMS type to 1 or 2
@@ -949,6 +950,50 @@ int mms_fetch_virtual_memory(uint32_t virtual_address, bool use_apt)
     return mms_read_physical_memory(pa, false);
 }
 
+/* The same fetch as mms_fetch_virtual_memory, and the physical address it read; *out_pa = -1
+ * when the translation refused. For the code record (cpu_recorder.c). */
+int mms_fetch_virtual_memory_at(uint32_t virtual_address, bool use_apt, int *out_pa)
+{
+    int pa = mms_map_virtual_to_physical(virtual_address, FETCH, use_apt);
+    *out_pa = pa;
+    if (pa == -1)
+    {
+        return 0;
+    }
+    return mms_read_physical_memory(pa, false);
+}
+
+/* The page table the PCR names, by the rule of mms_map_virtual_to_physical: for an
+ * alternative-page-table access (use_apt) with STS bit 0 set the APT field, else the PT field;
+ * 16-page-table mode (PCR bit 2, MMS2) takes four bits, else two. -1 when paging is off.
+ * Only reads; for the recorder. */
+int mms_page_table_of_pcr(uint16_t pcr, bool use_apt)
+{
+    if (!STS_PAGING_ON_IS_SET)
+    {
+        return -1;
+    }
+    const bool sixteen = ((pcr & (1u << 2u)) != 0) && (g_mms_type == MMS2);
+    if (STS_PAGE_TABLE_MODE_IS_SET && use_apt)
+    {
+        return sixteen ? ((pcr >> 7u) & 0xFu) : ((pcr >> 7u) & 0x03u);
+    }
+    return sixteen ? ((pcr >> 11u) & 0xFu) : ((pcr >> 9u) & 0x03u);
+}
+
+/* The page table an instruction fetch at virtual_address uses on the current level, by the
+ * rule of mms_map_virtual_to_physical; -1 when none (ring 3 reading the page-table shadow
+ * memory, or paging off). Only reads; for the recorder. */
+int mms_page_table_for_fetch(uint32_t virtual_address)
+{
+    const uint16_t pcr = g_reg->reg_PCR[CURR_LEVEL];
+    if (((pcr & 0x03u) == 3u) && mms_is_address_shadow_memory(virtual_address & 0xFFFFu, false))
+    {
+        return -1;
+    }
+    return mms_page_table_of_pcr(pcr, false);
+}
+
 // Write to virtual memory
 void mms_write_virtual_memory(uint32_t virtual_address, uint16_t value, bool use_apt, WriteMode wm)
 {
@@ -1483,10 +1528,51 @@ int mms_dma_read_physical_memory(int physical_address)
 }
 
 
+/* The word at a physical address as the write path sees it, read without the read path's
+ * actions (no ECC check, no watchpoint); -1 for a memory bank that is not local RAM (its read
+ * may act) or an address outside memory. For the write record. */
+static int32_t peek_physical(int physical_address, bool privileged)
+{
+    if (mms_is_address_shadow_memory(physical_address, privileged))
+    {
+        return mms_read(physical_address);
+    }
+    const NdMemoryBank *bank = mms_memory_bank_lookup((uint32_t)physical_address);
+    if (bank != NULL && bank->read != NULL)
+    {
+        return -1;
+    }
+    if ((uint32_t)physical_address >= g_nd_memsize)
+    {
+        return -1;
+    }
+    return g_volatile_memory.n_Array[physical_address];
+}
+
+/* A write into a range of the write record: the old word, the write itself (this function
+ * again, with the record off for that one call, so the write path below is the only one), the new
+ * word. Kept out of line so the write path pays one test when the record is off. */
+static __attribute__((noinline)) void record_write(int physical_address, uint16_t value,
+                                                   bool privileged, WriteMode wm)
+{
+    const int32_t old_value = peek_physical(physical_address, privileged);
+    g_rec_writes_on = false;
+    mms_write_physical_memory_wm(physical_address, value, privileged, wm);
+    g_rec_writes_on = true;
+    recorder_write_log(physical_address, old_value, peek_physical(physical_address, privileged),
+                       g_dma_access);
+}
+
 // Write to physical memory (with writemode to handle MSB/LSB/WORD)
 void mms_write_physical_memory_wm(int physical_address, uint16_t value, bool privileged,
                                   WriteMode wm)
 {
+    /* The write record (--record-writes, cpu_recorder.c): one test when it is off. */
+    if (g_rec_writes_on && recorder_write_is_watched(physical_address))
+    {
+        record_write(physical_address, value, privileged, wm);
+        return;
+    }
 #ifdef WITH_DEBUGGER
     if (CPU_DEBUGGER_HERE && g_phys_watchpoint_count > 0 && phys_watchpoint_page_armed((uint32_t)physical_address) &&
         bkpt_phys_watchpoint_check((uint32_t)physical_address, true))

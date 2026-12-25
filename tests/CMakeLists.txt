@@ -629,6 +629,10 @@ if(ND100X_WITH_NDMON AND TARGET nd100_run AND NOT PLATFORM_WINDOWS)
     add_executable(test_fault_loop test_fault_loop.c)
     target_link_libraries(test_fault_loop PRIVATE nd100_run)
     add_test(NAME fault_loop_tests COMMAND test_fault_loop)
+    # The code and write recorder (src/cpu/cpu_recorder.h).
+    add_executable(test_recorder test_recorder.c)
+    target_link_libraries(test_recorder PRIVATE nd100_run)
+    add_test(NAME recorder_tests COMMAND test_recorder)
 endif()
 
 

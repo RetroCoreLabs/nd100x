@@ -64,6 +64,7 @@
 #include "../machine/machine_config.h"
 #include "../machine/machine_config_apply.h"
 #include "../../cpu/cpu_types.h" // MMSType enum + extern mmsType (for --mms1/--mms2)
+#include "../../cpu/cpu_recorder.h" // --record-code / --record-writes
 #include "../../cpu/cpu_model.h" // CpuModel_FromName / _DisplayName (was two static tables here)
 #include "devices_types.h"
 #include "../../devices/devices_protos.h"
@@ -686,6 +687,9 @@ void initialize(void)
 
 void nd100x_cleanup(void)
 {
+    /* The recorder's files are written here at an ordered end (also after Ctrl-C, SIGTERM and
+     * SIGHUP, which end the run in order); an exit() elsewhere writes them through atexit. */
+    (void)recorder_finish();
     machine_cleanup();
     ndlib_unsetcbreak();
 }
@@ -1829,6 +1833,25 @@ int main(int argc, char *argv[])
         {
             config.ringAtClpt = rt->ring_at_clpt;
         }
+        /* The recorder (cpu_recorder.h): the command line wins. */
+        if (!config.recordCode && rt->record_code[0])
+        {
+            config.recordCode = strdup(rt->record_code);
+            if (!config.recordCode)
+            {
+                fprintf(stderr, "nd100x: out of memory\n");
+                exit(1);
+            }
+        }
+        if (!config.recordWrites && rt->record_writes[0])
+        {
+            config.recordWrites = strdup(rt->record_writes);
+            if (!config.recordWrites)
+            {
+                fprintf(stderr, "nd100x: out of memory\n");
+                exit(1);
+            }
+        }
         if (config.charset == CHARSET_OFF && rt->charset[0] && strcmp(rt->charset, "off") != 0)
         {
             CharsetVariant cs;
@@ -1970,6 +1993,21 @@ int main(int argc, char *argv[])
     if (config.ringAtClpt > 0)
     {
         cpu_set_ring_at_clpt(config.ringAtClpt);
+    }
+    if (config.recordCode || config.recordWrites)
+    {
+        char why[512];
+        if (config.recordCode && recorder_code_start(config.recordCode, why, sizeof why) != 0)
+        {
+            fprintf(stderr, "nd100x: %s\n", why);
+            exit(1);
+        }
+        if (config.recordWrites &&
+            recorder_writes_start_spec(config.recordWrites, why, sizeof why) != 0)
+        {
+            fprintf(stderr, "nd100x: %s\n", why);
+            exit(1);
+        }
     }
 
     g_cpu_trace = config.traceEnabled;

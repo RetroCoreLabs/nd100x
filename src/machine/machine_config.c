@@ -1685,6 +1685,20 @@ bool mc_load_file(MachineConfig *cfg, const char *path, char *err, size_t errlen
                     str_copy(cfg->runtime.trace_float, MC_PATH_LEN, b == 1 ? "on" : val);
                 }
             }
+            else if (str_ieq(keyl, "record_code") || str_ieq(keyl, "record_writes"))
+            {
+                /* the recorder (src/cpu/cpu_recorder.h); off = none */
+                char *const dst = str_ieq(keyl, "record_code") ? cfg->runtime.record_code
+                                                              : cfg->runtime.record_writes;
+                if (parse_bool(val) == 0)
+                {
+                    dst[0] = '\0';
+                }
+                else
+                {
+                    str_copy(dst, MC_PATH_LEN, val);
+                }
+            }
             else if (str_ieq(keyl, "ring_at_pf") || str_ieq(keyl, "ring_at_clpt"))
             {
                 char *ep;
@@ -2416,6 +2430,14 @@ bool mc_write_file(const MachineConfig *cfg, const char *path, char *err, size_t
     if (cfg->runtime.ring_at_clpt)
     {
         fprintf(f, "ring_at_clpt = %ld\n", cfg->runtime.ring_at_clpt);
+    }
+    if (cfg->runtime.record_code[0])
+    {
+        fprintf(f, "record_code = %s\n", cfg->runtime.record_code);
+    }
+    if (cfg->runtime.record_writes[0])
+    {
+        fprintf(f, "record_writes = %s\n", cfg->runtime.record_writes);
     }
     if (cfg->runtime.drum[0])
     {

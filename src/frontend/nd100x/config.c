@@ -123,6 +123,8 @@ static struct option long_options[] = {
     {"trace-float", optional_argument, 0, 0x16A}, // --trace-float[=FILE] : log every float instruction
     {"ring-at-pf", required_argument, 0, 0x156}, // --ring-at-pf=N : instruction ring dump at the N'th page fault
     {"ring-at-clpt", required_argument, 0, 0x157}, // --ring-at-clpt=N : instruction ring dump at the N'th CLPT
+    {"record-code", required_argument, 0, 0x158},   // --record-code=FILE : see cpu_recorder.h
+    {"record-writes", required_argument, 0, 0x159}, // --record-writes=SPEC : see cpu_recorder.h
     {0, 0, 0, 0}
 };
 // clang-format on
@@ -233,6 +235,8 @@ void config_init(Config *config)
     config->monLogFile = NULL;
     config->ringAtPf = -1;
     config->ringAtClpt = -1;
+    config->recordCode = NULL;
+    config->recordWrites = NULL;
 }
 
 /* Parse a --boot argument into bootType + bootUnit.
@@ -1095,6 +1099,28 @@ bool config_parse_command_line(Config *config, int argc, char *argv[])
             }
             break;
 
+        case 0x158: /* --record-code=FILE : the code record, cpu_recorder.h */
+        case 0x159: /* --record-writes=RANGES[,LOG] : the write record, cpu_recorder.h */
+        {
+            char *const v = strdup(optarg);
+            if (!v)
+            {
+                fprintf(stderr, "Out of memory\n");
+                return false;
+            }
+            if (c == 0x158)
+            {
+                free(config->recordCode);
+                config->recordCode = v;
+            }
+            else
+            {
+                free(config->recordWrites);
+                config->recordWrites = v;
+            }
+            break;
+        }
+
         case 0x1B3: /* --mon-log=FILE : every monitor call of shell mode, in and out (ndmonlib mon_call_log.h) */
             config->monLogFile = strdup(optarg);
             if (!config->monLogFile)
@@ -1492,6 +1518,13 @@ void config_print_help(const char *prog_name)
     printf("                          ([runtime] ring_at_pf = N).\n");
     printf("           --ring-at-clpt=N Dump the instruction ring at the N'th CLPT\n");
     printf("                          ([runtime] ring_at_clpt = N).\n");
+    printf("           --record-code=FILE  Count every instruction fetch by physical address,\n");
+    printf("                          virtual address, page table and level; written to FILE\n");
+    printf("                          at the end ([runtime] record_code = FILE).\n");
+    printf("           --record-writes=RANGES[,LOG]  Log every write into the physical ranges\n");
+    printf("                          listed in the file RANGES (old, new, P, level, PCR)\n");
+    printf("                          to LOG, default RANGES.log\n");
+    printf("                          ([runtime] record_writes = RANGES[,LOG]).\n");
     printf("           --bsd-debug    Track BSD kernel-stack high-water (KSTKHW, stderr)\n");
     printf("  -t,      --trace        Enable CPU execution trace to stderr\n");
     printf("  -n N,    --max-instr=N  Stop after N instructions\n");
@@ -1573,7 +1606,8 @@ void config_print_help(const char *prog_name)
     printf("                                                    printdir, tapedir, debugger,\n");
     printf("                                                    trace, trace_nd110, trace_float,\n");
     printf("                                                    ring_at_pf,\n");
-    printf("                                                    ring_at_clpt, log, drum, cdc,\n");
+    printf("                                                    ring_at_clpt, record_code,\n");
+    printf("                                                    record_writes, log, drum, cdc,\n");
     printf("                                                    memory, shell, nd100_root, "
            "script\n");
     printf("                            [mfbus]                 enabled, size, base_page\n");

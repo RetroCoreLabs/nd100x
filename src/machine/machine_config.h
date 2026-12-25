@@ -136,6 +136,8 @@ typedef struct
     char trace_float[MC_PATH_LEN]; /* float instruction log: "" = off, "on" = stdout, else file */
     long ring_at_pf;               /* instruction ring dump at the N'th page fault; 0 = off */
     long ring_at_clpt;             /* same at the N'th CLPT; 0 = off */
+    char record_code[MC_PATH_LEN];   /* code record file (same as --record-code); "" = off */
+    char record_writes[MC_PATH_LEN]; /* write record RANGES[,LOG] (--record-writes); "" = off */
 } MC_Runtime;
 
 /* The ND-500 at the other end of the bus interface.
