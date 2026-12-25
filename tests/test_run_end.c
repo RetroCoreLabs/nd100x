@@ -1164,6 +1164,29 @@ static void binary_memory(void)
           "a block past 177777B: refused, why names it");
 }
 
+/* ---- An empty :PROG ----
+ * Lane 2 (SINTRAN III VSX/500 L on nd100x, MON lane low boot 8b, 2026-12-25): as SYSTEM,
+ * CREATE-FILE ZQEMPTY:PROG,0 and then ZQEMPTY at @ printed NO SUCH PAGE (error 22B) and @ again;
+ * nothing ran. Not measured: a :PROG shorter than its header, and an empty :BPUN. */
+static void empty_prog(const char *root)
+{
+    char path[600];
+    char why[256];
+    Nd100Loaded loaded;
+    snprintf(path, sizeof path, "%s/ZQEMPTY.PROG", root);
+    FILE *f = fopen(path, "wb");
+    check(f != NULL, "empty :PROG: made");
+    if (f == NULL)
+    {
+        return;
+    }
+    (void)fclose(f);
+    check(nd100_run_load(path, false, &loaded, why, sizeof why) == ND100_LOAD_FAILED,
+          "empty :PROG: not loaded");
+    check(strcmp(why, "NO SUCH PAGE") == 0, "empty :PROG: SINTRAN's NO SUCH PAGE (22B)");
+    (void)remove(path);
+}
+
 /* ---- LOAD-BINARY's start state (nd100_run_start_at) ----
  * SINTRAN III L07 sets the program's page-table setting at every LOAD-BINARY start, whatever the
  * program before used (NDInsight tools/sintran-segment-carver/versions/L-VSX-500/re/
@@ -1532,6 +1555,7 @@ int main(void)
     prog_one_bank_keeps_two_bank_area(root);
     mon_parameters_through_alt_page_table(root);
     mon_outputs_through_alt_page_table(root);
+    empty_prog(root);
     mon_page_table_switch_told(root);
     binary_memory();
     binary_start_state();

@@ -19,6 +19,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/stat.h>
 
 #include "cpu_types.h"
 #include "cpu_protos.h"
@@ -60,10 +61,24 @@ void nd100_run_stop_text(char *out, size_t size, const char *reason)
 #include <ndmon/mon.h> /* mon_nd100_error24, mon_nd100_program_end */
 #include <ndmon/mon_error_text.h>
 #include <ndmon/mon_file_table.h>
+#include <ndmon/mon_host_files.h> /* mon_hf_stat */
 #include <ndmon/mon_session.h>
 #include <ndmon/mon_terminal_state.h>
 #include <ndmon/mon_types.h>
 #endif
+
+/* A plain file of 0 bytes, asked through the host's file entry (a file on an entered disc image
+ * too, as ndlib_open_image reads it); false when it is not there or not plain. */
+static bool image_is_empty(const char *path)
+{
+#ifdef ND100X_WITH_NDMON
+    MonHostStat st;
+    return mon_hf_stat(path, &st) == 0 && st.exists && st.is_plain && st.size == 0u;
+#else
+    struct stat st;
+    return stat(path, &st) == 0 && S_ISREG(st.st_mode) && st.st_size == 0;
+#endif
+}
 
 bool nd100_run_can_open(const char *path, char *why, size_t whyn)
 {
@@ -116,6 +131,20 @@ Nd100LoadResult nd100_run_load(const char *path, bool verbose, Nd100Loaded *out,
      * a failed fopen (STARTADDR stays 0), so their return value cannot be
      * trusted to gate execution. Verify the file is actually readable here so
      * we never arm the CPU on a file we could not open. */
+    /* An empty :PROG: SINTRAN III's NO SUCH PAGE (error 22B), nothing loaded or reset. Lane 2,
+     * MON lane low boot 8b (2026-12-25): CREATE-FILE ZQEMPTY:PROG,0, then ZQEMPTY at @, printed
+     * NO SUCH PAGE and @ again. A :PROG shorter than its header and an empty :BPUN were not
+     * measured: they keep the answers below. */
+    const char *dot = strrchr(path, '.');
+    if (dot && strcasecmp(dot, ".prog") == 0 && image_is_empty(path))
+    {
+#ifdef ND100X_WITH_NDMON
+        (void)mon_error_text(022u, why, whyn);
+#else
+        snprintf(why, whyn, "NO SUCH PAGE");
+#endif
+        return ND100_LOAD_FAILED;
+    }
     if (!nd100_run_can_open(path, why, whyn))
     {
         return ND100_LOAD_FAILED;

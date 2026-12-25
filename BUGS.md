@@ -851,6 +851,20 @@ failed was not kept. The test does not build the clock card in (`tests/CMakeList
 waits on threads with `usleep`. Not seen again: 21 runs alone and 10 full ctests at `-j6`. If it fails again, keep
 `Testing/Temporary/LastTest.log` before another ctest.
 
+## Program loader (`src/ndmon/nd100_run.c`, `src/ndlib/load_prog.c`)
+
+### P1. A :PROG shorter than its header, and an empty :BPUN, give answers SINTRAN's were not compared with - OPEN
+
+An empty :PROG gives SINTRAN III's NO SUCH PAGE (error 22B), as lane 2 does (MON lane low boot 8b,
+2026-12-25: CREATE-FILE ZQEMPTY:PROG,0, then ZQEMPTY at @, printed NO SUCH PAGE and @ again;
+`run_end_tests` empty_prog). Two neighbours were not measured and keep nd100x's own texts:
+
+- a :PROG of 1 to 511 bytes (shorter than its 512-byte header): prog_load's "file too short" text
+  through `Could not load the :PROG file`;
+- an empty :BPUN: `Cannot open the program file: the file is empty, or the host gave no size`.
+
+Settled by: the two cases on lane 2, then the same change test first.
+
 ## Command line (`src/frontend/nd100x/nd100x.c`)
 
 ### L1. With `--config`, a `--scsiN` given on the command line is dropped without a word (fixed)
