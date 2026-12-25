@@ -34,7 +34,11 @@ typedef struct
     uint16_t t;
 } GuestMonPending;
 
-#define GUEST_MON_SLOTS 32
+/* 32 was too few for a whole boot: lane 2 boot 25 (SINTRAN III VSX/500 L, base8 pack, the RT programs and two
+ * terminals logged in) filled them all, and the answers of SERVER-ADM's two 122B calls were not traced. Each program
+ * that has given a MON keeps its slot (a program that ends with its call still waiting keeps it too), so the count
+ * grows with the programs a boot runs. 256 covers that; when they are all taken the trace still says so. */
+#define GUEST_MON_SLOTS 256
 static GuestMonPending s_pending[GUEST_MON_SLOTS];
 int g_guest_mon_pending = 0;
 
