@@ -859,8 +859,8 @@ An empty :PROG gives SINTRAN III's NO SUCH PAGE (error 22B), as lane 2 does (MON
 2026-12-25: CREATE-FILE ZQEMPTY:PROG,0, then ZQEMPTY at @, printed NO SUCH PAGE and @ again;
 `run_end_tests` empty_prog). Two neighbours were not measured and keep nd100x's own texts:
 
-- a :PROG of 1 to 511 bytes (shorter than its 512-byte header): prog_load's "file too short" text
-  through `Could not load the :PROG file`;
+- a :PROG of 1 to 511 bytes (shorter than its 512-byte header): `Could not load the :PROG file -
+  not running.` (load_prog.c only logs "header too short"; what it adds to that text was not run);
 - an empty :BPUN: `Cannot open the program file: the file is empty, or the host gave no size`.
 
 Settled by: the two cases on lane 2, then the same change test first.
