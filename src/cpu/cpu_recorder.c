@@ -344,11 +344,17 @@ static const char *skip_blanks(const char *s)
     return s;
 }
 
+/* The end of a ranges-file line: the end of the text, a comment (#) or the line break. */
+static bool is_line_end(char c)
+{
+    return c == '\0' || c == '#' || c == '\n' || c == '\r';
+}
+
 /* One line of the ranges file; 1 = a range added, 0 = empty line, -1 = error. */
 static int parse_range_line(const char *line)
 {
     const char *s = skip_blanks(line);
-    if (*s == '\0' || *s == '#' || *s == '\n' || *s == '\r')
+    if (is_line_end(*s))
     {
         return 0;
     }
@@ -363,7 +369,7 @@ static int parse_range_line(const char *line)
     {
         s = skip_blanks(s + 1);
     }
-    if (*s == '\0' || *s == '#' || *s == '\n' || *s == '\r')
+    if (is_line_end(*s))
     {
         last = first;
     }
@@ -372,7 +378,7 @@ static int parse_range_line(const char *line)
         return -1;
     }
     s = skip_blanks(s);
-    if (!(*s == '\0' || *s == '#' || *s == '\n' || *s == '\r') || last < first ||
+    if (!is_line_end(*s) || last < first ||
         s_range_count >= RECORDER_MAX_RANGES)
     {
         return -1;

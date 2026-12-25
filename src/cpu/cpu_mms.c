@@ -452,6 +452,29 @@ const char *mms_get_page_table_entry_debug_info(uint32_t p_te)
     return debug_info;
 }
 
+/* Ring 3 is the most powerful, and for ring 3 the page-table shadow memory lies over RAM: such
+ * an address is not translated. The one rule for mms_map_virtual_to_physical and the recorder. */
+static inline bool is_ring3_shadow(uint16_t pcr, uint32_t virtual_address)
+{
+    return ((pcr & 0x03u) == 3u) && mms_is_address_shadow_memory(virtual_address, false);
+}
+
+/* The page table a PCR names, with paging on: for an alternative-page-table access (use_apt)
+ * with STS page-table mode set the APT field, else the PT field; 16-page-table mode (PCR bit 2,
+ * MMS2 only) takes four bits, else two. *ptm says which mode. The one rule for
+ * mms_map_virtual_to_physical and the recorder (mms_page_table_of_pcr). */
+static inline uint32_t pcr_page_table(uint16_t pcr, bool use_apt, PageTableMode *ptm)
+{
+    const bool sixteen = ((pcr & (1u << 2u)) != 0) && (g_mms_type == MMS2);
+    *ptm = sixteen ? Sixteen : Four;
+    if ((STS_PAGE_TABLE_MODE_IS_SET) && (use_apt))
+    {
+        // AlternativePageTable - 16x or 4x
+        return sixteen ? ((pcr >> 7u) & 0xFu) : ((pcr >> 7u) & 0x03u);
+    }
+    // PageTable - 16x or 4x
+    return sixteen ? ((pcr >> 11u) & 0xFu) : ((pcr >> 9u) & 0x03u);
+}
 
 // Map virtual address to physical address
 int mms_map_virtual_to_physical(uint32_t virtual_address, AccessMode am, bool use_apt)
@@ -475,7 +498,7 @@ int mms_map_virtual_to_physical(uint32_t virtual_address, AccessMode am, bool us
     uint8_t ring = pcr & 0x03; // 2 lower bits of the PCR is the Ring the current level is using
 
     // Ring 3 is the most powerful, and for Ring 3 RAM will always be in the shadow of PageTable RAM
-    if ((ring == 3) && (mms_is_address_shadow_memory(virtual_address, false)))
+    if (is_ring3_shadow(pcr, virtual_address))
     {
         return (int)
             virtual_address; // Read/WritePhysical will handle the actual access to shadow memory
@@ -491,39 +514,9 @@ int mms_map_virtual_to_physical(uint32_t virtual_address, AccessMode am, bool us
     uint32_t dip = virtual_address & 0x3FF;        // lower 10 bits - Displacement
     uint32_t vpn = (virtual_address >> 10) & 0x3F; // upper 6 bits - Virtual Page number
 
-    PageTableMode ptm = Four; // Default to four page tables
-
     // Find PageTable Number and identify if we have the optional 16 page-table mode
-    if ((STS_PAGE_TABLE_MODE_IS_SET) && (use_apt))
-    {
-        if ((pcr & (1 << 2)) != 0 && (g_mms_type == MMS2))
-        {
-            // Sixteen page table mode
-            page_table = (pcr >> 7) & 0xF; // AlternativePageTable - 16x
-            ptm = Sixteen;
-        }
-        else
-        {
-            // Four page table mode
-            page_table = (pcr >> 7) & 0x03; // AlternativePageTable - 4x
-            ptm = Four;
-        }
-    }
-    else
-    {
-        if ((pcr & (1 << 2)) != 0 && (g_mms_type == MMS2))
-        {
-            // Sixteen page table mode
-            page_table = (pcr >> 11) & 0xF; // PageTable - 16x
-            ptm = Sixteen;
-        }
-        else
-        {
-            // Four page table mode
-            page_table = (pcr >> 9) & 0x03; // PageTable - 4x
-            ptm = Four;
-        }
-    }
+    PageTableMode ptm = Four;
+    page_table = pcr_page_table(pcr, use_apt, &ptm);
 
     /* no debug trace */
 
@@ -939,22 +932,13 @@ int mms_read_indirect_virtual_memory(uint32_t virtual_address, bool use_apt)
     return mms_read_physical_memory(pa, false);
 }
 
-// Fetch from virtual memory
-int mms_fetch_virtual_memory(uint32_t virtual_address, bool use_apt)
+/* An instruction fetch: translate, then read; the physical address read goes to *out_pa (-1
+ * when the translation refused, and then the word is 0). The one body of
+ * mms_fetch_virtual_memory and mms_fetch_virtual_memory_at; inline so the plain fetch costs
+ * nothing for the out parameter. */
+static inline int fetch_virtual(uint32_t virtual_address, bool use_apt, int *out_pa)
 {
-    int pa = mms_map_virtual_to_physical(virtual_address, FETCH, use_apt);
-    if (pa == -1)
-    {
-        return 0;
-    }
-    return mms_read_physical_memory(pa, false);
-}
-
-/* The same fetch as mms_fetch_virtual_memory, and the physical address it read; *out_pa = -1
- * when the translation refused. For the code record (cpu_recorder.c). */
-int mms_fetch_virtual_memory_at(uint32_t virtual_address, bool use_apt, int *out_pa)
-{
-    int pa = mms_map_virtual_to_physical(virtual_address, FETCH, use_apt);
+    const int pa = mms_map_virtual_to_physical(virtual_address, FETCH, use_apt);
     *out_pa = pa;
     if (pa == -1)
     {
@@ -963,22 +947,30 @@ int mms_fetch_virtual_memory_at(uint32_t virtual_address, bool use_apt, int *out
     return mms_read_physical_memory(pa, false);
 }
 
-/* The page table the PCR names, by the rule of mms_map_virtual_to_physical: for an
- * alternative-page-table access (use_apt) with STS bit 0 set the APT field, else the PT field;
- * 16-page-table mode (PCR bit 2, MMS2) takes four bits, else two. -1 when paging is off.
- * Only reads; for the recorder. */
+// Fetch from virtual memory
+int mms_fetch_virtual_memory(uint32_t virtual_address, bool use_apt)
+{
+    int pa = -1;
+    return fetch_virtual(virtual_address, use_apt, &pa);
+}
+
+/* The same fetch as mms_fetch_virtual_memory, and the physical address it read; *out_pa = -1
+ * when the translation refused. For the code record (cpu_recorder.c). */
+int mms_fetch_virtual_memory_at(uint32_t virtual_address, bool use_apt, int *out_pa)
+{
+    return fetch_virtual(virtual_address, use_apt, out_pa);
+}
+
+/* The page table the PCR names, by the rule of mms_map_virtual_to_physical (pcr_page_table);
+ * -1 when paging is off. Only reads; for the recorder. */
 int mms_page_table_of_pcr(uint16_t pcr, bool use_apt)
 {
     if (!STS_PAGING_ON_IS_SET)
     {
         return -1;
     }
-    const bool sixteen = ((pcr & (1u << 2u)) != 0) && (g_mms_type == MMS2);
-    if (STS_PAGE_TABLE_MODE_IS_SET && use_apt)
-    {
-        return sixteen ? ((pcr >> 7u) & 0xFu) : ((pcr >> 7u) & 0x03u);
-    }
-    return sixteen ? ((pcr >> 11u) & 0xFu) : ((pcr >> 9u) & 0x03u);
+    PageTableMode ptm = Four;
+    return (int)pcr_page_table(pcr, use_apt, &ptm);
 }
 
 /* The page table an instruction fetch at virtual_address uses on the current level, by the
@@ -987,7 +979,7 @@ int mms_page_table_of_pcr(uint16_t pcr, bool use_apt)
 int mms_page_table_for_fetch(uint32_t virtual_address)
 {
     const uint16_t pcr = g_reg->reg_PCR[CURR_LEVEL];
-    if (((pcr & 0x03u) == 3u) && mms_is_address_shadow_memory(virtual_address & 0xFFFFu, false))
+    if (is_ring3_shadow(pcr, virtual_address & 0xFFFFu))
     {
         return -1;
     }
@@ -1452,6 +1444,44 @@ static void nd_ecc_read_detect(int physical_address)
     cpu_interrupt(14, 1 << 8); // PTY - MEMORY_PARITY_ERROR bit 8
 }
 
+/* Where a CPU read of a physical address lands. */
+typedef enum
+{
+    PHYS_SHADOW,  // the page-table shadow memory (mms_read)
+    PHYS_BANK,    // a memory bank with its own read (*bank_out set)
+    PHYS_OUTSIDE, // outside memory
+    PHYS_RAM,     // local RAM, g_volatile_memory
+} PhysPlace;
+
+/* The checks of the read path, without its actions (no watchpoint, no ECC, no out-of-range
+ * handling): the one rule for mms_read_physical_memory and the write record's peek_physical.
+ * The order matters: the shadow memory first, then a bank, which can sit ABOVE g_nd_memsize
+ * because it is not local RAM (an MPM-5 window on the shared MFbus pool answers from ITS
+ * store), then the bounds. */
+static inline PhysPlace phys_place(int physical_address, bool privileged,
+                                   const NdMemoryBank **bank_out)
+{
+    if (mms_is_address_shadow_memory(physical_address, privileged))
+    {
+        return PHYS_SHADOW;
+    }
+    if (physical_address < 0)
+    {
+        return PHYS_OUTSIDE;
+    }
+    const NdMemoryBank *bank = mms_memory_bank_lookup((uint32_t)physical_address);
+    if (bank != NULL && bank->read != NULL)
+    {
+        *bank_out = bank;
+        return PHYS_BANK;
+    }
+    if ((uint32_t)physical_address >= g_nd_memsize)
+    {
+        return PHYS_OUTSIDE;
+    }
+    return PHYS_RAM;
+}
+
 // Read from physical memory
 int mms_read_physical_memory(int physical_address, bool privileged)
 {
@@ -1468,31 +1498,20 @@ int mms_read_physical_memory(int physical_address, bool privileged)
     }
 #endif
 
-    if (mms_is_address_shadow_memory(physical_address, privileged))
+    const NdMemoryBank *bank = NULL;
+    switch (phys_place(physical_address, privileged, &bank))
     {
-        int tmp = mms_read(physical_address);
-        return tmp;
-    }
-
-    /* A bank backed by something other than local RAM - an MPM-5 window on the
-     * shared MFbus pool - answers from ITS store, and can sit ABOVE g_nd_memsize
-     * because it is not local RAM at all. Checked before the bounds test for
-     * exactly that reason. No ECC: only LOCAL memory (KMECCR) carries the
-     * error-correction network, which is what the SINTRAN probe is detecting. */
-    if (physical_address >= 0)
-    {
-        const NdMemoryBank *bank = mms_memory_bank_lookup((uint32_t)physical_address);
-        if (bank != NULL && bank->read != NULL)
-        {
-            return bank->read(bank->ctx, (uint32_t)physical_address - bank->start_word);
-        }
-    }
-
-    // Check memory bounds
-    if (((uint32_t)physical_address >= g_nd_memsize) || (physical_address < 0))
-    {
+    case PHYS_SHADOW:
+        return mms_read(physical_address);
+    case PHYS_BANK:
+        return bank->read(bank->ctx, (uint32_t)physical_address - bank->start_word);
+    case PHYS_OUTSIDE:
         mms_handle_memory_out_of_range(physical_address);
         return 0x00;
+    case PHYS_RAM:
+        /* fall through */
+    default:
+        break;
     }
 
     nd_ecc_read_detect(physical_address);
@@ -1533,20 +1552,20 @@ int mms_dma_read_physical_memory(int physical_address)
  * may act) or an address outside memory. For the write record. */
 static int32_t peek_physical(int physical_address, bool privileged)
 {
-    if (mms_is_address_shadow_memory(physical_address, privileged))
+    const NdMemoryBank *bank = NULL;
+    switch (phys_place(physical_address, privileged, &bank))
     {
+    case PHYS_SHADOW:
         return mms_read(physical_address);
-    }
-    const NdMemoryBank *bank = mms_memory_bank_lookup((uint32_t)physical_address);
-    if (bank != NULL && bank->read != NULL)
-    {
+    case PHYS_RAM:
+        return g_volatile_memory.n_Array[physical_address];
+    case PHYS_BANK:
+        /* fall through */
+    case PHYS_OUTSIDE:
+        /* fall through */
+    default:
         return -1;
     }
-    if ((uint32_t)physical_address >= g_nd_memsize)
-    {
-        return -1;
-    }
-    return g_volatile_memory.n_Array[physical_address];
 }
 
 /* A write into a range of the write record: the old word, the write itself (this function
@@ -1783,10 +1802,9 @@ static int dbg_map_virtual_to_physical(uint32_t virtual_address, bool use_apt, i
 
     int level = (pil >= 0 && pil <= 15) ? pil : CURR_LEVEL;
     uint16_t pcr = g_reg->reg_PCR[level];
-    uint8_t ring = pcr & 0x03;
 
-    // Ring 3 shadow RAM access (same check as mapVirtualToPhysical)
-    if ((ring == 3) && (mms_is_address_shadow_memory(virtual_address, false)))
+    // Ring 3 shadow RAM access (the same helper as mms_map_virtual_to_physical)
+    if (is_ring3_shadow(pcr, virtual_address))
     {
         return (int)virtual_address;
     }
