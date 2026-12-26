@@ -372,12 +372,39 @@ and in `docs/GATEWAY-PROTOCOL.md`.
 
 ## 8. RISC-V Linux (Milk-V Duo)
 
-A static, musl-linked RISC-V 64 build for tiny Linux boards. Tested on the
+A RISC-V 64 build for tiny Linux boards with a musl system. Tested on the
 Milk-V Duo (CV1800B, T-Head C906, 64 MB RAM). The debugger is compiled out
 and the floppy-database download is a stub on this target.
 
-1. Get the Milk-V `host-tools` toolchain. It must be the musl toolchain
-   from Milk-V; the distro packages `gcc-riscv64-linux-gnu` and
+1. Build:
+
+   ```bash
+   make riscv                              # Debug
+   make riscv RISCV_BUILD_TYPE=Release     # optimised, as in the releases
+   ```
+
+   Output: `build_riscv/bin/nd100x`, built with `-march=rv64gc -mabi=lp64d`.
+   nd100x's own libraries are linked in; musl's `libc.so` is used from the
+   board.
+
+   `make riscv` uses the Milk-V compiler on this machine if it finds one that
+   runs, and Docker if not. It prints which one it took.
+
+   | Target | Compiler |
+   |---|---|
+   | `make riscv` | local if installed, otherwise Docker |
+   | `make riscv-docker` | always Docker |
+   | `make riscv-local` | always local; stops if the compiler is missing |
+
+2. With Docker, only `make` and Docker are needed. `docker/riscv/Dockerfile`
+   makes the image `nd100x-riscv-build` with the compiler, cmake and QEMU. The
+   first build downloads the 881 MB compiler archive, checks its SHA-256 and
+   keeps the result; later builds reuse it. The image holds only tools: the
+   working tree is mounted into the container, and the files made there belong
+   to the user who ran `make`. The image is x86_64, because the compiler is.
+
+3. With a local compiler, unpack Milk-V's `host-tools`. It must be this musl
+   toolchain; the distro packages `gcc-riscv64-linux-gnu` and
    `gcc-riscv64-unknown-elf` compile the code but produce binaries the Duo's
    musl userspace cannot run.
 
@@ -387,27 +414,10 @@ and the floppy-database download is a stub on this target.
    tar xf host-tools.tar.gz
    ```
 
-   The compiler is then at
+   `make riscv` looks for
    `$HOME/milkv/host-tools/gcc/riscv64-linux-musl-x86_64/bin/riscv64-unknown-linux-musl-gcc`.
-   The source of the tarball is https://github.com/milkv-duo/host-tools.
-
-2. Point the build at it. `riscv64-toolchain.cmake` reads the environment
-   variable `MILKV_HOST_TOOLS` and falls back to `$HOME/milkv/host-tools`,
-   so with the layout above nothing needs to be set. Otherwise:
-
-   ```bash
-   export MILKV_HOST_TOOLS=/path/to/host-tools
-   ```
-
-3. Build:
-
-   ```bash
-   make riscv
-   ```
-
-   Output: `build_riscv/bin/nd100x`, built with `-march=rv64gc -mabi=lp64d`
-   and static linking. `RISCV_BUILD_TYPE` selects the CMake build type (the
-   Makefile prints the one in use). Direct CMake equivalent:
+   If `host-tools` is somewhere else, set `MILKV_HOST_TOOLS` to its path. Direct
+   CMake equivalent:
 
    ```bash
    cmake -B build_riscv -S . -DBUILD_RISCV=ON \
@@ -416,7 +426,21 @@ and the floppy-database download is a stub on this target.
    cmake --build build_riscv
    ```
 
-4. Deploy to the board (the Duo's USB network address is `192.168.42.1` by
+4. Test under QEMU, without a board:
+
+   ```bash
+   make riscv-test RISCV_BUILD_TYPE=Release        # start, options, console, FPP
+   make riscv-test-boot RISCV_BUILD_TYPE=Release   # boot SINTRAN and log in (minutes)
+   ```
+
+   Both build first, then run `tests/riscv/run_tests.sh` in the Docker image,
+   also after a local build. QEMU's user mode runs the RISC-V program directly
+   on the PC's Linux kernel, so no RISC-V Linux image is needed. This checks the
+   compiled code, on QEMU's model of the C906 core, and the musl library. It
+   does not check the Duo's kernel, its 64 MB of memory or its speed; those need
+   the board.
+
+5. Deploy to the board (the Duo's USB network address is `192.168.42.1` by
    default):
 
    ```bash
@@ -454,6 +478,7 @@ Environment variables understood by the Makefile (see `make help`):
 | `BOOT_TYPE`, `IMAGE_FILE`, `START_ADDR`, `VERBOSE=1`, `DEBUGGER=1`, `DISASM=1` | options for `make run` |
 | `SMD0_IMAGE`, `WD0_IMAGE`, `FLOPPY_IMAGE` | images for `make boot-smd`, `make boot-wd`, `make boot-floppy` |
 | `MILKV_HOST_TOOLS`, `RISCV_BUILD_TYPE` | RISC-V toolchain root and build type |
+| `RISCV_IMAGE`, `RISCV_IMAGE_PREBUILT=1` | name of the RISC-V Docker image; use it as it is, without `docker build` |
 
 Other targets: `make dap-tools` builds the libdap test tools
 (`dap_debugger`, `dap_mock_server`; Linux only), `make retroterm-build`

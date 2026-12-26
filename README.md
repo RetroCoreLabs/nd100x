@@ -640,7 +640,7 @@ Pre-built binaries for Linux, Windows, macOS, and RISC-V (Milk-V Duo) are produc
 |----------|--------|----------------|
 | `nd100x-linux-x64.tar.gz` | Linux x86_64 (glibc 2.35+) | `ubuntu-22.04`, apt-installed `build-essential cmake libcurl4-openssl-dev libncurses-dev`, `make release` |
 | `nd100x-linux-arm64.tar.gz` | Linux aarch64 (glibc 2.35+) | `ubuntu-22.04-arm` (GitHub-hosted ARM runner), same toolchain as x64 |
-| `nd100x-linux-riscv64.tar.gz` | RISC-V 64 Linux musl (Milk-V Duo, CV1800B/C906) | `ubuntu-22.04` cross-compile using Milk-V's `host-tools` toolchain (`riscv64-unknown-linux-musl-gcc`, `-march=rv64gc -mabi=lp64d`); smoke-tested with `qemu-user-static` |
+| `nd100x-linux-riscv64.tar.gz` | RISC-V 64 Linux musl (Milk-V Duo, CV1800B/C906) | `ubuntu-22.04`, cross-compiled in the Docker image from `docker/riscv/Dockerfile` with Milk-V's `host-tools` toolchain (`riscv64-unknown-linux-musl-gcc`, `-march=rv64gc -mabi=lp64d`); tested under QEMU with `make riscv-test` |
 | `nd100x-windows-x64.zip` | Windows 64-bit | `windows-latest`, MSYS2 MINGW64 (`mingw-w64-x86_64-gcc` + `ninja`), `make release` |
 | `nd100x-macos-arm64.tar.gz` | macOS Apple Silicon | `macos-latest`, Homebrew cmake, `make release` |
 | `SHA256SUMS.txt` | All of the above | `sha256sum` over every release artifact — verify with `sha256sum -c SHA256SUMS.txt` |

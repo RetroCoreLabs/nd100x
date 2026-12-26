@@ -406,16 +406,15 @@ jobs:
           if-no-files-found: error
 
   build-riscv:
-    # Cross-compile for the Milk-V Duo (CV1800B, T-Head C906, musl userspace).
-    # We must use Milk-V's prebuilt musl toolchain — apt's gcc-riscv64-linux-gnu
-    # links against glibc and produces binaries the Duo's musl rootfs can't run.
+    # Cross-compile for the Milk-V Duo (CV1800B, T-Head C906, musl userspace), in
+    # the image from docker/riscv/Dockerfile: the same compiler, cmake and QEMU
+    # that `make riscv` uses on a developer's machine.
     name: Build linux-riscv64 (Milk-V Duo)
     runs-on: ubuntu-22.04
     env:
-      # Canonical sophon mirror. Keying the cache on this URL means a URL bump
-      # automatically invalidates stale toolchains.
-      MILKV_HOST_TOOLS_URL: https://sophon-file.sophon.cn/sophon-prod-s3/drive/23/03/07/16/host-tools.tar.gz
-      MILKV_HOST_TOOLS_DIR: ${{ github.workspace }}/.milkv/host-tools
+      RISCV_IMAGE: nd100x-riscv-build
+      RISCV_IMAGE_PREBUILT: 1     # built by the step below, not by make
+      RISCV_BUILD_TYPE: Release
 
     steps:
       - name: Checkout (without submodules)
@@ -423,45 +422,6 @@ jobs:
         with:
           submodules: false
           fetch-depth: 0
-
-      - name: Install host build dependencies
-        env:
-          DEBIAN_FRONTEND: noninteractive
-        run: |
-          sudo apt-get update
-          # cmake + build-essential for the host-side mkptypes tool;
-          # qemu-user-static + binfmt-support to smoke-test the cross-built ELF.
-          sudo apt-get install -y --no-install-recommends \
-            build-essential \
-            cmake \
-            file \
-            binutils \
-            qemu-user-static \
-            binfmt-support
-
-      - name: Cache Milk-V host-tools toolchain
-        id: milkv-cache
-        uses: actions/cache@v4
-        with:
-          path: ${{ env.MILKV_HOST_TOOLS_DIR }}
-          # Hash the URL so a future URL bump invalidates the cache.
-          key: milkv-host-tools-${{ hashFiles('.github/workflows/build-release.yml') }}-v1
-
-      - name: Download Milk-V host-tools (cache miss)
-        if: steps.milkv-cache.outputs.cache-hit != 'true'
-        run: |
-          set -euo pipefail
-          mkdir -p "${MILKV_HOST_TOOLS_DIR}"
-          cd "${MILKV_HOST_TOOLS_DIR}"
-          echo "Downloading ${MILKV_HOST_TOOLS_URL} (~840 MB)..."
-          # --retry to survive transient sophon-file flakiness; -L for redirects.
-          curl -fSL --retry 5 --retry-delay 10 \
-            -o host-tools.tar.gz "${MILKV_HOST_TOOLS_URL}"
-          # Tarball expands to a top-level host-tools/ dir — strip it so our
-          # MILKV_HOST_TOOLS points directly at the tree the toolchain expects.
-          tar -xzf host-tools.tar.gz --strip-components=1
-          rm host-tools.tar.gz
-          ls gcc/riscv64-linux-musl-x86_64/bin/riscv64-unknown-linux-musl-gcc
 
       - name: Initialise submodules
         run: |
@@ -476,44 +436,30 @@ jobs:
             external/Musashi \
             external/nd500x
 
-      - name: Show toolchain versions
-        run: |
-          export PATH="${MILKV_HOST_TOOLS_DIR}/gcc/riscv64-linux-musl-x86_64/bin:$PATH"
-          riscv64-unknown-linux-musl-gcc --version | head -1
-          cmake --version | head -1
+      # Third-party actions are pinned to a commit: a tag can be moved.
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+
+      # The finished image layers are kept in GitHub's cache, so the 881 MB compiler
+      # archive is only downloaded when docker/riscv/Dockerfile changes or the cache
+      # has expired. Only main writes: branches, pull requests and tags can all read
+      # main's cache, while a copy written by one of them is no use to the others and
+      # takes room from the repository's cache limit.
+      - name: Build the RISC-V compiler image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: docker/riscv
+          platforms: linux/amd64
+          tags: ${{ env.RISCV_IMAGE }}
+          load: true
+          cache-from: type=gha,scope=riscv
+          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,scope=riscv' || '' }}
 
       - name: Build release (RISC-V)
-        env:
-          MILKV_HOST_TOOLS: ${{ env.MILKV_HOST_TOOLS_DIR }}
-          RISCV_BUILD_TYPE: Release
-        run: make riscv
+        run: make riscv-docker
 
-      - name: Inspect built ELF
-        run: |
-          set -euo pipefail
-          BIN=build_riscv/bin/nd100x
-          file "$BIN"
-          readelf -h "$BIN"
-          # Sanity-check: must be RISC-V and statically/musl-linked.
-          file "$BIN" | grep -q "RISC-V" || { echo "::error::not a RISC-V ELF"; exit 1; }
-
-      - name: QEMU user-mode smoke test
-        # User-mode emulation can't boot the ND-100 (needs disk images and a
-        # console), but it CAN exercise process startup, dynamic loader, and
-        # arg parsing — enough to catch a broken cross-build.
-        run: |
-          set -euo pipefail
-          BIN=build_riscv/bin/nd100x
-          echo "=== qemu-riscv64-static --help ==="
-          # --help exits non-zero in this codebase (usage prints then exit 1),
-          # so just ensure it runs without segfaulting.
-          qemu-riscv64-static "$BIN" --help || true
-          # If the binary is dynamically linked against musl, qemu needs to find
-          # the loader. The Milk-V toolchain's sysroot ships it; point QEMU at it.
-          export QEMU_LD_PREFIX="${MILKV_HOST_TOOLS_DIR}/gcc/riscv64-linux-musl-x86_64/sysroot"
-          qemu-riscv64-static "$BIN" --help > /tmp/help.out 2>&1 || true
-          head -20 /tmp/help.out || true
-          echo "smoke test completed"
+      - name: Test the binary under QEMU
+        run: make riscv-test
 
       - name: Stage RISC-V artifact
         run: |
@@ -525,8 +471,6 @@ jobs:
           cp LICENSE   "$STAGE/" 2>/dev/null || true
           echo "=== Staged contents ==="
           ls -la "$STAGE"
-          echo "=== file ==="
-          file "$STAGE/nd100x"
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4

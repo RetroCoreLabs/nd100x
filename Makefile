@@ -83,6 +83,21 @@ MILKV_RISCV_BIN  := $(MILKV_HOST_TOOLS)/gcc/riscv64-linux-musl-x86_64/bin
 # RISCV_BUILD_TYPE=Release for optimised release artifacts.
 RISCV_BUILD_TYPE ?= Debug
 
+# Docker image with the RISC-V compiler and QEMU, made from docker/riscv/Dockerfile.
+# RISCV_IMAGE_PREBUILT=1: the image is already there, do not run docker build (the
+# GitHub workflow builds it in a step of its own, to keep it in GitHub's cache).
+RISCV_IMAGE ?= nd100x-riscv-build
+RISCV_IMAGE_PREBUILT ?= 0
+
+# Run a command in that image, on this working tree.
+#   --user        files made in the tree belong to the caller, not to root
+#   same path     the tree is mounted under its own path, so the paths in the CMake
+#                 cache and the debug information are right outside the container too
+#   HOME=/tmp     the caller has no home folder inside the image
+RISCV_DOCKER_RUN = docker run --rm --init --platform linux/amd64 \
+	--user "$$(id -u):$$(id -g)" -e HOME=/tmp \
+	-v "$(CURDIR):$(CURDIR)" -w "$(CURDIR)" $(RISCV_IMAGE)
+
 # Check for RISC-V specific dependencies
 .PHONY: check-riscv-deps
 check-riscv-deps:
@@ -145,7 +160,7 @@ ts-compile:
 		echo "TypeScript not available, using pre-compiled JS files."; \
 	fi
 
-.PHONY: debug release sanitize wasm wasm-run wasm-glass wasm-glass-run riscv clean install run help gateway-install gateway gateway-run gateway-test gateway-test-wasm wasm-glass-gateway test submodules boot-smd boot-wd boot-floppy
+.PHONY: debug release sanitize wasm wasm-run wasm-glass wasm-glass-run riscv riscv-local riscv-docker riscv-image riscv-test riscv-test-boot clean install run help gateway-install gateway gateway-run gateway-test gateway-test-wasm wasm-glass-gateway test submodules boot-smd boot-wd boot-floppy
 
 debug: check-deps mkptypes
 	@echo "Building debug version..."
@@ -257,10 +272,51 @@ wasm-glass-run: wasm-glass
 	@echo "Starting HTTP server for glassmorphism WASM build..."
 	cd $(BUILD_DIR_WASM_GLASS)/bin && node $(CURDIR)/tools/serve-coop.mjs 8000
 
-riscv: check-riscv-deps mkptypes
+# RISC-V: with the compiler on this machine when there is one that runs, otherwise in
+# Docker. riscv-local and riscv-docker pick one by name.
+riscv:
+	@if "$(MILKV_RISCV_BIN)/riscv64-unknown-linux-musl-gcc" --version >/dev/null 2>&1; then \
+		echo "RISC-V: using the compiler in $(MILKV_HOST_TOOLS)"; \
+		$(MAKE) riscv-local; \
+	else \
+		echo "RISC-V: no compiler in $(MILKV_HOST_TOOLS), building in Docker"; \
+		$(MAKE) riscv-docker; \
+	fi
+
+riscv-image:
+ifneq ($(RISCV_IMAGE_PREBUILT),1)
+	@command -v docker >/dev/null 2>&1 || { \
+		echo "Error: docker not found. Install Docker, or install the Milk-V host-tools"; \
+		echo "and set MILKV_HOST_TOOLS to their root (docs/HOWTO_BUILD.md, section 8)."; \
+		exit 1; }
+	@echo "RISC-V image $(RISCV_IMAGE) (the first time downloads 881 MB)..."
+	docker build --platform linux/amd64 -t $(RISCV_IMAGE) docker/riscv
+endif
+
+# The same recipe as a local build, run inside the image.
+riscv-docker: riscv-image
+	$(RISCV_DOCKER_RUN) make riscv-local RISCV_BUILD_TYPE=$(RISCV_BUILD_TYPE)
+
+# Run the RISC-V binary under QEMU. Always in the image: that is where QEMU is.
+riscv-test: riscv riscv-image
+	$(RISCV_DOCKER_RUN) tests/riscv/run_tests.sh
+
+riscv-test-boot: riscv riscv-image
+	$(RISCV_DOCKER_RUN) tests/riscv/run_tests.sh boot
+
+riscv-local: check-riscv-deps mkptypes
 	@echo "Building RISC-V Linux version ($(RISCV_BUILD_TYPE)) for Milk-V Duo..."
 	@echo "  MILKV_HOST_TOOLS = $(MILKV_HOST_TOOLS)"
 	@mkdir -p $(BUILD_DIR_RISCV)
+
+	@# The CMake cache holds the compiler's path. After a change between the local
+	@# compiler and the Docker one it is wrong, so CMake has to configure afresh.
+	@if [ -f $(BUILD_DIR_RISCV)/CMakeCache.txt ] && \
+	    [ "$$(cat $(BUILD_DIR_RISCV)/toolchain-root.txt 2>/dev/null)" != "$(MILKV_HOST_TOOLS)" ]; then \
+		echo "Compiler location changed: configuring $(BUILD_DIR_RISCV) afresh"; \
+		rm -rf $(BUILD_DIR_RISCV)/CMakeCache.txt $(BUILD_DIR_RISCV)/CMakeFiles; \
+	fi
+	@echo "$(MILKV_HOST_TOOLS)" > $(BUILD_DIR_RISCV)/toolchain-root.txt
 
 	@# Configure. PATH and MILKV_HOST_TOOLS are exported so the toolchain
 	@# file picks the right compiler.
@@ -435,8 +491,12 @@ help:
 	@echo "  wasm-glass    - Build WebAssembly version (glassmorphism UI)"
 	@echo "  wasm-glass-run - Build and serve glassmorphism WASM version"
 	@echo "  riscv         - Build RISC-V Linux version with DAP support"
-	@echo "                  (Requires the Milk-V host-tools; set MILKV_HOST_TOOLS to its"
-	@echo "                   root if it is not at \$$HOME/milkv/host-tools)"
+	@echo "                  (Uses the Milk-V compiler in MILKV_HOST_TOOLS, default"
+	@echo "                   \$$HOME/milkv/host-tools, when it is there; otherwise Docker)"
+	@echo "  riscv-local   - The same, always with the compiler on this machine"
+	@echo "  riscv-docker  - The same, always in Docker"
+	@echo "  riscv-test    - Build, then run the RISC-V binary's tests under QEMU (Docker)"
+	@echo "  riscv-test-boot - Build, then boot SINTRAN on it under QEMU (Docker, minutes)"
 	@echo "  dap-tools     - Build with DAP tools (dap_debugger and dap_mock_server)"
 	@echo "                  (Requires libdap)"
 	@echo "  gateway-install - Install gateway server dependencies (npm)"
