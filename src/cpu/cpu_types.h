@@ -1698,7 +1698,8 @@ bool mms_update_page_table_entry(uint32_t, uint32_t, PageTableMode, uint32_t);
 
 /**
  * @brief MON 33B AltPageTable (on) or MON 34B NormalPageTable (off) for a program run without
- * SINTRAN: on sets the PCR APT field of the current level to 2 and status bit 0 (PTM) to 1;
+ * SINTRAN: on sets the PCR APT field of the current level to 2 and leaves status bit 0 (PTM) as it
+ * is (measured on lane 2, against the manual's text; see cpu_mms.c);
  * off sets the APT field equal to the PT field. Sources in cpu_mms.c.
  * @param on true for MON 33B, false for MON 34B.
  */
