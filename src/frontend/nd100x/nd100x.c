@@ -456,6 +456,17 @@ static void machine_before_init(void *context)
     }
 }
 
+// Change how stdout is buffered (_IONBF or _IOLBF) without losing text already printed.
+// C11 7.21.5.6 allows setvbuf() only before any other operation on the stream. musl (the RISC-V
+// build) drops the text still in the buffer when stdout is a file or a pipe; measured under QEMU:
+// the "CPU: ..." line of -v was lost. So the text is written out first.
+static void stdout_set_buffering(int mode)
+{
+    // Results not used: if either call fails the output goes on with the old buffering.
+    (void)fflush(stdout);
+    (void)setvbuf(stdout, NULL, mode, 0);
+}
+
 void initialize(void)
 {
     srand(time(NULL)); /* Generate PRNG Seed */
@@ -476,7 +487,7 @@ void initialize(void)
     if (config.pipeMode)
     {
         kbd_set_pipe_mode(true);
-        setvbuf(stdout, NULL, _IONBF, 0);
+        stdout_set_buffering(_IONBF);
     }
 #endif
 
@@ -681,7 +692,7 @@ void initialize(void)
 
     /* Direct input/output enabled */
     ndlib_setcbreak();
-    setvbuf(stdout, NULL, _IONBF, 0);
+    stdout_set_buffering(_IONBF);
 }
 
 
@@ -2249,7 +2260,7 @@ int main(int argc, char *argv[])
         // (echo + line editing), the same way the nd500x monitor does. Restore
         // cbreak afterwards is unnecessary because we exit right after.
         ndlib_unsetcbreak();
-        setvbuf(stdout, NULL, _IOLBF, 0);
+        stdout_set_buffering(_IOLBF);
         printf("\n=== ND-100 Interactive Shell Mode ===\n");
         nd100x_shell_set_radix((nd_radix)config.consoleRadix);
         // Shell mode, and only shell mode: the program runs with no SINTRAN, so its MON
@@ -2285,7 +2296,7 @@ int main(int argc, char *argv[])
             // menu and telnet plumbing. When the program has ended the shell
             // goes on (nd100x_shell_continue).
             ndlib_setcbreak();
-            setvbuf(stdout, NULL, _IONBF, 0);
+            stdout_set_buffering(_IONBF);
             // (fall through - do NOT return)
         }
         else
@@ -2364,7 +2375,7 @@ int main(int argc, char *argv[])
                 break;
             }
             ndlib_unsetcbreak();
-            setvbuf(stdout, NULL, _IOLBF, 0);
+            stdout_set_buffering(_IOLBF);
             // SINTRAN III gives CR LF before its "@" after every program, also when the program
             // ended its own last line: then an empty line shows (lane 2, nd-lang
             // docs/measurements/shell-mode-oracle-2026-12-11.md section 6: "98.750\r\n@" after a
@@ -2381,7 +2392,7 @@ int main(int argc, char *argv[])
                 break;
             }
             ndlib_setcbreak();
-            setvbuf(stdout, NULL, _IONBF, 0);
+            stdout_set_buffering(_IONBF);
         }
     }
     else
