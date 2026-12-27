@@ -501,6 +501,47 @@ originals: if the board no longer starts, `boot.sd` has to be put back with a ca
   `cv180x_clock_cooling.ko`, which is the temperature protection. This alone gives
   about 3 MB.
 
+**HDLC link to another machine.** HDLC over TCP works on the Duo with the same
+`--hdlc` option as on a PC. The Duo waits for the connection on a port, the PC
+connects to it. SINTRAN K has XMSG ready to use; its disc is packed in the
+repository and is 79 MB unpacked:
+
+```bash
+bunzip2 -kc images/BIGDISK0-K-100.IMG.bz2 > build_riscv/K.IMG
+scp -O build_riscv/K.IMG root@192.168.42.1:nd/
+
+# On the Duo; start this one first
+ssh -t root@192.168.42.1 'cd nd && ./nd100x --boot=smd --smd0=K.IMG --cputype=ND100CX --hdlc=1:4799'
+
+# On the PC, in another terminal
+build/bin/nd100x --boot=smd --smd0=build_riscv/K.IMG --cputype=ND100CX --hdlc=1:192.168.42.1:4799
+```
+
+When both show `SINTRAN III RUNNING`, wait about a minute for the start-up jobs. Then
+log in on both as `SYSTEM` with an empty password, and type on both:
+
+```
+XMSG-COMMAND
+START-LINK,1360,,,-1,,
+LIST-LINK,,,,
+```
+
+The link is up when `LIST-LINK` shows state `Run`. Measured 27-DEC-2026, Duo with ION
+set to 0, default 4 MB `--memory`, connected to the PC by USB:
+
+| | Duo | PC |
+|---|---|---|
+| `RUNNING` after | 42 s | 23 s |
+| Link state, 11 s after `START-LINK` | `Run` | `Run` |
+| Link state, 34 s after `START-LINK` | `Run` | `Run` |
+| Frames sent again (`Retry`) | 0 | 0 |
+| Bad frames received (`RXBad`) | 0 | 0 |
+| Data frames sent (`TXData`) | 0 | 0 |
+
+`TXData` 0 means only the link's own traffic has been tested, not messages or file
+copies; the speed of the link was not measured. Both machines ran the same disc, so
+both had system number 100. A real HDLC line on the Duo has not been tested.
+
 Milk-V documentation: https://milkv.io/docs/duo/getting-started and
 https://github.com/milkv-duo.
 
