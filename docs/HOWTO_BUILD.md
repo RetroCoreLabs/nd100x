@@ -440,28 +440,66 @@ and the floppy-database download is a stub on this target.
    does not check the Duo's kernel, its 64 MB of memory or its speed; those need
    the board.
 
-5. Deploy to the board (the Duo's USB network address is `192.168.42.1` by
-   default):
+5. Copy to the board. Connect the Duo by USB; its address on that link is
+   `192.168.42.1` by default. The disc image is packed in the repository and is
+   79 MB unpacked:
 
    ```bash
+   bunzip2 -kc images/SMD0.IMG.bz2 > build_riscv/SMD0.IMG
    ssh root@192.168.42.1 mkdir -p nd
-   scp build_riscv/bin/nd100x images/SMD0.IMG images/FLOPPY.IMG root@192.168.42.1:/root/nd
+   scp -O build_riscv/bin/nd100x build_riscv/SMD0.IMG root@192.168.42.1:nd/
    ```
 
-   Later updates of the executable alone:
+   This overwrites a disc of the same name on the board. `-O` is needed: the
+   Duo's system has no `sftp-server`, which `scp` uses otherwise. Later updates
+   of the executable alone:
 
    ```bash
-   scp build_riscv/bin/nd100x root@192.168.42.1:/root/nd
+   scp -O build_riscv/bin/nd100x root@192.168.42.1:nd/
    ```
 
-Memory on the Duo: with 64 MB of RAM the emulator was killed within seconds
-when configured with 16 MB of emulated memory; 8 MB works. If it dies,
-`dmesg | tail -n 50` on the board shows the out-of-memory killer at work:
+   If the Duo does not show up as a USB device (`lsusb`: `3346:100c Cvitek NCM`),
+   check that the microSD card is pushed in. The blue light blinks when Linux runs.
+
+6. Run it. `-t` gives nd100x a terminal:
+
+   ```bash
+   ssh -t root@192.168.42.1 'cd nd && ./nd100x --boot=smd --smd0=SMD0.IMG -v'
+   ```
+
+   Wait for `SINTRAN III RUNNING`, press Esc and log in as `SYSTEM` with an empty
+   password. To stop: F12, `Q`, `y`.
+
+**Memory on the Duo.** Milk-V's standard system leaves Linux only 29 of the 64 MB,
+about 11 MB of it free: 26.5 MB is set aside for the camera and AI hardware
+("ION"). Measured 27-DEC-2026 on a Duo (Linux 5.10.4, Buildroot 2024.02.3), Release
+build of 24df350, SINTRAN L from an SMD disc:
+
+| `--memory` | Used by nd100x | Standard system | ION set to 0 |
+|---|---|---|---|
+| 4 (default) | 6 MB | `RUNNING` after 34 s | `RUNNING` after 33 s |
+| 8 | 11 MB | killed | `RUNNING` after 43 s |
+| 16 | 19 MB | killed | `RUNNING` after 65 s |
+
+"Killed" is Linux running out of memory; `dmesg | tail -n 50` on the board then shows:
 
 ```
-Out of memory: Killed process 330 (nd100x) total-vm:18480kB, anon-rss:10492kB ...
-oom_reaper: reaped process 330 (nd100x), now anon-rss:0kB ...
+Out of memory: Killed process 1330 (nd100x) total-vm:24808kB, anon-rss:9136kB, ...
 ```
+
+**Getting the 26.5 MB back.** Only for a board that does not use the camera or the
+AI hardware. Linux then has 57 MB, about 40 MB of it free. Milk-V's way is to set
+`ION_SIZE` to 0 and build a new card image
+(https://github.com/milkv-duo/duo-buildroot-sdk, FAQ); writing that image erases the
+card. The measurements above used the existing card, with two files changed. Keep the
+originals: if the board no longer starts, `boot.sd` has to be put back with a card reader.
+
+- `/boot/boot.sd` holds the kernel and the device tree. In the device tree,
+  `/reserved-memory/ion` `size` goes from `0x1a80000` to 0, and the SHA-256 that
+  `boot.sd` stores for the device tree is calculated again.
+- `/mnt/system/ko/loadsystemko.sh`: the `insmod` lines are commented out, except
+  `cv180x_clock_cooling.ko`, which is the temperature protection. This alone gives
+  about 3 MB.
 
 Milk-V documentation: https://milkv.io/docs/duo/getting-started and
 https://github.com/milkv-duo.
