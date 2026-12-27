@@ -18,14 +18,14 @@
 #include "cpu_guest_mon_debug.h"
 
 /* ND100X_GUEST_MON_TRACE: the calls waited for, one per level-1 program (BUGS G1). A program is
- * told by its PCR on level 1 (page table, ring bits removed) and its B register: two programs can
+ * told by its PCR on level 1 (ring and page-table fields removed, BUGS G2) and its B register: two programs can
  * run the same code at the same P (a shared segment), so the address alone does not say whose
  * answer it is. The A, D and T of the call are kept for the XMSG buffer bytes of MON 200B XFREA,
  * printed at its answer (cpu_guest_mon_xmsg_bytes). */
 typedef struct
 {
     bool used;
-    uint16_t pcr;    /* level 1's PCR at the call, ring bits removed */
+    uint16_t pcr;    /* level 1's PCR at the call, ring and page-table fields removed */
     uint16_t b;      /* B at the call */
     uint16_t ret;    /* the address after the MON */
     uint16_t number; /* the MON number */
@@ -150,10 +150,18 @@ void cpu_guest_mon_dump_at(uint16_t operand)
     }
 }
 
-/* The PCR of level 1 without its ring bits: they change while one program runs (cpu_types.h). */
+/* The PCR bits that stay the same while one program runs on level 1. Left out (BUGS G2):
+ * - the ring bits 0-1: a fetch from a page of a lower ring lowers the ring (cpu_types.h BKPT_PCR_MASK);
+ * - the page-table fields, bits 7-14: APT bits 7-8 and PT bits 9-10, or with 16 page tables (bit 2)
+ *   APT bits 7-10 and PT bits 11-14 (cpu_mms.c pcr_page_table). MON 33B (AltPageTable) and 34B
+ *   (NormalPageTable) change them between the call and the answer, so with them kept the answer of
+ *   those calls was never traced (lane 2 boot 339: 7055 MON 33B, no answer traced).
+ * What is left (bit 2, the level bits 3-6, bit 15) and B tell the programs apart (BUGS G1). */
+#define GUEST_MON_PCR_KEEP 0x807Cu
+
 static uint16_t level1_pcr(void)
 {
-    return (uint16_t)(g_reg->reg_PCR[1] & BKPT_PCR_MASK);
+    return (uint16_t)(g_reg->reg_PCR[1] & GUEST_MON_PCR_KEEP);
 }
 
 void cpu_guest_mon_trace_call(uint16_t operand)

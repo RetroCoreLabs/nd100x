@@ -214,6 +214,25 @@ int main(void)
     CHECK(strstr(text, "[GRET 33B] P+1 A=177777") != NULL, "program 1's answer is not lost");
     CHECK(g_guest_mon_pending == before, "both answered");
 
+    /* BUGS G2: MON 33B (AltPageTable) and 34B (NormalPageTable) change the page-table fields of the
+     * program's PCR on level 1 (APT bits 7-8, PT bits 9-10; 16-page-table mode: APT bits 7-10, PT bits
+     * 11-14, cpu_mms.c pcr_page_table). The program runs again at the address after the MON with the new
+     * PCR: that is still its answer and is traced (lane 2 boot 339: 7055 MON 33B, no answer traced). */
+    setup();
+    before = g_guest_mon_pending;
+    mms_write_physical_memory((int)CODE_WORD + 1, 0170400u, true);
+    give_mon_as(0153033u, 0x0400u, 0100u, 1u);                           /* MON 33B, PCR 0x0400 */
+    run_level1_at(CODE_WORD + 1u, 0x0500u, 0100u, 3u, text, sizeof text); /* APT field now 2 */
+    CHECK(strstr(text, "[GRET 33B] P+1 A=000003") != NULL, "the answer of a MON that changed the APT field is traced");
+    CHECK(g_guest_mon_pending == before, "nothing waited for after the 33B answer");
+    setup();
+    before = g_guest_mon_pending;
+    mms_write_physical_memory((int)CODE_WORD + 1, 0170400u, true);
+    give_mon_as(0153034u, 0x4904u, 0100u, 1u);                            /* MON 34B, 16-page-table mode */
+    run_level1_at(CODE_WORD + 1u, 0x4884u, 0100u, 4u, text, sizeof text); /* PT and APT fields changed */
+    CHECK(strstr(text, "[GRET 34B] P+1 A=000004") != NULL, "the answer of a MON that changed the PT field is traced");
+    CHECK(g_guest_mon_pending == before, "nothing waited for after the 34B answer");
+
     mms_destroy_paging_tables();
     printf("guest MON trace: %d passed, %d failed\n", s_passed, s_failed);
     return s_failed == 0 ? 0 : 1;

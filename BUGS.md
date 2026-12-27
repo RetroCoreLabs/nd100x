@@ -1734,6 +1734,31 @@ left out (not printed wrong). A 33rd waiting call is said on stderr, not dropped
 `cpu_run` now tests `g_guest_mon_pending`. Test: `tests/test_guest_mon_trace.c` (two programs on
 the same code; a second MON while the first waits), which fails 6 checks on the old code.
 
+### G2. [GRET] never printed for a MON that changes the page tables, 33B and 34B (fixed)
+
+**What was wrong.** G1's fix tells the program by level 1's PCR without the ring bits, and B. MON 33B
+(AltPageTable) and 34B (NormalPageTable) change the page-table fields of that PCR between the call and the
+answer (APT bits 7-8 and PT bits 9-10; with 16 page tables, bit 2, APT bits 7-10 and PT bits 11-14,
+`cpu_mms.c` `pcr_page_table`). So the PCR at the answer never matched the one stored at the call: no
+`[GRET]` was printed, and the waiting slot stayed taken.
+
+**The wrong results it gave.** Lane-2 boots of 2026-12-27 (MON lane low, `~/mlow-keep/b<N>-emulator.err`):
+boot 339 had 7055 `[GMON 33B]` and 0 `[GRET 33B]`, and 7060 `[GMON 34B]` and 4 `[GRET 34B]`; boot 340 had
+8 and 0, 13 and 4; boot 333 had 9 and 0, 16 and 6. A missing 33B or 34B answer in any earlier
+lane-2 log is this defect, not evidence that SINTRAN did not answer.
+
+**Not this defect.** Boots 330, 332 and 333 also showed a 143B, 262B and 143B with no `[GRET]`. In each of
+them the program gives no later `[GMON]` either (boot 332: the 262B at line 100821 of 101041, nothing after
+it with the program's B=075173). The call line does not depend on the PCR, so there the program really
+did not go on. Debugger reruns without `LANE2_MON_LOG` (boots 338-340) saw each of those calls return.
+Why the program stopped in the first boots is NOT VALIDATED.
+
+**Fix.** The PCR kept for a waiting call leaves out the ring bits and bits 7-14, both page-table fields
+(`GUEST_MON_PCR_KEEP` 0x807C in `cpu_guest_mon_debug.c`). Bit 2, the level bits and B still tell
+programs apart. Test: `tests/test_guest_mon_trace.c`, a 33B whose answer comes with the APT field
+changed and a 34B in 16-page-table mode with the PT and APT fields changed. It failed 4 checks on the
+old code and passes now. G1's checks (another program at the same address is not the answer) still pass.
+
 ## Shell: LOAD-BINARY refused with an empty reason (`src/ndmon/nd100x_ndmon.c`) - OPEN
 
 Seen 2026-12-23 on nd100x 6439851, `--shell --nd100-root=<a copy of the test root>`, user SYSTEM:
