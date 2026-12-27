@@ -1801,3 +1801,18 @@ MON_COMMAND_NOT_SUPPORTED sets it. sintranx's shell carries all three out (`src/
 - Still OPEN: `--shell` does not carry out answers 8, 9 and 10. LOAD-BINARY, PLACE-BINARY, GOTO-USER, HOLD
   and RT-LOADER stop by name and do nothing. Carrying them out is a separate item.
 
+
+## A :PROG refused with NO SUCH PAGE: memory of the pages it has is not known (`src/ndlib/load_prog.c`, `prog_load`) - OPEN
+
+Lane 2 (SINTRAN III VSX/500 L on nd100x, MON lane low boot 591, 2026-12-27): (EMULATOR)AIM:PROG from cv/BD.IMG,
+8320 bytes (5 pages), bank 1 000000B..025260B (11 pages), put on as (SYSTEM)AIM:PROG. Typing AIM printed
+NO SUCH PAGE and "@" came back at once. `prog_load` now gives that answer (PROG_NO_SUCH_PAGE, error 22B) when bank 1
+needs a page past the file's last page, and writes nothing into memory (tests `load_prog`
+`test_bank1_page_past_file`, `run_end` "short :PROG").
+
+Not measured: whether SINTRAN III writes the pages that ARE on the file (here pages 0..4) into the program's memory
+before it meets the missing page. Nothing runs either way, so only the next program on the terminal could see it,
+as leftovers (lane 2 keeps a terminal's memory between programs, `nd100_run.c`). nd100x writes nothing. To measure:
+on lane 2, run a short :PROG like AIM, then a program that reads words in pages 0..4 without writing them first,
+and compare with the same run without the short :PROG. Also not measured: a bank 1 that ends inside the file's last
+page (a file cut to its length); it still stops with the words-short text.

@@ -1261,6 +1261,35 @@ static void empty_prog(const char *root)
     (void)remove(path);
 }
 
+/* ---- A :PROG whose bank 1 needs a page past the file's last page ----
+ * Lane 2 (MON lane low boot 591, 2026-12-27): (EMULATOR)AIM:PROG from cv/BD.IMG, 8320 bytes
+ * (5 pages), bank 1 000000B..025260B (11 pages), put on as (SYSTEM)AIM:PROG: typing AIM printed
+ * NO SUCH PAGE and "@" came back at once. The same length and header words here. */
+static void prog_page_past_file(const char *root)
+{
+    char path[600];
+    char why[256];
+    Nd100Loaded loaded;
+    snprintf(path, sizeof path, "%s/ZQAIM.PROG", root);
+    FILE *f = fopen(path, "wb");
+    check(f != NULL, "short :PROG: made");
+    if (f == NULL)
+    {
+        return;
+    }
+    static const unsigned char head[14] = {0, 0, 0x2A, 0xAF, 0, 0, 0x2A, 0xB0, 0, 0, 0x2A, 0xB1, 0, 0};
+    unsigned char page[8320];
+    memset(page, 0x11, sizeof page);
+    memcpy(page, head, sizeof head);
+    check(fwrite(page, 1, sizeof page, f) == sizeof page, "short :PROG: 8320 bytes written");
+    (void)fclose(f);
+    check(nd100_run_load(path, false, &loaded, why, sizeof why) == ND100_LOAD_FAILED,
+          "short :PROG: not loaded");
+    printf("short :PROG: why '%s'\n", why);
+    check(strcmp(why, "NO SUCH PAGE") == 0, "short :PROG: SINTRAN's NO SUCH PAGE (22B)");
+    (void)remove(path);
+}
+
 /* ---- LOAD-BINARY's start state (nd100_run_start_at) ----
  * SINTRAN III L07 sets the program's page-table setting at every LOAD-BINARY start, whatever the
  * program before used (NDInsight tools/sintran-segment-carver/versions/L-VSX-500/re/
@@ -1630,6 +1659,7 @@ int main(void)
     mon_parameters_through_alt_page_table(root);
     mon_outputs_through_alt_page_table(root);
     empty_prog(root);
+    prog_page_past_file(root);
     mon_page_table_switch_told(root);
     binary_memory();
     binary_start_state();

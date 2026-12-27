@@ -168,6 +168,33 @@ static int load_bank(FILE *f, uint32_t phys_base, uint16_t first, uint16_t last,
     return count;
 }
 
+/* Whether a bank that starts at file byte data_offset and holds words first..last needs a page
+ * past the file's last page (pages of 1K words, 2048 bytes). SINTRAN reads a :PROG by whole pages,
+ * so the file's own pages end at its length rounded up to a page; a page past that is error 22B,
+ * NO SUCH PAGE (ndmonlib mon_file_table.c, the page check of the file transfer). Returns 1 when a
+ * page is missing, 0 when every page is on the file (a file that ends inside its own last page is
+ * the words-short case of load_bank), -1 when the length cannot be found. Leaves the stream at
+ * its end: the caller seeks to the bank's data next. */
+static int bank_needs_page_past_file(FILE *f, long data_offset, uint16_t first, uint16_t last)
+{
+    if (last < first)
+    {
+        return 0;
+    }
+    if (fseek(f, 0, SEEK_END) != 0)
+    {
+        return -1;
+    }
+    const long file_bytes = ftell(f);
+    if (file_bytes < 0)
+    {
+        return -1;
+    }
+    const long need_bytes = data_offset + 2L * ((long)last - (long)first + 1L);
+    const long page_end = (file_bytes + 0x7FFL) & ~0x7FFL;
+    return page_end < need_bytes ? 1 : 0;
+}
+
 /* Read header words 0..6 from the current position (file offset 0) into *hdr (word 6 only
  * decides whether there is a Bank 2).
  * Returns false on a short file. */
@@ -253,6 +280,32 @@ int prog_load(const char *filename, bool verbose)
         }
     }
 
+    /* A Bank 1 that needs a page past the file's last page: SINTRAN III gives NO SUCH PAGE (22B)
+     * and the user is at "@" again. Measured on lane 2 (SINTRAN III VSX/500 L on nd100x, MON lane
+     * low boot 591, 2026-12-27): (EMULATOR)AIM:PROG from cv/BD.IMG, 8320 bytes (5 pages), header
+     * bank 1 000000B..025260B (needs 11 pages), put on as (SYSTEM)AIM:PROG; typing AIM printed
+     * NO SUCH PAGE and "@" came back at once. Not measured: whether SINTRAN wrote the pages that
+     * are on the file into memory before the error (nothing runs either way); nothing is written
+     * here. A file that ends inside its own last page still gets the words-short text of
+     * load_bank. */
+    const int past = bank_needs_page_past_file(f, PROG_HEADER_BYTES, hdr.firstBank1, hdr.lastBank1);
+    if (past < 0)
+    {
+        LOG(LOG_CAT_LOADER, LOG_ERROR, "PROG load: cannot find the length of '%s'\n", filename);
+        fclose(f);
+        return -1;
+    }
+    if (past > 0)
+    {
+        LOG(LOG_CAT_LOADER, LOG_INFO,
+            "PROG load: '%s' asks for Bank 1 %06o..%06o, a page past the file's last page: "
+            "NO SUCH PAGE (SINTRAN error 22B)\n",
+            filename, (unsigned)hdr.firstBank1, (unsigned)hdr.lastBank1);
+        snprintf(s_last_error, sizeof s_last_error, "%s", PROG_NO_SUCH_PAGE_TEXT);
+        fclose(f);
+        return PROG_NO_SUCH_PAGE;
+    }
+
     /* --- Bank 1 data at file offset 512 --- */
     if (fseek(f, PROG_HEADER_BYTES, SEEK_SET) != 0)
     {
@@ -332,23 +385,20 @@ int prog_load_bank2(const char *filename, uint32_t phys_base, bool verbose)
      * so nothing is written here. A file that ends inside its own last page (copied off its disc
      * by its length, not by its pages) still falls to load_bank below and is refused with the
      * words-short text. */
-    if (fseek(f, 0, SEEK_END) != 0)
+    const int past =
+        bank_needs_page_past_file(f, PROG_BANK2_DATA_OFFSET, hdr.firstBank2, hdr.lastBank2);
+    if (past < 0)
     {
         LOG(LOG_CAT_LOADER, LOG_ERROR, "PROG load: cannot find the length of '%s'\n", filename);
         fclose(f);
         return -1;
     }
-    const long file_bytes = ftell(f);
-    /* Bytes Bank 2 needs, and the end of the file's last page (pages of 1K words, 2048 bytes). */
-    const long need_bytes =
-        (long)PROG_BANK2_DATA_OFFSET + 2L * ((long)hdr.lastBank2 - (long)hdr.firstBank2 + 1L);
-    const long page_end = (file_bytes + 0x7FFL) & ~0x7FFL;
-    if (file_bytes >= 0 && page_end < need_bytes)
+    if (past > 0)
     {
         LOG(LOG_CAT_LOADER, LOG_INFO,
-            "PROG load: '%s' asks for Bank 2 %06o..%06o and ends at byte %ld, a page short of "
-            "it: started as a 1-bank program (SINTRAN error 310B)\n",
-            filename, (unsigned)hdr.firstBank2, (unsigned)hdr.lastBank2, file_bytes);
+            "PROG load: '%s' asks for Bank 2 %06o..%06o, a page past the file's last page: "
+            "started as a 1-bank program (SINTRAN error 310B)\n",
+            filename, (unsigned)hdr.firstBank2, (unsigned)hdr.lastBank2);
         snprintf(s_last_error, sizeof s_last_error, "%s", PROG_BANK2_NOT_ON_FILE_TEXT);
         fclose(f);
         return PROG_BANK2_NOT_ON_FILE;

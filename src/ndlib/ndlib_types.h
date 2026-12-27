@@ -218,6 +218,12 @@ int prog_load_bank2(const char *filename, uint32_t phys_base, bool verbose);
 #define PROG_WRONG_FORMAT      (-3)
 #define PROG_WRONG_FORMAT_TEXT "WRONG FORMAT IN FILE"
 
+/* prog_load(): Bank 1 needs a page past the file's last page (the file's length rounded up to
+ * pages of 2048 bytes). SINTRAN III gives error 22B, NO SUCH PAGE, and the user is at "@" again
+ * (lane 2, MON lane low boot 591, (SYSTEM)AIM:PROG; load_prog.c). Nothing is loaded. */
+#define PROG_NO_SUCH_PAGE      (-4)
+#define PROG_NO_SUCH_PAGE_TEXT "NO SUCH PAGE"
+
 /**
  * @brief Put the console into cbreak mode so keys arrive one at a time without
  *        being echoed.

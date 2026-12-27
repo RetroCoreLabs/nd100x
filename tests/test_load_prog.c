@@ -377,6 +377,35 @@ static void test_wrong_format(void)
     }
 }
 
+static void test_bank1_page_past_file(void)
+{
+    printf("TEST: LoadPROG bank 1 needs a page past the file's last page -> SINTRAN error 22B\n");
+    /* Lane 2 (MON lane low boot 591, 2026-12-27): (EMULATOR)AIM:PROG from cv/BD.IMG, 8320 bytes
+     * (5 pages), header words 0..6 = 0, 025257, 0, 025260, 0, 025261, 0 (od of the file): bank 1
+     * 000000B..025260B needs 11 pages. Put on as (SYSTEM)AIM:PROG, typing AIM printed NO SUCH PAGE
+     * and "@" came back at once. The same length and bank words here (make_prog writes the start
+     * word twice): 512 header bytes and 3904 data words. */
+    static uint16_t data[3904];
+    for (int i = 0; i < 3904; i++)
+    {
+        data[i] = (uint16_t)(0x5A00u + (unsigned)i);
+    }
+    memset(g_mem, 0, sizeof(g_mem));
+    g_writes = 0;
+    const char *p = make_prog(0, 0, 025260, 0, 025261, data, 3904);
+    CHECK(p != NULL, "temp");
+    if (!p)
+    {
+        return;
+    }
+    int rc = prog_load(p, false);
+    CHECK(rc == PROG_NO_SUCH_PAGE, "PROG_NO_SUCH_PAGE, got %d", rc);
+    CHECK(g_writes == 0, "nothing written, wrote %d", g_writes);
+    CHECK(strcmp(prog_last_error(), PROG_NO_SUCH_PAGE_TEXT) == 0, "the text is 22B: %s",
+          prog_last_error());
+    unlink(p);
+}
+
 static void test_missing(void)
 {
     printf("TEST: LoadPROG missing file -> error\n");
@@ -394,6 +423,7 @@ int main(void)
     test_two_bank_detect();
     test_truncated();
     test_wrong_format();
+    test_bank1_page_past_file();
     test_missing();
     printf("\nChecks: %d   Failures: %d\nResult: %s\n\n", g_checks, g_fails,
            g_fails ? "FAIL" : "PASS");
