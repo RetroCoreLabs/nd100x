@@ -1770,3 +1770,15 @@ that print ndmonlib's `step.why` (in the command step and in the `default:` case
 are NOT VALIDATED. A refusal must name its cause: an empty `why` is a defect on its own. On lane 2 (real
 SINTRAN III), `LOAD-BINARY F32-MAC-1628C` loads the file and starts it at 000000B (lane B, 2026-12-23).
 
+Cause, read in the code 2026-12-27: it is the `default:` case of the switch in `nd100x_ndmon_command`.
+ndmonlib carries LOAD-BINARY out and answers MON_COMMAND_BINARY (10, `mon_command_line.h`): the host is to
+load and start the file. The switch has no case for that answer, nor for MON_COMMAND_RT_LOADER (8, RT-LOADER)
+or MON_COMMAND_WAIT (9, HOLD), so all three fall into `default:`, where `step.why` is empty because only
+MON_COMMAND_NOT_SUPPORTED sets it. sintranx's shell carries all three out (`src/shell/shell.c`).
+
+- Fixed: `default:` now names the answer's number, for example `HOLD: not carried out (ndmonlib answer 9)`,
+  so no answer is hidden behind an empty reason (test `shell_commands`,
+  `test_an_answer_the_shell_does_not_carry_out_is_named`).
+- Still OPEN: `--shell` does not carry out answers 8, 9 and 10. LOAD-BINARY, PLACE-BINARY, GOTO-USER, HOLD
+  and RT-LOADER stop by name and do nothing. Carrying them out is a separate item.
+

@@ -1044,7 +1044,12 @@ Nd100xCommandResult nd100x_ndmon_command(const char *line, const char *const *ow
         printf("AMBIGUOUS COMMAND\n");
         return ND100X_COMMAND_REFUSED;
     default:
-        printf("%s: not carried out (%s)\n", step.command ? step.command : text, step.why);
+        /* Every other answer is named by its number, so an answer this shell does not carry out is
+         * never hidden behind an empty reason: MON_COMMAND_NOT_SUPPORTED (-1) with its why, and also
+         * RT_LOADER (8), WAIT (9, HOLD) and BINARY (10, LOAD-BINARY, PLACE-BINARY, GOTO-USER), which
+         * --shell does not carry out yet (BUGS.md, "Shell: LOAD-BINARY refused with an empty reason"). */
+        printf("%s: not carried out (ndmonlib answer %d%s%s)\n", step.command ? step.command : text, r,
+               step.why[0] != '\0' ? ": " : "", step.why);
         return ND100X_COMMAND_REFUSED;
     }
 }

@@ -78,6 +78,14 @@ class ShellCommands(unittest.TestCase):
         out = self.shell("STOP-SPOOLING\nEXIT\n")
         self.assertIn("STOP-SPOOLING: not carried out", out)
 
+    def test_an_answer_the_shell_does_not_carry_out_is_named(self):
+        # HOLD gives ndmonlib's MON_COMMAND_WAIT (9), which --shell does not carry out (BUGS.md, "Shell:
+        # LOAD-BINARY refused with an empty reason"; LOAD-BINARY gives 10 and RT-LOADER 8 the same way):
+        # the shell names the answer's number, never an empty "not carried out ()"
+        out = self.shell("HOLD 1,1\nEXIT\n")
+        self.assertIn("HOLD: not carried out (ndmonlib answer 9", out)
+        self.assertNotIn("not carried out ()", out)
+
     def test_set_available(self):
         # SET-AVAILABLE prints an empty line (lane 2, SYSTEM on terminal 1: nd-lang
         # docs/measurements/operator-available-schedule-2026-12-09.md section 2); ndmonlib 5cbb3a6
