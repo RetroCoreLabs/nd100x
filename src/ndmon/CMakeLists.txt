@@ -24,19 +24,22 @@ if(ND100X_WITH_NDMON)
     target_link_libraries(nd100_mon PUBLIC mon)
     target_compile_definitions(nd100_mon PUBLIC ND100X_WITH_NDMON=1)
     target_link_libraries(nd100_run PUBLIC mon)
-    # the dump of an ended program; the version and the commit it names (VERS block), the commit
-    # taken when CMake is run
+    # the dump of an ended program; the version and the commit it names (VERS block)
     target_sources(nd100_run PRIVATE nd100_dump.c nd100_dump_load.c)
     # the registers of a dump are JSON; the parent's cjson_objects when there is one (mon is linked with it)
     target_include_directories(nd100_run PRIVATE $<TARGET_PROPERTY:cjson_objects,INTERFACE_INCLUDE_DIRECTORIES>)
-    execute_process(COMMAND git -C ${CMAKE_CURRENT_SOURCE_DIR} describe --always --dirty
-                    OUTPUT_VARIABLE _nd100x_commit OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
-    if(_nd100x_commit)
-        set_property(SOURCE nd100_dump.c APPEND PROPERTY COMPILE_DEFINITIONS
-                     ND100X_DUMP_COMMIT="${_nd100x_commit}")
-    endif()
-    if(nd100x_VERSION)
-        set_property(SOURCE nd100_dump.c APPEND PROPERTY COMPILE_DEFINITIONS
-                     ND100X_DUMP_VERSION="${nd100x_VERSION}")
-    endif()
+    # The commit the dump names is taken on every build by cmake/git_stamp.cmake (as nd100x --version),
+    # not when CMake is run: a build folder set up once kept naming the commit of that moment (sintranx m32,
+    # a dump naming nd100x 4c60d59-dirty from a binary built at 3ee6d32). tests/test_git_stamp.py.
+    set(ND100X_DUMP_STAMP ${CMAKE_CURRENT_BINARY_DIR}/dump_stamp/nd100x_version.h)
+    add_custom_target(nd100_dump_stamp
+        COMMAND ${CMAKE_COMMAND}
+            -DOUT=${ND100X_DUMP_STAMP}
+            -DSRC_DIR=${ND100X_SOURCE_DIR}
+            -DVERSION=${nd100x_VERSION}
+            -P ${ND100X_SOURCE_DIR}/cmake/git_stamp.cmake
+        BYPRODUCTS ${ND100X_DUMP_STAMP}
+        COMMENT "Stamping the commit a dump names (git describe at build time)")
+    add_dependencies(nd100_run nd100_dump_stamp)
+    target_include_directories(nd100_run PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/dump_stamp)
 endif()

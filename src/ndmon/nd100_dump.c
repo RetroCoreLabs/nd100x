@@ -17,12 +17,11 @@
 #include "cpu_types.h"
 #include "cpu_protos.h"
 
-#ifndef ND100X_DUMP_VERSION
-#define ND100X_DUMP_VERSION "unknown"
-#endif
-#ifndef ND100X_DUMP_COMMIT
-#define ND100X_DUMP_COMMIT "unknown"
-#endif
+/* The version and the commit the VERS block names, written on every build by cmake/git_stamp.cmake
+ * (src/ndmon/CMakeLists.txt, nd100_dump_stamp); "unknown" in it when git cannot say. */
+#include "nd100x_version.h"
+#define ND100X_DUMP_VERSION ND100X_VERSION
+#define ND100X_DUMP_COMMIT ND100X_GIT_DESCRIBE
 
 #define PAGE_WORDS 1024u
 #define TABLE_PAGES 64u

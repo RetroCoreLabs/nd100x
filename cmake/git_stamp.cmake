@@ -30,6 +30,21 @@ else()
     endif()
 endif()
 
+# The longer name a dump carries (nd100_dump.c, the VERS block): the latest tag, the commits since it
+# and the commit, with -dirty as above. Taken here at build time, like the hash: a name taken when CMake
+# was run stayed at the commit the build folder was first set up at (sintranx m32 named nd100x 4c60d59
+# while it carried 3ee6d32).
+execute_process(
+    COMMAND git -C "${SRC_DIR}" describe --always --dirty
+    OUTPUT_VARIABLE GIT_DESCRIBE
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    RESULT_VARIABLE DESCRIBE_RC
+    ERROR_QUIET
+)
+if(NOT DESCRIBE_RC EQUAL 0 OR GIT_DESCRIBE STREQUAL "")
+    set(GIT_DESCRIBE "unknown")
+endif()
+
 string(TIMESTAMP BUILD_TIME "%Y-%m-%d %H:%M:%S")
 
 file(WRITE "${OUT}"
@@ -39,6 +54,7 @@ file(WRITE "${OUT}"
 
 #define ND100X_VERSION    \"${VERSION}\"
 #define ND100X_GIT_HASH   \"${GIT_HASH}\"
+#define ND100X_GIT_DESCRIBE \"${GIT_DESCRIBE}\"
 #define ND100X_BUILD_TIME \"${BUILD_TIME}\"
 
 #endif

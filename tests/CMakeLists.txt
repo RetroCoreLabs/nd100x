@@ -1036,6 +1036,15 @@ if(ND100X_WITH_NDMON)
     target_link_libraries(test_open_image_hf PRIVATE mon m)
     add_dependencies(test_open_image_hf ndlib)
     add_test(NAME open_image_hf_tests COMMAND test_open_image_hf)
+    # The commit a dump names is taken at build time: a new commit gives a new name, and this build's
+    # stamp names the commit it was built at (cmake/git_stamp.cmake, src/ndmon nd100_dump_stamp).
+    if(PYTHON_EXECUTABLE)
+        add_test(NAME dump_commit_stamp COMMAND ${PYTHON_EXECUTABLE} ${ND100X_SOURCE_DIR}/tests/test_git_stamp.py)
+        set_tests_properties(dump_commit_stamp PROPERTIES
+            TIMEOUT 60
+            LABELS "unit"
+            ENVIRONMENT "CMAKE_EXE=${CMAKE_COMMAND};STAMP_SCRIPT=${ND100X_SOURCE_DIR}/cmake/git_stamp.cmake;SRC_DIR=${ND100X_SOURCE_DIR};BUILT_STAMP=${ND100X_BINARY_DIR}/src/ndmon/dump_stamp/nd100x_version.h")
+    endif()
     # Shell mode comes back to its prompt when a program has ended, with the keys typed ahead.
     # Short runs of the built nd100x; a :PROG needs monitor calls, so only with ndmonlib.
     if(PYTHON_EXECUTABLE AND TARGET nd100x)
