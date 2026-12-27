@@ -1759,6 +1759,25 @@ programs apart. Test: `tests/test_guest_mon_trace.c`, a 33B whose answer comes w
 changed and a 34B in 16-page-table mode with the PT and APT fields changed. It failed 4 checks on the
 old code and passes now. G1's checks (another program at the same address is not the answer) still pass.
 
+## Unwritten page after 323B is always 0 (`src/ndmon/nd100x_ndmon.c`, `ndmon_page_unwritten`) - OPEN
+
+Read in the code 2026-12-27 (nd100x 87b1a90): when MON 323B gives a page back to the program with words no one
+in the run wrote (ndmonlib `nd100_page_unwritten`, BUGS M139), `ndmon_page_unwritten` writes 0 into all 1024
+words, every time. Lane 2 (SINTRAN III VSX/500 L on nd100x, nd-lang probes MONFW then MONSW, new-planc
+docs/measurements/reentrant-unwritten-page-2026-12-22.md) gives 0 only on a fresh pack. Such a page reads the
+terminal's background segment on the disc, the swap copy the last program left there, whichever program it was:
+after PMONFW (323B with no reentrant segment, then SPLRE writes its swap copy to the background segment,
+RP-P2-SEGADM.NPL 071130B-071134B), MONSWSUB read 062002B in page 2 and 062004B in page 4, and the file program
+PMONSW read 062004B in page 4, not its file's 051004B. The 044602B, 011546B, 172761B and 050055B of the
+2026-12-09 runs fit this.
+
+What is missing: a swap copy kept per terminal across programs, written where SINTRAN III writes the background
+segment and read here. That is new state in nd100x and waits for Ronny (Q140). Not measured on lane 2: how else
+SINTRAN III writes the background segment (a swap-out when memory is short, a program's end), and the words after
+the first of each page.
+
+Tested: the fresh-pack case only (`tests/test_run_end.c`, "on a fresh pack a segment page ... reads 0").
+
 ## Shell: LOAD-BINARY refused with an empty reason (`src/ndmon/nd100x_ndmon.c`) - OPEN
 
 Seen 2026-12-23 on nd100x 6439851, `--shell --nd100-root=<a copy of the test root>`, user SYSTEM:

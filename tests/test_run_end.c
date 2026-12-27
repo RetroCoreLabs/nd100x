@@ -760,6 +760,42 @@ static void start_registers_and_subsystem(const char *root)
     nd100_run_registers(regs);
     check(regs[3] == 0123456u && regs[1] == 011u, "it ran the segment's own words (A := 123456B), X kept");
 
+    /* What such an unwritten page reads, on a fresh pack: 0 (ndmon_page_unwritten). Lane 2 (nd-lang probe MONSW case
+     * 2, MONSWSUB before PMONFW, new-planc docs/measurements/reentrant-unwritten-page-2026-12-22.md): page 2, which the
+     * segment file holds as 051002B, read 000000B. Only the fresh-pack case: after a program that left a swap copy
+     * on the terminal's background segment, lane 2 reads that copy (062002B after PMONFW), which this machine does not
+     * keep (BUGS.md, "Unwritten page after 323B is always 0"). No program before this one has made a 323B here.
+     * Segment 134B, two pages at LOGAD 100B, page 1 starts 051002B: SAA 20, MON 323B (as below), LDA I 000004B,
+     * MON 0B, 002000B. */
+    snprintf(path, sizeof path, "%s/SEGMENTS/134.SEG", root);
+    f = fopen(path, "wb");
+    static const uint16_t fresh[] = {0170420u, 0153323u, 0045002u, 0153000u, 0002000u};
+    static const uint16_t fresh_list[] = {026u, 027u, 030u, 031u, 032u, 033u, 0134u, 0u, 1u, 0u, 0u, 1u};
+    for (unsigned w = 0; w < 2048u; w++)
+    {
+        put_be16(f, w < 5u ? fresh[w] : (w >= 020u && w < 034u) ? fresh_list[w - 020u] : w == 02000u ? 0051002u : 0u);
+    }
+    fclose(f);
+    mon_segments_forget();
+    MonSession *const before1 = mon_session_serve(&mon_system()->console);
+    const Nd100LoadResult lr1 = nd100_run_load_reentrant("UNWSUB", 0134u, 0u, &loaded, why, sizeof why);
+    (void)mon_session_serve(before1);
+    if (lr1 != ND100_LOAD_ARMED)
+    {
+        printf("  %s\n", why);
+    }
+    check(lr1 == ND100_LOAD_ARMED, "the subsystem UNWSUB (read only) is armed");
+    memset(&req, 0, sizeof req);
+    const Nd100RunEnd rr1 = nd100_run_execute(&req, &res);
+    nd100_run_registers(regs);
+    if (rr1 != ND100_RUN_ENDED)
+    {
+        printf("  run %d: %s\n", (int)rr1, res.text);
+    }
+    check(rr1 == ND100_RUN_ENDED && regs[3] == 0u,
+          "on a fresh pack a segment page the first 323B leaves out of the areas reads 0, not the file's 051002B "
+          "(lane 2, MONSW case 2 before PMONFW)");
+
     /* A subsystem whose first 323B leaves a page of its segment out of the areas, unwritten (ndmonlib BUGS M139,
      * NOTIS-BG: its own segment over (0, 77B) and (110B, 60B), then a file read into 002000B, call page 101B). Lane 2
      * (nd-lang probe MONSV case 3, docs/measurements/reentrant-subsystem-start-2026-12-09.md section 7): such a page

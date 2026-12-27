@@ -444,8 +444,12 @@ static int ndmon_page_back(void *cpu, unsigned pit, unsigned page, char *why, si
 /* Page table pit (1 or 2), entry page: back to the program's own page, the one ndmon_pit_write saw there before
  * 323B or the subsystem start entered a segment's page, with the words of a swap area this run never wrote
  * (ndmonlib nd100_page_unwritten; lane 2, nd-lang probes MONSV, MONSW and MONSX: such a page is usable and reads
- * words no one in the run wrote). This machine keeps no swap area between runs, so those words are 0. The protect
- * word is the own page's. */
+ * words no one in the run wrote). The words written here are 0, which is right only on a fresh pack: on lane 2 such a
+ * page reads the terminal's background segment on the disc, the swap copy the last program left there, whichever
+ * program it was (nd-lang probes MONFW then MONSW, new-planc docs/measurements/reentrant-unwritten-page-2026-12-22.md:
+ * 000000B on a fresh pack, PMONFW's 062002B and 062004B after PMONFW). This machine keeps no such swap copy per
+ * terminal, so after a program that left one these words are wrong (BUGS.md, "Unwritten page after 323B is always
+ * 0"). The protect word is the own page's. */
 static int ndmon_page_unwritten(void *cpu, unsigned pit, unsigned page, char *why, size_t why_max)
 {
     (void)cpu;
