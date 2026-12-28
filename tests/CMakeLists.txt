@@ -246,6 +246,17 @@ if(NOT PLATFORM_WASM AND NOT PLATFORM_RISCV)
             LABELS "unit"
             ENVIRONMENT "ND100X_EXE=$<TARGET_FILE:nd100x>"
         )
+        # The console over telnet for a machine with no screen: --telnet-console or
+        # [runtime] telnet_console = on. Short runs of nd100x with a socket client.
+        add_test(
+            NAME telnet_console_unit
+            COMMAND ${PYTHON_EXECUTABLE} ${ND100X_SOURCE_DIR}/tests/test_telnet_console.py
+        )
+        set_tests_properties(telnet_console_unit PROPERTIES
+            TIMEOUT 240
+            LABELS "unit"
+            ENVIRONMENT "ND100X_EXE=$<TARGET_FILE:nd100x>"
+        )
         # The state machine every install script answers ND's installers with
         # (tools/installs/dialogue.py) and the install scripts' own tables, against
         # a stand-in machine replaying real transcripts; no emulator.

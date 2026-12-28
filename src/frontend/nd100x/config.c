@@ -66,6 +66,7 @@ static struct option long_options[] = {
     {"tapedir",    required_argument, 0, 'D'},
     {"tape",       required_argument, 0, 'e'},
     {"telnet",     optional_argument, 0, 'N'},
+    {"telnet-console", no_argument,   0, 0x167}, // --telnet-console : the console over telnet too
     {"printer",    required_argument, 0, 'r'},
     {"printformat",required_argument, 0, 'f'},
     {"charset",    required_argument, 0, 'L'},
@@ -206,6 +207,7 @@ void config_init(Config *config)
         false; // --opr: operator's-panel switch register preset (TRA OPR); unset -> power-on 0
     config->opr = 0;
     config->telnetPort = 9000;
+    config->telnetConsole = false;
     config->watchCount = 0;
     config->printerType = PRINTER_TEXT;
     config->printFormat = PRINT_FORMAT_TXT;
@@ -1216,6 +1218,11 @@ bool config_parse_command_line(Config *config, int argc, char *argv[])
             }
             break;
 
+        case 0x167: /* --telnet-console : every terminal over telnet, also the console */
+            config->telnetConsole = true;
+            config->telnetEnabled = true;
+            break;
+
         case 0x163: /* --no-boot-status : no "Booting from ..." line at start-up */
             config->bootStatus = false;
             break;
@@ -1543,6 +1550,10 @@ void config_print_help(const char *prog_name)
     printf("  -D DIR,  --tapedir=DIR   Paper tape output directory (default: ./tapes/)\n");
     printf("  -e FILE, --tape=FILE     Paper tape reader input file (.bpun)\n");
     printf("  -N[PORT],--telnet[=PORT] Enable telnet server (default port: 9000)\n");
+    printf("           --telnet-console  Offer the console and terminals 5-7 over telnet too, for a\n");
+    printf("                          machine with no screen. Turns the telnet server on. No\n");
+    printf("                          password: use it on a network you trust. Also\n");
+    printf("                          [runtime] telnet_console = on\n");
     printf("  -r TYPE, --printer=TYPE  Printer emulation: text (default), escp, laser\n");
     printf("  -f FMT,  --printformat=FMT  Output format: txt (default), pdf\n");
     printf("  -L CS,   --charset=CS    Local-console national 7-bit charset (telnet/TCP "
@@ -1601,7 +1612,8 @@ void config_print_help(const char *prog_name)
     printf("                                                    lineprinter\n");
     printf("                            [boot]                  device = TYPE.WHEEL.UNIT, e.g.\n");
     printf("                                                    smd.0.0\n");
-    printf("                            [runtime]               telnet, throttle, charset,\n");
+    printf("                            [runtime]               telnet, telnet_console,\n");
+    printf("                                                    throttle, charset,\n");
     printf("                                                    console_lf,\n");
     printf("                                                    printdir, tapedir, debugger,\n");
     printf("                                                    trace, trace_nd110, trace_float,\n");

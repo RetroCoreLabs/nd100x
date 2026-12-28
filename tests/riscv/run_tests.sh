@@ -60,6 +60,7 @@ run() {
 run boot_types   python3 tests/test_boot_types.py
 run cli_over_ini python3 tests/test_cli_over_ini.py
 run console_lf   python3 tests/test_console_lf.py
+run telnet_console python3 tests/test_telnet_console.py
 run fpp32_instr  python3 tests/test_fpp32_instr.py "$ND100X_EXE"
 
 [ -z "$failed" ] || { echo "RISC-V tests FAILED:$failed"; exit 1; }

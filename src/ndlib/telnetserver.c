@@ -136,6 +136,11 @@ static void ringbuf_write(RegisteredTerminal *rt, uint8_t byte)
 {
     pthread_mutex_lock(&rt->outputMutex);
     int next = (rt->outputHead + 1) % TELNET_OUTPUT_BUF_SIZE;
+    if (next == rt->outputTail && rt->info.isConsole)
+    {
+        // Console: the oldest byte goes, so a client that comes late sees the newest text.
+        rt->outputTail = (rt->outputTail + 1) % TELNET_OUTPUT_BUF_SIZE;
+    }
     if (next != rt->outputTail)
     {
         rt->outputBuf[rt->outputHead] = byte;
@@ -187,7 +192,7 @@ void telnet_output_handler(struct Device *device, char c)
     RegisteredTerminal *rt = find_by_device(s_telnet_server, device);
     if (rt)
     {
-        if (rt->clientFd >= 0)
+        if (rt->clientFd >= 0 || rt->info.isConsole)
         {
             ringbuf_write(rt, (uint8_t)c);
         }
@@ -606,6 +611,15 @@ bool telnet_is_device_connected(TelnetServer *server, struct Device *device)
     return (rt && rt->clientFd != ND_INVALID_SOCKET);
 }
 
+bool telnet_is_device_offered(TelnetServer *server, struct Device *device)
+{
+    if (!server || !device)
+    {
+        return false;
+    }
+    return find_by_device(server, device) != NULL;
+}
+
 void telnet_clear_device_carrier(TelnetServer *server, struct Device *device)
 {
     if (!server || !device)
@@ -758,6 +772,20 @@ static void remove_pending(TelnetServer *server, int idx)
     server->pending[server->pendingCount].fd = ND_INVALID_SOCKET;
 }
 
+// The menu line (0 = first) that Enter picks: the first terminal that is not the console, so nobody
+// lands on the console by accident. -1: the menu has none.
+static int menu_enter_choice(const TelnetServer *server, const int *map, int count)
+{
+    for (int m = 0; m < count; m++)
+    {
+        if (!server->terminals[map[m]].info.isConsole)
+        {
+            return m;
+        }
+    }
+    return -1;
+}
+
 // Menu index mapping: displayed menu numbers -> terminal indices
 // Only available (not locally active, not connected) terminals are shown
 static int menu_map[TELNET_MAX_TERMINALS];
@@ -810,9 +838,9 @@ static int send_menu(TelnetServer *server, nd_socket_t client_fd)
 
         if (pos < (int)sizeof(buf) - 1)
         {
-            pos += snprintf(buf + pos, sizeof(buf) - pos,
-                            "\r\nSelect terminal (1-%d), ENTER for next available, or Q to quit: ",
-                            menu_map_count);
+            bool has_enter = menu_enter_choice(server, menu_map, menu_map_count) >= 0;
+            pos += snprintf(buf + pos, sizeof(buf) - pos, "\r\nSelect terminal (1-%d),%s or Q to quit: ",
+                            menu_map_count, has_enter ? " ENTER for next available," : "");
         }
     }
 
@@ -876,11 +904,14 @@ static bool try_assign_pending(TelnetServer *server, PendingClient *pc, int sele
     rt->clientFd = pc->fd;
     ND_FORMAT(rt->clientAddrStr, "%s", pc->addrStr);
 
-    // Clear the ring buffer
-    pthread_mutex_lock(&rt->outputMutex);
-    rt->outputHead = 0;
-    rt->outputTail = 0;
-    pthread_mutex_unlock(&rt->outputMutex);
+    // Clear the ring buffer. The console's holds what was printed with nobody connected.
+    if (!rt->info.isConsole)
+    {
+        pthread_mutex_lock(&rt->outputMutex);
+        rt->outputHead = 0;
+        rt->outputTail = 0;
+        pthread_mutex_unlock(&rt->outputMutex);
+    }
 
     // Send connected message
     char conn_msg[128];
@@ -1018,9 +1049,11 @@ static void *accept_thread_func(void *arg)
                     {
                         selection = byte - '1';
                     }
-                    else if (byte == '\r' || byte == '\n')
+                    else if ((byte == '\r' || byte == '\n') && selection < 0)
                     {
-                        selection = 0; // First available terminal
+                        // Not after a digit: a client that sends whole lines sends "1" CR LF at once.
+                        selection = menu_enter_choice(server, server->pending[i].shownMap,
+                                                      server->pending[i].shownMapCount);
                     }
                     break;
                 case TELNET_STATE_IAC:

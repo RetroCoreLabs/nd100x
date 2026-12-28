@@ -108,6 +108,7 @@ typedef struct
 typedef struct
 {
     int telnet_port;     /* 0 = off */
+    bool telnet_console; /* the console and terminals 5-7 over telnet too (--telnet-console) */
     double throttle_mhz; /* 0 = off */
     int host_cpu_full;   /* -1 = not given, 0 = low (sleep when idle), 1 = full */
     int idle_count;      /* -1 = not given; instructions on level 0 with paging and

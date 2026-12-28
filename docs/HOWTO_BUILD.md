@@ -470,6 +470,42 @@ and the floppy-database download is a stub on this target.
    Wait for `SINTRAN III RUNNING`, press Esc and log in as `SYSTEM` with an empty
    password. To stop: F12, `Q`, `y`.
 
+7. Start it at boot, with the console over telnet. Milk-V's system runs
+   `/mnt/system/auto.sh` at every start; as delivered it holds only a comment. Copy
+   the disc first, so the original stays good if the power goes while SINTRAN writes:
+
+   ```bash
+   ssh root@192.168.42.1 'cp nd/SMD0.IMG nd/boot.img; cp -p /mnt/system/auto.sh /mnt/system/auto.sh.orig'
+   ```
+
+   Then put this in `/mnt/system/auto.sh` on the board and restart it with `reboot`:
+
+   ```sh
+   #!/bin/sh
+   # nd100x, started again 5 seconds after it ends. Messages: /tmp/nd100x.log
+   (
+       cd /root/nd || exit 1
+       while [ ! -e no-autostart ]; do
+           [ -f /tmp/nd100x.log ] && mv /tmp/nd100x.log /tmp/nd100x.log.old
+           ./nd100x --boot=smd --smd0=boot.img --telnet=9000 --telnet-console \
+               </dev/null >/dev/null 2>/tmp/nd100x.log
+           echo "nd100x ended with code $?" >>/tmp/nd100x.log
+           sleep 5
+       done
+   ) &
+   ```
+
+   Connect with `telnet 192.168.42.1 9000`: 1 is the console, Enter takes the first
+   free terminal. Measured 28-DEC-2026: the menu answered 18 s after the `reboot`
+   command, and SINTRAN L was `RUNNING` within 43 s.
+
+   There is no password on the port, and it is open on every network the board is on.
+   The console session stays logged in when the connection drops, so log out first.
+
+   To stop it, for example to copy a new `nd100x` or disc to the board:
+   `touch /root/nd/no-autostart; killall nd100x`. To allow it again, remove that file
+   and restart the board.
+
 **Memory on the Duo.** Milk-V's standard system leaves Linux only 29 of the 64 MB,
 about 11 MB of it free: 26.5 MB is set aside for the camera and AI hardware
 ("ION"). Measured 27-DEC-2026 on a Duo (Linux 5.10.4, Buildroot 2024.02.3), Release

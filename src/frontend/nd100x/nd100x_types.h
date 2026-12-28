@@ -106,6 +106,7 @@ typedef struct {
     SCSIUnitType scsiType[SCSI_MAX_UNITS];
     bool telnetEnabled;  // --telnet flag
     int telnetPort;      // Default: 9000
+    bool telnetConsole;  // --telnet-console: the console and terminals 5-7 over telnet too
     // CLI memory watchpoints (--watch). Run at full native speed (no DAP needed).
     #define MAX_CLI_WATCHPOINTS 32
     int watchCount;

@@ -56,6 +56,9 @@ typedef struct
     TelnetOutputFunc origOutput; // Original VScreen handler (for chaining)
     CarrierFunc carrierFunc;
     InputRoomFunc inputRoomFunc; // NULL: no limit
+    // The machine's console: Enter in the menu never picks it, and text printed while nobody is
+    // connected is kept (the newest 4 KB) for the next client.
+    bool isConsole;
 } TelnetTerminalInfo;
 
 // Server configuration
@@ -211,6 +214,15 @@ bool telnet_set_device_locally_active(TelnetServer *server, struct Device *devic
  *         false otherwise.
  */
 bool telnet_is_device_connected(TelnetServer *server, struct Device *device);
+
+/**
+ * @brief Whether a device is one of the terminals the server offers.
+ * @param server The server.
+ * @param device The terminal device.
+ * @return true if the device is registered; false otherwise, also when server
+ *         or device is NULL.
+ */
+bool telnet_is_device_offered(TelnetServer *server, struct Device *device);
 
 /**
  * @brief Call the device's carrier callback with "carrier present", used when

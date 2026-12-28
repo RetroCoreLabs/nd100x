@@ -1283,6 +1283,10 @@ static bool apply_cli_to_machine_config(MachineConfig *mc, const Config *cfg)
     {
         mc->runtime.telnet_port = cfg->telnetPort;
     }
+    if (cfg->telnetConsole)
+    {
+        mc->runtime.telnet_console = true;
+    }
     if (cpu_throttle_get_enabled())
     {
         mc->runtime.throttle_mhz = cpu_throttle_get_mhz();
@@ -1605,6 +1609,75 @@ static int serve_dump(const char *path, int port)
 }
 #endif
 
+#if !defined(__EMSCRIPTEN__)
+// Offer one terminal to telnet clients. The console has no carrier callback: a dropped telnet line
+// must not reach SINTRAN as a lost line, just as nobody can hang up the real console.
+static void telnet_offer_terminal(Device *dev, bool is_console)
+{
+    // Use VScreen name (derived from logicalDevice) for telnet display
+    int si = find_screen_for_device(dev);
+    TelnetTerminalInfo info = {
+        .device = dev,
+        .identCode = dev->identCode,
+        .ioAddress = dev->startAddress,
+        .name = (si >= 0) ? screens[si].name : dev->memoryName,
+        .inputFunc = terminal_queue_key_code,
+        .origOutput = dev->charCallbacks.outputFunc,
+        .carrierFunc = is_console ? NULL : set_terminal_carrier,
+        .inputRoomFunc = terminal_input_room,
+        .isConsole = is_console,
+    };
+    if (telnet_register_terminal(telnet_server, &info))
+    {
+        // Replace output handler with telnet-aware version
+        dev_set_character_output(dev, telnet_output_handler);
+    }
+}
+
+// Create the telnet server, offer the terminals (terminals[0] is terminal 5; NULL = not in this
+// machine) and start it. Terminals 8 and up start free for telnet, 5-7 and the console stay on the
+// local screens - with --telnet-console every one of them is free. False: it could not start.
+static bool telnet_server_setup(Device *console, Device *const *terminals, int terminal_count)
+{
+    TelnetServerConfig tc = {
+        .port = config.telnetPort, .maxConnections = 8, .transport = TRANSPORT_TELNET};
+    telnet_server = telnet_create(&tc);
+    if (!telnet_server)
+    {
+        return false;
+    }
+
+    if (config.telnetConsole)
+    {
+        telnet_offer_terminal(console, true);
+        screens[0].localActive = false; // screen 0 is the console
+    }
+    for (int i = 0; i < terminal_count; i++)
+    {
+        if (!terminals[i])
+        {
+            continue;
+        }
+        telnet_offer_terminal(terminals[i], false);
+        int si = find_screen_for_device(terminals[i]);
+        if (si >= 0 && (config.telnetConsole || i >= 3))
+        {
+            screens[si].localActive = false;
+        }
+    }
+
+    // Sync locallyActive flags to telnet server (match by device pointer)
+    for (int si = 0; si < screen_count; si++)
+    {
+        if (screens[si].device)
+        {
+            telnet_set_device_locally_active(telnet_server, screens[si].device,
+                                             screens[si].localActive);
+        }
+    }
+    return telnet_start(telnet_server);
+}
+#endif
 
 int main(int argc, char *argv[])
 {
@@ -1777,6 +1850,11 @@ int main(int argc, char *argv[])
         {
             config.telnetEnabled = true;
             config.telnetPort = rt->telnet_port;
+        }
+        if (rt->telnet_console)
+        {
+            config.telnetConsole = true;
+            config.telnetEnabled = true; // on the default port when no telnet = PORT was given
         }
         if (!config.debuggerEnabled && rt->debugger_port > 0)
         {
@@ -2179,66 +2257,14 @@ int main(int argc, char *argv[])
 
     // Start telnet server if enabled (after all VScreen setup so origOutput is set)
 #if !defined(__EMSCRIPTEN__)
-    if (config.telnetEnabled)
+    if (config.telnetEnabled && !telnet_server_setup(terminal, extra_terminals, 7) &&
+        config.telnetConsole)
     {
-        TelnetServerConfig tc = {
-            .port = config.telnetPort, .maxConnections = 8, .transport = TRANSPORT_TELNET};
-        telnet_server = telnet_create(&tc);
-        if (telnet_server)
-        {
-            // Register terminals 5-11 (not console)
-            for (int i = 0; i < 7; i++)
-            {
-                Device *dev = extra_terminals[i];
-                if (!dev)
-                {
-                    continue;
-                }
-
-                // Use VScreen name (derived from logicalDevice) for telnet display
-                int si = find_screen_for_device(dev);
-                TelnetTerminalInfo info = {
-                    .device = dev,
-                    .identCode = dev->identCode,
-                    .ioAddress = dev->startAddress,
-                    .name = (si >= 0) ? screens[si].name : dev->memoryName,
-                    .inputFunc = terminal_queue_key_code,
-                    .origOutput = dev->charCallbacks.outputFunc,
-                    .carrierFunc = set_terminal_carrier,
-                    .inputRoomFunc = terminal_input_room,
-                };
-                telnet_register_terminal(telnet_server, &info);
-
-                // Replace output handler with telnet-aware version
-                dev_set_character_output(dev, telnet_output_handler);
-            }
-
-            // Set initial localActive state: terminals 8-11 (indices 3-6) start released for telnet
-            for (int r = 3; r < 7; r++)
-            {
-                if (!extra_terminals[r])
-                {
-                    continue;
-                }
-                int si = find_screen_for_device(extra_terminals[r]);
-                if (si >= 0)
-                {
-                    screens[si].localActive = false;
-                }
-            }
-
-            // Sync locallyActive flags to telnet server (match by device pointer)
-            for (int si = 0; si < screen_count; si++)
-            {
-                if (screens[si].device)
-                {
-                    telnet_set_device_locally_active(telnet_server, screens[si].device,
-                                                     screens[si].localActive);
-                }
-            }
-
-            telnet_start(telnet_server);
-        }
+        // Telnet is the only way in: do not run on with a console nobody can reach.
+        fprintf(stderr, "nd100x: --telnet-console: the telnet server cannot start on port %d\n",
+                config.telnetPort);
+        nd100x_cleanup();
+        return EXIT_FAILURE;
     }
 #endif
 

@@ -181,6 +181,7 @@ device = scsi.0.0         ; <type>.<wheel>.<unit>. Also: floppy.0.0, smd.0.0
 
 [runtime]                 ; non-hardware options (optional; CLI overrides these)
 telnet = 9000             ; enable telnet server on port (omit = off)
+# telnet_console = on     ; the console and terminals 5-7 over telnet too (default off)
 throttle = 0.5275         ; MHz real-time throttle (omit = full speed)
 # host_cpu = low          ; low (default): sleep when idle. full: never sleep, full speed,
 #                         ; one host core always busy

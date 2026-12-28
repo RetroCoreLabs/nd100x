@@ -66,6 +66,10 @@ Options:
   -D DIR,  --tapedir=DIR   Paper tape output directory (default: ./tapes/)
   -e FILE, --tape=FILE     Paper tape reader input file (.bpun)
   -N[PORT],--telnet[=PORT] Enable telnet server (default port: 9000)
+           --telnet-console  Offer the console and terminals 5-7 over telnet too, for a
+                          machine with no screen. Turns the telnet server on. No
+                          password: use it on a network you trust. Also
+                          [runtime] telnet_console = on
   -r TYPE, --printer=TYPE  Printer emulation: text (default), escp, laser
   -f FMT,  --printformat=FMT  Output format: txt (default), pdf
   -L CS,   --charset=CS    Local-console national 7-bit charset (telnet/TCP unaffected):
@@ -131,6 +135,7 @@ Examples:
   build/bin/nd100x --boot=wd --wd0=WD0.IMG         # Boot from Winchester unit 0
   build/bin/nd100x --hdlc=1:5000 --hdlc=2:5001    # Two HDLC devices
   build/bin/nd100x --boot=smd --telnet=9000        # SINTRAN with telnet server
+  build/bin/nd100x --boot=smd --telnet-console     # the console over telnet too, port 9000
   build/bin/nd100x --boot=smd --throttle           # Real-time CPU speed
   build/bin/nd100x --boot=smd --charset=norwegian  # Norwegian 7-bit local console
 ```

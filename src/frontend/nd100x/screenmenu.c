@@ -1261,7 +1261,11 @@ void menu_process_key(MenuState *state, const KeyEvent *key, void *telnetServer)
                 menu_show_message(state, "Invalid selection.", MENU_SCREEN_SELECT);
                 return;
             }
-            if (choice == 0)
+            bool console_offered = false; // --telnet-console: the console is released like the rest
+#if !defined(__EMSCRIPTEN__)
+            console_offered = telnet_is_device_offered(telnet_server, state->screens[0].device);
+#endif
+            if (choice == 0 && !console_offered)
             {
                 menu_show_message(state, "Cannot release the Console.", MENU_SCREEN_SELECT);
                 return;

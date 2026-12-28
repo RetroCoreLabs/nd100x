@@ -511,6 +511,8 @@ Start it with `--telnet[=PORT]` (default port 9000), or put `telnet = PORT` unde
 
 Out of the box you get terminals 8 to 11 over telnet. Terminals 5, 6 and 7 stay in the emulator window as screens 2 to 4 (Alt+2 to Alt+4). To use one of them over telnet instead, open F12 > 2, press R and then its number. It shows up in the telnet menu straight away. Switch to it in the window again and you get it back.
 
+**No screen on the machine** (started at boot, or as a service): add `--telnet-console`, or `telnet_console = on` under `[runtime]`. The menu then offers the console and all the terminals. Enter still picks the first free terminal, never the console; the console has its own number in the list. The newest 4 KB the console printed while nobody was connected is shown when you connect, so you see the start-up text. When the connection drops, SINTRAN does not notice: whoever connects next continues in the same console session, so log out first. There is no password, so use it only on a network you trust. In the emulator window, Alt+1 takes the console back.
+
 Both menus use the logical device number, not the terminal number, so terminal 8 is listed as `Terminal 39`. Terminals 5-7 are `Terminal 36`-`38`, 8 is `39`, and 9-11 are `48`-`50`. Start with `--verbose` and the start-up log prints the whole list.
 
 Features include:

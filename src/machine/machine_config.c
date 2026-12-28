@@ -214,6 +214,7 @@ void mc_init_baseline(MachineConfig *cfg)
     cfg->boot.unit = 0;
 
     cfg->runtime.telnet_port = 0;
+    cfg->runtime.telnet_console = false;
     cfg->runtime.throttle_mhz = 0.0;
     cfg->runtime.idle_count = -1;
     cfg->runtime.host_cpu_full = -1;
@@ -1571,6 +1572,17 @@ bool mc_load_file(MachineConfig *cfg, const char *path, char *err, size_t errlen
             {
                 cfg->runtime.telnet_port = (int)strtol(val, NULL, 10);
             }
+            else if (str_ieq(keyl, "telnet_console"))
+            {
+                int b = parse_bool(val);
+                if (b < 0)
+                {
+                    fclose(f);
+                    return mc_err(err, errlen, path, lineno,
+                                  "[runtime] telnet_console = %s: must be on or off.", val);
+                }
+                cfg->runtime.telnet_console = (b == 1);
+            }
             else if (str_ieq(keyl, "throttle"))
             {
                 cfg->runtime.throttle_mhz = strtod(val, NULL);
@@ -2362,6 +2374,10 @@ bool mc_write_file(const MachineConfig *cfg, const char *path, char *err, size_t
     if (cfg->runtime.telnet_port)
     {
         fprintf(f, "telnet = %d\n", cfg->runtime.telnet_port);
+    }
+    if (cfg->runtime.telnet_console)
+    {
+        fprintf(f, "telnet_console = on\n");
     }
     if (cfg->runtime.throttle_mhz)
     {
