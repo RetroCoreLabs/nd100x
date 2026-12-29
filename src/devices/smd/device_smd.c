@@ -1554,6 +1554,19 @@ static void execute_go(Device *self)
             word_counter = decrement_word_counter(regs);
         }
 
+        // Test mode has no disc in it: ND-11.020.01 chapter 4 runs it (step 3)
+        // before a drive is connected (step 4), and its block address is "a
+        // special pattern used only in test mode" (4.4.1). The words are counted
+        // and go nowhere. DISC-TEMA FUNCTION test 5 writes with cylinder 52525B:
+        // it went to the disc image, which grew from 78 MB to 2 GB (BUGS.md S12).
+        if (data->controlRegister.bits.testMode)
+        {
+            free(buffer);
+            dev_queue_io_delay(self, transfer_ticks, (IODelayedCallback)smd_read_end,
+                               data->regs.selectedDisk->unit, self->interruptLevel);
+            break;
+        }
+
         // Write all blocks to SMD disk file from buffer
         int blocks_write = self->blockCallbacks.writeFunc(self, buffer, block_counter, lba,
                                                           data->regs.selectedDisk->unit);
@@ -1579,6 +1592,20 @@ static void execute_go(Device *self)
                       "GO Op=%s Unit=%d C/H/S=%d/%d/%d LBA=%" PRId64 " WC=%d CoreAddr=%o\n",
                       smd_op_name(DEVICE_OP_READ_PARITY_TRANSFER), data->regs.selectedUnit,
                       cylinder, head, sector, lba, word_counter, core_address);
+        }
+        if (data->controlRegister.bits.testMode)
+        {
+            // The test mode generator's stream, as for a test mode read (data
+            // error b9 with it), but no memory cycles: nothing but counting.
+            while (word_counter > 0)
+            {
+                core_address = increment_core_address(regs);
+                word_counter = decrement_word_counter(regs);
+            }
+            data->statusRegister.bits.crcError = 1;
+            dev_queue_io_delay(self, transfer_ticks, (IODelayedCallback)smd_read_end,
+                               data->regs.selectedDisk->unit, self->interruptLevel);
+            break;
         }
         buffer = (uint8_t *)malloc(block_counter * self->blockSizeBytes);
         if (!buffer)

@@ -156,6 +156,40 @@ if(NOT PLATFORM_WINDOWS AND NOT PLATFORM_WASM)
         set_tests_properties(hdlc_loki_interop PROPERTIES
             PASS_REGULAR_EXPRESSION "TB_RESULT: PASS"
             TIMEOUT 300)
+
+        # nd100x with LOKI's SMD and floppy controllers in place of its own: SINTRAN
+        # and ND's test programs on the code of the LOKI card (loki_discs.c). A
+        # program to run by hand or from tools/nd100x_expect.py, so no add_test().
+        if(TARGET nd100x AND NOT APPLE)
+            get_target_property(_nx_src nd100x SOURCES)
+            get_target_property(_nx_dir nd100x SOURCE_DIR)
+            get_target_property(_nx_inc nd100x INCLUDE_DIRECTORIES)
+            get_target_property(_nx_def nd100x COMPILE_DEFINITIONS)
+            get_target_property(_nx_lib nd100x LINK_LIBRARIES)
+            set(_nx_files)
+            foreach(_f IN LISTS _nx_src)
+                if(NOT IS_ABSOLUTE "${_f}" AND NOT _f MATCHES "^\\$<")
+                    set(_f ${_nx_dir}/${_f})
+                endif()
+                list(APPEND _nx_files ${_f})
+            endforeach()
+            add_executable(nd100x_loki_discs
+                ${_nx_files}
+                loki_discs.c
+                loki_discs_core.c
+                ${_ndc}/src/nd_device.c
+                ${_ndc}/src/nd_dma.c
+                ${_ndc}/src/nd_storage.c
+                ${_ndc}/src/nd_smd.c
+                ${_ndc}/src/nd_floppy_dma.c
+                ${_ndc}/src/nd_trace.c)
+            target_include_directories(nd100x_loki_discs PRIVATE ${_nx_inc} ${_ndc}/include ${_ndc}/src)
+            target_compile_definitions(nd100x_loki_discs PRIVATE ${_nx_def})
+            target_link_libraries(nd100x_loki_discs PRIVATE ${_nx_lib})
+            target_link_options(nd100x_loki_discs PRIVATE
+                -Wl,--wrap=smd_create_device -Wl,--wrap=floppy_dma_create_device)
+            add_dependencies(nd100x_loki_discs nd100x)
+        endif()
     else()
         message(STATUS "nd100x <-> LOKI HDLC test not added: set -DND100X_NDDEVICECORE_DIR=<LOKI checkout>/lib/NDDeviceCore to add it")
     endif()

@@ -334,6 +334,48 @@ then builds the word again without it. So read, write and bus errors show only b
 fault shows b12 where the drive should report "unit not ready" (b13).
 
 
+### S12. A test mode write went to the disc image (fixed)
+
+**Found by:** LOKI's SMD controller (NDDeviceCore) under DISC-TEMA, 2026-12-29.
+
+FUNCTION test 5 gives a write in test mode with block address cylinder 52525B, sector 252B. `execute_go`
+wrote the words at that place: a 78 MB image became a file of 2016672768 bytes. With an address that exists
+the data there would have been lost. ND-11.020.01 chapter 4 runs test mode (step 3) before a drive is
+connected (step 4), and calls the block address "a special pattern used only in test mode" (4.4.1), so no
+disc is in it.
+
+Fixed: a test mode write (M1) fetches and counts its words and does nothing with them; a test mode read
+parity (M2) counts, and ends with data error (b9) like the test mode read. That the M2 ends with b9 is
+taken from the read (same stream, no valid check bits); the manual does not name M2. Test: `smd_units`,
+"a test mode write leaves the disc alone" and "does not make the image longer".
+
+An image that DISC-TEMA has been run on with an older nd100x may be longer than it should be.
+
+## Floppy DMA controller (`src/devices/floppy/device_floppy_dma.c`)
+
+### F1. What still differs from the 3112 card's own program - OPEN
+
+**Found by:** reading the card's Z80 ROM (34300G; hexadecimal addresses below are places in it) and running
+ND's FLOPPY-STREAMER C03 from floppy 210523I01-XX-01D, FUNCTION, RUN, beside LOKI's floppy controller
+(NDDeviceCore), 2026-12-29. PROVOKE-ERRORS says "Unable to provoke the error code" for 12, 13, 17 and 42 here;
+with LOKI's controller in the same emulator (`nd100x_loki_discs`) it provokes all of them.
+
+| Subject | The card | Here |
+|---|---|---|
+| Sector size or density other than the diskette's | error 12, the diskette's format in status 2 (0E9CH, 1E97H) | read as asked |
+| Formats 3, 7, 12, 16 (octal) | error 13 (0A8DH) | accepted |
+| Deleted records: write deleted, write EOF, find EOF | marked on the diskette; a plain read of one ends with error 17 (0EC1H) | acknowledged, nothing done |
+| Format floppy, format track, copy floppy | done; filled with 40H, in single density E5H (12B4H, 12E9H) | acknowledged, nothing done |
+| Identify (70 octal) | not in the command table (0AF9H): error 43 | OK |
+| Sectors on a track | 26 of 128 bytes, 15 of 256, 8 of 512 in single density; 26, 15, 8 of 256, 512, 1024 in double (0B1BH) | 26 for all under 512 bytes |
+| CRC error in a read | tried five times, the transfer goes on, error 5 at the end (0ED9H, 0BBEH) | stops |
+| Check floppy, last address | the sector after the bad one (1455H) | the bad one |
+| Status block, +10 and +11 | words that were not transferred (085EH, 0674H) | words transferred |
+| DMA to memory that is not there | error 42 | not seen: `dev_dma_write` has no answer |
+
+Deleted records and formats have no place in an image file; LOKI's controller keeps them in memory until the
+diskette is changed.
+
 ## Winchester controller (`src/devices/winchester/device_winchester.c`)
 
 

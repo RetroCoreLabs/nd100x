@@ -745,6 +745,39 @@ static void run_checks(const char *what, const bool present[UNITS])
         wr(W_WC, 0);
         st = transfer(u, DEVICE_OP_READ_TRANSFER, 0, 0, 2, 0x400, BLOCK / 2);
         CHECK(st != 0xFFFF && !(st & (1 << 9)), "an ordinary read has no data error");
+
+        /* Test mode has no disc in it (ND-11.020.01 chapter 4). DISC-TEMA FUNCTION
+         * test 5 writes with cylinder 52525B, and an address that exists must be
+         * left alone too. */
+        {
+            static uint8_t was[BLOCK], now[BLOCK];
+            fseek(s_units[u].f, 0, SEEK_END);
+            const long size = ftell(s_units[u].f);
+            file_read(u, lba_of(u, 0, 0, 2), was, 1);
+            for (int i = 0; i < BLOCK / 2; i++)
+            {
+                s_mem[0x400 + i] = 0123456;
+            }
+            for (int n = 0; n < 2; n++)
+            {
+                wr(W_CONTROL, control_word(u, 0, 0));
+                (void)rd(R_STATUS);
+                wr(W_MAR, 0);
+                wr(W_MAR, 0x400);
+                wr(W_WC, 0);
+                wr(W_WC, BLOCK / 2);
+                wr(W_BLOCK, n ? 2 : 0125252);
+                wr(W_CONTROL, control_word(u, 0, CW_MULTIPLEX));
+                wr(W_BLOCK, n ? 0 : 052525);
+                wr(W_CONTROL, control_word(u, DEVICE_OP_WRITE_TRANSFER, CW_ACTIVE | 010));
+                CHECK(run_until_not_active((int)OP_LIMIT) >= 0, "a test mode write ends");
+            }
+            file_read(u, lba_of(u, 0, 0, 2), now, 1);
+            CHECK(memcmp(was, now, BLOCK) == 0, "a test mode write leaves the disc alone");
+            fseek(s_units[u].f, 0, SEEK_END);
+            CHECK(ftell(s_units[u].f) == size, "a test mode write does not make the image longer");
+            device_clear();
+        }
         break;
     }
 
