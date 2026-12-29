@@ -1,15 +1,18 @@
 /*
- * loki_discs.c - LOKI's SMD and floppy controllers in nd100x, in place of its own.
+ * loki_discs.c - LOKI's disc controllers in nd100x, in place of its own.
  *
  * nd100x - ND100 Virtual Machine
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
  *
  * The program nd100x_loki_discs is nd100x with this file in it: the linker sends the
- * calls of smd_create_device() and floppy_dma_create_device() here (--wrap,
+ * calls that make the SMD, floppy, Winchester and SCSI controllers here (--wrap,
  * tests/CMakeLists.txt). Everything else - processor, memory, disc images - is
  * nd100x's. So SINTRAN and ND's test programs run on the same C files as the LOKI
  * card (the NDDeviceCore library).
+ *
+ * SCSI: discs only. A tape image grows when it is written, and disc_poll() below
+ * never writes past the end of an image, so a tape is refused.
  *
  * As on the card there is ONE DMA engine for all controllers, and each controller
  * has its own queue to the disc. tick() is called after every ND-100 instruction.
@@ -18,7 +21,7 @@
  *   LOKI_DISC_WAIT  instructions a disc access takes; default 500 (about 1 ms, an SD card)
  *   LOKI_DISC_PAUSE instructions every 20th write takes on top of that; default 0 (an SD card
  *                   now and then keeps a write waiting: 527500 is a second)
- *   LOKI_DISC_TRACE a file that gets one line per register access of the two controllers
+ *   LOKI_DISC_TRACE a file that gets one line per register access of the controllers
  */
 
 #include <stdio.h>
@@ -29,6 +32,7 @@
 #include "devices_types.h"
 
 #include "devices_protos.h"
+#include "nd3201_autoload_rom.h"
 
 #include "nd_device.h"
 #include "nd_dma.h"
@@ -39,12 +43,32 @@ nd_device *loki_make_smd(uint8_t thumbwheel, const nd_bus_hal *hal, nd_dma_engin
                          nd_storage_queue *queue);
 nd_device *loki_make_floppy(uint8_t thumbwheel, const nd_bus_hal *hal, nd_dma_engine *dma,
                             nd_storage_queue *queue);
+nd_device *loki_make_winchester(uint8_t thumbwheel, const nd_bus_hal *hal, nd_dma_engine *dma,
+                                nd_storage_queue *queue);
+nd_device *loki_make_scsi(uint8_t thumbwheel, const nd_bus_hal *hal, nd_dma_engine *dma,
+                          nd_storage_queue *queue);
+bool loki_connect_scsi_disc(nd_device *card, uint8_t id, const nd_bus_hal *hal,
+                            nd_storage_queue *queue);
 
 Device *__wrap_smd_create_device(uint8_t thumbwheel);
 Device *__wrap_floppy_dma_create_device(uint8_t thumbwheel);
+Device *__wrap_wd_create_winchester_device(uint8_t thumbwheel);
+Device *__wrap_scsi_create_device(uint8_t thumbwheel);
+bool __wrap_scsi_set_unit_type(Device *dev, int unit, SCSIUnitType type);
+
+typedef enum
+{
+    CARD_SMD,
+    CARD_FLOPPY,
+    CARD_WINCHESTER,
+    CARD_SCSI
+} card_kind;
+
+static const char *const CARD_NAME[] = { "SMD", "floppy", "Winchester", "SCSI" };
 
 typedef struct
 {
+    uint8_t          scsi_discs;    /* SCSI: bit n = there is a disc with ID n */
     nd_device       *core;
     nd_storage_dev   disc;
     nd_storage_queue queue;
@@ -252,19 +276,20 @@ static void card_reset(Device *dev)
     show_interrupts(dev);
 }
 
-/* The load button, as nd100x's own SMD: 2048 words from the start of the disc. */
-static int smd_card_boot(Device *dev, int unit)
+/* The load button, as nd100x's own SMD and Winchester: words from the start of the disc. */
+static int load_from_disc(Device *dev, int unit, int words)
 {
-    uint8_t *b = calloc(1, 4096);
+    uint8_t *b = calloc(2, (size_t)words);
     int      i, any = 0;
 
     dev->blockSizeBytes = 1;
-    if (b == NULL || dev->blockCallbacks.readFunc(dev, b, 4096, 0, unit) != 4096)
+    if (b == NULL ||
+        dev->blockCallbacks.readFunc(dev, b, (size_t)words * 2u, 0, unit) != words * 2)
     {
         free(b);
         return -1;
     }
-    for (i = 0; i < 2048; i++)
+    for (i = 0; i < words; i++)
     {
         const uint16_t w = (uint16_t)(((unsigned)b[2 * i] << 8) | b[2 * i + 1]);
         any |= w;
@@ -274,7 +299,34 @@ static int smd_card_boot(Device *dev, int unit)
     return (any != 0) ? 0 : -1;
 }
 
-static Device *card_create(uint8_t thumbwheel, bool smd)
+static int smd_card_boot(Device *dev, int unit)
+{
+    return load_from_disc(dev, unit, 2048);
+}
+
+static int winchester_card_boot(Device *dev, int unit)
+{
+    return load_from_disc(dev, unit, 1024);
+}
+
+/* As nd100x's own SCSI card: the program that the Z80 of the 3201 puts into ND memory. It
+ * reads the disc itself, through the registers of the controller. LOKI's controller has no
+ * Z80 side, so this part of a boot is NOT the LOKI card's. */
+static int scsi_card_boot(Device *dev, int unit)
+{
+    const loki_card *c = dev->deviceData;
+    unsigned         i;
+
+    if (unit < 0 || unit > 6 || (c->scsi_discs & (1u << unit)) == 0u)
+        return -1;
+    for (i = 0; i < sizeof nd3201_autoload_driver_words / sizeof nd3201_autoload_driver_words[0]; i++)
+        dev_dma_write(ND3201_AUTOLOAD_DRIVER_ADDR + i, nd3201_autoload_driver_words[i]);
+    dev_dma_write(0, nd3201_autoload_addr0_words[0]);
+    dev_dma_write(1, nd3201_autoload_addr0_words[1]);
+    return 0;
+}
+
+static Device *card_create(uint8_t thumbwheel, card_kind kind)
 {
     Device     *dev = calloc(1, sizeof *dev);
     loki_card  *c   = calloc(1, sizeof *c);
@@ -305,19 +357,35 @@ static Device *card_create(uint8_t thumbwheel, bool smd)
     }
     c->disc = (nd_storage_dev){ disc_start, disc_poll, disc_busy, disc_info, dev };
     if (nd_storage_queue_init(&c->queue, &c->disc))
-        c->core = smd ? loki_make_smd(thumbwheel, &s_hal, &s_dma, &c->queue)
-                      : loki_make_floppy(thumbwheel, &s_hal, &s_dma, &c->queue);
-    if (smd)
-        dev->Boot = smd_card_boot;
+    {
+        switch (kind)
+        {
+        case CARD_SMD:
+            c->core = loki_make_smd(thumbwheel, &s_hal, &s_dma, &c->queue);
+            dev->Boot = smd_card_boot;
+            break;
+        case CARD_FLOPPY:
+            c->core = loki_make_floppy(thumbwheel, &s_hal, &s_dma, &c->queue);
+            break;
+        case CARD_WINCHESTER:
+            c->core = loki_make_winchester(thumbwheel, &s_hal, &s_dma, &c->queue);
+            dev->Boot = winchester_card_boot;
+            break;
+        case CARD_SCSI:
+            c->core = loki_make_scsi(thumbwheel, &s_hal, &s_dma, &c->queue);
+            dev->Boot = scsi_card_boot;
+            break;
+        }
+    }
     if (c->core == NULL)
     {
         (void)fprintf(stderr, "LOKI %s controller %u: could not be made\n",
-                      smd ? "SMD" : "floppy", (unsigned)thumbwheel);
+                      CARD_NAME[kind], (unsigned)thumbwheel);
         dev_destroy(dev);
         free(dev);
         return NULL;
     }
-    (void)snprintf(dev->memoryName, sizeof dev->memoryName, "LOKI %s %o", smd ? "SMD" : "floppy",
+    (void)snprintf(dev->memoryName, sizeof dev->memoryName, "LOKI %s %o", CARD_NAME[kind],
                    (unsigned)c->core->start_address);
     dev->startAddress   = c->core->start_address;
     dev->endAddress     = c->core->end_address;
@@ -337,10 +405,35 @@ static Device *card_create(uint8_t thumbwheel, bool smd)
 
 Device *__wrap_smd_create_device(uint8_t thumbwheel)
 {
-    return card_create(thumbwheel, true);
+    return card_create(thumbwheel, CARD_SMD);
 }
 
 Device *__wrap_floppy_dma_create_device(uint8_t thumbwheel)
 {
-    return card_create(thumbwheel, false);
+    return card_create(thumbwheel, CARD_FLOPPY);
+}
+
+Device *__wrap_wd_create_winchester_device(uint8_t thumbwheel)
+{
+    return card_create(thumbwheel, CARD_WINCHESTER);
+}
+
+Device *__wrap_scsi_create_device(uint8_t thumbwheel)
+{
+    return card_create(thumbwheel, CARD_SCSI);
+}
+
+/* nd100x says which SCSI IDs have a drive, after the card is made. */
+bool __wrap_scsi_set_unit_type(Device *dev, int unit, SCSIUnitType type)
+{
+    loki_card *c = dev->deviceData;
+
+    if (type != SCSI_UNIT_HDD || unit < 0 || unit > 6 ||
+        !loki_connect_scsi_disc(c->core, (uint8_t)unit, &s_hal, &c->queue))
+    {
+        (void)fprintf(stderr, "LOKI SCSI: ID %d not connected (discs only)\n", unit);
+        return false;
+    }
+    c->scsi_discs |= (uint8_t)(1u << unit);
+    return true;
 }

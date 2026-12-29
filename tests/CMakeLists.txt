@@ -157,7 +157,7 @@ if(NOT PLATFORM_WINDOWS AND NOT PLATFORM_WASM)
             PASS_REGULAR_EXPRESSION "TB_RESULT: PASS"
             TIMEOUT 300)
 
-        # nd100x with LOKI's SMD and floppy controllers in place of its own: SINTRAN
+        # nd100x with LOKI's disc controllers in place of its own: SINTRAN
         # and ND's test programs on the code of the LOKI card (loki_discs.c). A
         # program to run by hand or from tools/nd100x_expect.py, so no add_test().
         if(TARGET nd100x AND NOT APPLE)
@@ -182,12 +182,20 @@ if(NOT PLATFORM_WINDOWS AND NOT PLATFORM_WASM)
                 ${_ndc}/src/nd_storage.c
                 ${_ndc}/src/nd_smd.c
                 ${_ndc}/src/nd_floppy_dma.c
+                ${_ndc}/src/nd_winchester.c
+                ${_ndc}/src/nd_ncr5386.c
+                ${_ndc}/src/nd_scsi.c
+                ${_ndc}/src/nd_scsi_target.c
+                ${_ndc}/src/nd_scsi_disc.c
                 ${_ndc}/src/nd_trace.c)
-            target_include_directories(nd100x_loki_discs PRIVATE ${_nx_inc} ${_ndc}/include ${_ndc}/src)
+            target_include_directories(nd100x_loki_discs PRIVATE ${_nx_inc}
+                ${ND100X_SOURCE_DIR}/src/devices/scsi ${_ndc}/include ${_ndc}/src)
             target_compile_definitions(nd100x_loki_discs PRIVATE ${_nx_def})
             target_link_libraries(nd100x_loki_discs PRIVATE ${_nx_lib})
             target_link_options(nd100x_loki_discs PRIVATE
-                -Wl,--wrap=smd_create_device -Wl,--wrap=floppy_dma_create_device)
+                -Wl,--wrap=smd_create_device -Wl,--wrap=floppy_dma_create_device
+                -Wl,--wrap=wd_create_winchester_device -Wl,--wrap=scsi_create_device
+                -Wl,--wrap=scsi_set_unit_type)
             add_dependencies(nd100x_loki_discs nd100x)
         endif()
     else()
