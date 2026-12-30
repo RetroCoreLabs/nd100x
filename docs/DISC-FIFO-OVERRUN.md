@@ -211,7 +211,7 @@ microcycles between them, so the disc would turn too slowly against the program.
 Two sources could give the real figure per instruction:
 - the nd-120 Verilog, which runs the real microcode with real cycle lengths, measured
   per instruction in the simulator;
-- NDMicroCpu, which runs the same microcode but does not yet model slow or delayed
+- ND100MicroCpu, which runs the same microcode but does not yet model slow or delayed
   microcycles (`Cpu.cs`, the `SLOW` command is marked TODO).
 
 ## Open questions

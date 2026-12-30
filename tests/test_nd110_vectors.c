@@ -6,7 +6,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  * Copyright (c) 2026 Ronny Hansen
  *
- * The files in tests/vectors/*.vec were written by the NDMicroCpu micro code CPU (the RASK and
+ * The files in tests/vectors/*.vec were written by the ND100MicroCpu micro code CPU (the RASK and
  * DELILAH-L micro codes agree on every one): for each case the registers and WGLOB globals
  * before, the memory words seeded, the instruction words, and what the micro code left behind -
  * registers after and every memory word it touched. This test replays each case through the

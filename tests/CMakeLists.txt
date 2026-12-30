@@ -1382,7 +1382,7 @@ target_include_directories(test_qpc_time PRIVATE
 add_test(NAME qpc_time_tests COMMAND test_qpc_time)
 
 # The ND-110/ND-120 instruction group replayed from the micro code vectors in tests/vectors
-# (written by the NDMicroCpu micro code CPU; copies, never edited here). Runs every case
+# (written by the ND100MicroCpu micro code CPU; copies, never edited here). Runs every case
 # through the real dispatch table and compares registers and memory afterwards.
 add_executable(test_nd110_vectors
     test_nd110_vectors.c
