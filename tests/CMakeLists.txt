@@ -187,6 +187,8 @@ if(NOT PLATFORM_WINDOWS AND NOT PLATFORM_WASM)
                 ${_ndc}/src/nd_scsi.c
                 ${_ndc}/src/nd_scsi_target.c
                 ${_ndc}/src/nd_scsi_disc.c
+                ${_ndc}/src/nd_scsi_tape.c
+                ${_ndc}/src/nd_tape.c
                 ${_ndc}/src/nd_trace.c)
             target_include_directories(nd100x_loki_discs PRIVATE ${_nx_inc}
                 ${ND100X_SOURCE_DIR}/src/devices/scsi ${_ndc}/include ${_ndc}/src)

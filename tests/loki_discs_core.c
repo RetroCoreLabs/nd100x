@@ -17,6 +17,7 @@
 #include "nd_winchester.h"
 #include "nd_scsi.h"
 #include "nd_scsi_disc.h"
+#include "nd_scsi_tape.h"
 
 nd_device *loki_make_smd(uint8_t thumbwheel, const nd_bus_hal *hal, nd_dma_engine *dma,
                          nd_storage_queue *queue);
@@ -28,6 +29,8 @@ nd_device *loki_make_scsi(uint8_t thumbwheel, const nd_bus_hal *hal, nd_dma_engi
                           nd_storage_queue *queue);
 void loki_floppy_with_scsi(nd_device *floppy);
 bool loki_connect_scsi_disc(nd_device *card, uint8_t id, const nd_bus_hal *hal,
+                            nd_storage_queue *queue);
+bool loki_connect_scsi_tape(nd_device *card, uint8_t id, const nd_bus_hal *hal,
                             nd_storage_queue *queue);
 
 nd_device *loki_make_smd(uint8_t thumbwheel, const nd_bus_hal *hal, nd_dma_engine *dma,
@@ -106,6 +109,25 @@ bool loki_connect_scsi_disc(nd_device *card, uint8_t id, const nd_bus_hal *hal,
     {
         free(buffer);
         free(d);
+        return false;
+    }
+    return true;
+}
+
+/* The same for the tape streamer. */
+bool loki_connect_scsi_tape(nd_device *card, uint8_t id, const nd_bus_hal *hal,
+                            nd_storage_queue *queue)
+{
+    nd_scsi      *s = (nd_scsi *)card;      /* base is its first member */
+    nd_scsi_tape *t = calloc(1, sizeof *t);
+    uint8_t      *buffer = calloc(1, ND_SCSI_TAPE_BUFFER_BYTES);
+
+    if (t == NULL || buffer == NULL ||
+        !nd_scsi_tape_init(t, &s->bus, id, hal, NULL, queue, id, buffer) ||
+        !nd_scsi_connect(s, &t->target))
+    {
+        free(buffer);
+        free(t);
         return false;
     }
     return true;

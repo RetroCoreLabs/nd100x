@@ -11,8 +11,8 @@
  * nd100x's. So SINTRAN and ND's test programs run on the same C files as the LOKI
  * card (the NDDeviceCore library).
  *
- * SCSI: discs only. A tape image grows when it is written, and disc_poll() below
- * never writes past the end of an image, so a tape is refused.
+ * SCSI: discs and tapes. A tape image is as long as the tape, a blank one is a file
+ * full of FF bytes (the same as for nd100x's own tape, tape_image.h).
  *
  * The machine is started as an ND-100 starts itself, see mass_load().
  *
@@ -51,6 +51,8 @@ nd_device *loki_make_scsi(uint8_t thumbwheel, const nd_bus_hal *hal, nd_dma_engi
 void loki_floppy_with_scsi(nd_device *floppy);
 bool loki_connect_scsi_disc(nd_device *card, uint8_t id, const nd_bus_hal *hal,
                             nd_storage_queue *queue);
+bool loki_connect_scsi_tape(nd_device *card, uint8_t id, const nd_bus_hal *hal,
+                            nd_storage_queue *queue);
 
 Device *__wrap_smd_create_device(uint8_t thumbwheel);
 Device *__wrap_floppy_dma_create_device(uint8_t thumbwheel);
@@ -70,7 +72,6 @@ static const char *const CARD_NAME[] = { "SMD", "floppy", "Winchester", "SCSI" }
 
 typedef struct
 {
-    uint8_t          scsi_discs;    /* SCSI: bit n = there is a disc with ID n */
     nd_device       *core;
     nd_storage_dev   disc;
     nd_storage_queue queue;
@@ -467,13 +468,22 @@ Device *__wrap_scsi_create_device(uint8_t thumbwheel)
 bool __wrap_scsi_set_unit_type(Device *dev, int unit, SCSIUnitType type)
 {
     loki_card *c = dev->deviceData;
+    bool       ok = false;
 
-    if (type != SCSI_UNIT_HDD || unit < 0 || unit > 6 ||
-        !loki_connect_scsi_disc(c->core, (uint8_t)unit, &s_hal, &c->queue))
+    if (unit >= 0 && unit <= 6)
     {
-        (void)fprintf(stderr, "LOKI SCSI: ID %d not connected (discs only)\n", unit);
-        return false;
+        if (type == SCSI_UNIT_HDD)
+        {
+            ok = loki_connect_scsi_disc(c->core, (uint8_t)unit, &s_hal, &c->queue);
+        }
+        else if (type == SCSI_UNIT_TAPE)
+        {
+            ok = loki_connect_scsi_tape(c->core, (uint8_t)unit, &s_hal, &c->queue);
+        }
     }
-    c->scsi_discs |= (uint8_t)(1u << unit);
-    return true;
+    if (!ok)
+    {
+        (void)fprintf(stderr, "LOKI SCSI: ID %d not connected (discs and tapes only)\n", unit);
+    }
+    return ok;
 }
