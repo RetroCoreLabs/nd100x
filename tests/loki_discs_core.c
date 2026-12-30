@@ -26,6 +26,7 @@ nd_device *loki_make_winchester(uint8_t thumbwheel, const nd_bus_hal *hal, nd_dm
                                 nd_storage_queue *queue);
 nd_device *loki_make_scsi(uint8_t thumbwheel, const nd_bus_hal *hal, nd_dma_engine *dma,
                           nd_storage_queue *queue);
+void loki_floppy_with_scsi(nd_device *floppy);
 bool loki_connect_scsi_disc(nd_device *card, uint8_t id, const nd_bus_hal *hal,
                             nd_storage_queue *queue);
 
@@ -56,6 +57,12 @@ nd_device *loki_make_floppy(uint8_t thumbwheel, const nd_bus_hal *hal, nd_dma_en
         return NULL;
     }
     return nd_floppy_dma_device(f);
+}
+
+/* The floppy controller is the other half of the SCSI card: it answers 21560&. */
+void loki_floppy_with_scsi(nd_device *floppy)
+{
+    nd_floppy_dma_set_scsi((nd_floppy_dma *)floppy, true);  /* base is its first member */
 }
 
 nd_device *loki_make_winchester(uint8_t thumbwheel, const nd_bus_hal *hal, nd_dma_engine *dma,

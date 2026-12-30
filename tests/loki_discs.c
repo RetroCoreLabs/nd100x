@@ -14,6 +14,8 @@
  * SCSI: discs only. A tape image grows when it is written, and disc_poll() below
  * never writes past the end of an image, so a tape is refused.
  *
+ * The machine is started as an ND-100 starts itself, see mass_load().
+ *
  * As on the card there is ONE DMA engine for all controllers, and each controller
  * has its own queue to the disc. tick() is called after every ND-100 instruction.
  *
@@ -32,7 +34,6 @@
 #include "devices_types.h"
 
 #include "devices_protos.h"
-#include "nd3201_autoload_rom.h"
 
 #include "nd_device.h"
 #include "nd_dma.h"
@@ -47,6 +48,7 @@ nd_device *loki_make_winchester(uint8_t thumbwheel, const nd_bus_hal *hal, nd_dm
                                 nd_storage_queue *queue);
 nd_device *loki_make_scsi(uint8_t thumbwheel, const nd_bus_hal *hal, nd_dma_engine *dma,
                           nd_storage_queue *queue);
+void loki_floppy_with_scsi(nd_device *floppy);
 bool loki_connect_scsi_disc(nd_device *card, uint8_t id, const nd_bus_hal *hal,
                             nd_storage_queue *queue);
 
@@ -276,54 +278,88 @@ static void card_reset(Device *dev)
     show_interrupts(dev);
 }
 
-/* The load button, as nd100x's own SMD and Winchester: words from the start of the disc. */
-static int load_from_disc(Device *dev, int unit, int words)
-{
-    uint8_t *b = calloc(2, (size_t)words);
-    int      i, any = 0;
+/* --- the start of the machine ------------------------------------------------ */
 
-    dev->blockSizeBytes = 1;
-    if (b == NULL ||
-        dev->blockCallbacks.readFunc(dev, b, (size_t)words * 2u, 0, unit) != words * 2)
+#define MAX_CARDS 8
+static Device *s_cards[MAX_CARDS];
+static unsigned s_n_cards;
+
+static Device *card_at(uint32_t address)
+{
+    unsigned i;
+
+    for (i = 0; i < s_n_cards; i++)
+        if (address >= s_cards[i]->startAddress && address <= s_cards[i]->endAddress)
+            return s_cards[i];
+    return NULL;
+}
+
+/* The controllers, for as long as so many ND-100 instructions take. */
+static void cards_run(unsigned instructions)
+{
+    unsigned i;
+
+    while (instructions-- > 0u)
+        for (i = 0; i < s_n_cards; i++)
+            (void)card_tick(s_cards[i]);
+}
+
+/* The ND-100's own load command, as its microcode does it (nd-120-delilah-K.uc, MASS;
+ * 2xxxx& in the operator's communication, or the load switch). The same for every
+ * disc: it only writes and reads registers, the controller does the rest. It tries
+ * again for ever after an error; here it stops after some tries, with a message. */
+static int mass_load(uint32_t base)
+{
+    static const uint8_t  REG[5]   = { 1, 1, 3, 7, 5 };
+    static const uint16_t VALUE[5] = { 0, 0, 0, 02000, 4 };
+    Device  *dev = card_at(base);
+    unsigned i, attempt, wait;
+    uint16_t status = 0;
+
+    if (dev == NULL)
     {
-        free(b);
+        (void)fprintf(stderr, "load 2%04o&: no controller there\n", (unsigned)base);
         return -1;
     }
-    for (i = 0; i < words; i++)
+    for (attempt = 1; attempt <= 5u; attempt++)
     {
-        const uint16_t w = (uint16_t)(((unsigned)b[2 * i] << 8) | b[2 * i + 1]);
-        any |= w;
-        dev_dma_write((uint32_t)i, w);
+        for (i = 0; i < 5u; i++)
+        {
+            card_write(dev, base + REG[i], VALUE[i]);
+            cards_run(2);
+        }
+        for (wait = 0; wait < 50000000u; wait++)
+        {
+            status = card_read(dev, base + 4u);
+            if ((status & 4u) == 0u)
+                break;
+            cards_run(1);
+        }
+        (void)fprintf(stderr, "load 2%04o&: try %u, status %06o after %u looks\n",
+                      (unsigned)base, attempt, (unsigned)status, wait);
+        if ((status & 4u) == 0u && (status & 020u) == 0u)
+            return 0;               /* the microcode starts at address 0 */
     }
-    free(b);
-    return (any != 0) ? 0 : -1;
+    return -1;
 }
 
 static int smd_card_boot(Device *dev, int unit)
 {
-    return load_from_disc(dev, unit, 2048);
+    return (unit == 0) ? mass_load(dev->startAddress) : -1;
 }
 
 static int winchester_card_boot(Device *dev, int unit)
 {
-    return load_from_disc(dev, unit, 1024);
+    return (unit == 0) ? mass_load(dev->startAddress) : -1;
 }
 
-/* As nd100x's own SCSI card: the program that the Z80 of the 3201 puts into ND memory. It
- * reads the disc itself, through the registers of the controller. LOKI's controller has no
- * Z80 side, so this part of a boot is NOT the LOKI card's. */
+/* The floppy half of ND's SCSI card answers, at 1560. The program it puts into ND
+ * memory chooses the disc, not we. */
 static int scsi_card_boot(Device *dev, int unit)
 {
-    const loki_card *c = dev->deviceData;
-    unsigned         i;
-
-    if (unit < 0 || unit > 6 || (c->scsi_discs & (1u << unit)) == 0u)
-        return -1;
-    for (i = 0; i < sizeof nd3201_autoload_driver_words / sizeof nd3201_autoload_driver_words[0]; i++)
-        dev_dma_write(ND3201_AUTOLOAD_DRIVER_ADDR + i, nd3201_autoload_driver_words[i]);
-    dev_dma_write(0, nd3201_autoload_addr0_words[0]);
-    dev_dma_write(1, nd3201_autoload_addr0_words[1]);
-    return 0;
+    (void)dev;
+    (void)unit;
+    return mass_load(01560);
 }
 
 static Device *card_create(uint8_t thumbwheel, card_kind kind)
@@ -397,6 +433,10 @@ static Device *card_create(uint8_t thumbwheel, card_kind kind)
     dev->Tick       = card_tick;
     dev->Reset      = card_reset;
     dev->tickAlways = true;
+    if (s_n_cards < MAX_CARDS)
+        s_cards[s_n_cards++] = dev;
+    if (card_at(01560) != NULL && card_at(0144300) != NULL)    /* as on the LOKI card */
+        loki_floppy_with_scsi(((loki_card *)card_at(01560)->deviceData)->core);
     (void)fprintf(stderr, "[%s] IOX %o-%o ident %o level %u\n", dev->memoryName,
                   (unsigned)dev->startAddress, (unsigned)dev->endAddress, (unsigned)dev->identCode,
                   (unsigned)dev->interruptLevel);
