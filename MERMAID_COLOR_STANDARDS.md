@@ -9,38 +9,29 @@ Compliant with **WCAG 2.1 Level AA** (European Accessibility Act 2025).
 
 ## Core Color Palette
 
-All colors meet the WCAG 2.1 Level AA minimum contrast ratio of 4.5:1.
+The contrast column is the text on the fill, calculated with the WCAG formula. The minimum is 4.5:1.
+The borders are light, so that the dark boxes stand out on a dark page. Amber has a dark orange border.
+
+Do not use pale fills. Older diagrams in this repository still have pale fills, or the lighter blue, teal,
+green and red used before. Change them when you work on such a diagram.
 
 ### Primary Colors
 
 | Color | Fill | Stroke | Text | Contrast | Use Case |
 |-------|------|--------|------|----------|----------|
-| Sky Blue | `#2196F3` | `#1565C0` | `#fff` | 4.55:1 | Hardware, WASM module, I/O ports |
-| Teal | `#009688` | `#00695C` | `#fff` | 4.54:1 | Processing, JS modules, data flow |
-| Red | `#F44336` | `#C62828` | `#fff` | 4.74:1 | Critical paths, interrupts, errors |
-| Green | `#4CAF50` | `#2E7D32` | `#fff` | 4.52:1 | Output, terminal, success states |
-| Amber | `#FFA726` | `#F57C00` | `#000` | 4.54:1 | Active states, user actions, warnings |
+| Sky Blue | `#1565C0` | `#90CAF9` | `#fff` | 5.75:1 | Hardware, WASM module, I/O ports |
+| Teal | `#006978` | `#80DEEA` | `#fff` | 6.38:1 | Processing, JS modules, data flow |
+| Red | `#C62828` | `#EF9A9A` | `#fff` | 5.62:1 | Critical paths, interrupts, errors |
+| Green | `#2E7D32` | `#A5D6A7` | `#fff` | 5.13:1 | Output, terminal, success states |
+| Amber | `#FFB300` | `#E65100` | `#000` | 11.70:1 | Active states, user actions, warnings |
 
 ### Extended Palette
 
 | Color | Fill | Stroke | Text | Contrast | Use Case |
 |-------|------|--------|------|----------|----------|
-| Indigo | `#3F51B5` | `#283593` | `#fff` | 5.89:1 | Symbol resolution, address maps |
-| Magenta | `#E91E63` | `#AD1457` | `#fff` | 4.76:1 | Code generation, build pipeline |
-| Purple | `#9C27B0` | `#7B1FA2` | `#fff` | 5.26:1 | SINTRAN, OS inspection, special |
-
-### Light Fill Variant (for high-density diagrams)
-
-When diagrams have many nodes and need lighter fills for readability, use this alternative palette. These use dark text on light backgrounds.
-
-| Color | Fill | Stroke | Text | Contrast | Use Case |
-|-------|------|--------|------|----------|----------|
-| Light Blue | `#E3F2FD` | `#0D47A1` | `#000` | 11.16:1 | Hardware, WASM, I/O |
-| Light Teal | `#E0F7FA` | `#00838F` | `#000` | 9.43:1 | Processing, JS modules |
-| Light Green | `#E8F5E9` | `#2E7D32` | `#000` | 9.89:1 | Output, terminal |
-| Light Purple | `#F3E5F5` | `#7B1FA2` | `#000` | 9.25:1 | SINTRAN, special |
-| Light Orange | `#FFF3E0` | `#E65100` | `#000` | 8.91:1 | Debugger, highlighted |
-| Light Dark Teal | `#E0F2F1` | `#00695C` | `#000` | 9.76:1 | Expansion, buses |
+| Indigo | `#303F9F` | `#9FA8DA` | `#fff` | 8.98:1 | Symbol resolution, address maps |
+| Magenta | `#AD1457` | `#F48FB1` | `#fff` | 6.97:1 | Code generation, build pipeline |
+| Purple | `#7B1FA2` | `#CE93D8` | `#fff` | 8.20:1 | SINTRAN, OS inspection, special |
 
 ---
 
@@ -48,23 +39,23 @@ When diagrams have many nodes and need lighter fills for readability, use this a
 
 ### ND100X Emulator Components
 
-| Component | Primary | Light Variant | Rationale |
-|-----------|---------|---------------|-----------|
-| WASM binary / C code | Sky Blue | Light Blue | Hardware/system layer |
-| JavaScript modules | Teal | Light Teal | Processing/translation layer |
-| Terminal / output | Green | Light Green | User-visible output |
-| Debugger | Amber | Light Orange | Active investigation |
-| SINTRAN inspectors | Purple | Light Purple | OS-specific special tooling |
-| Error states | Red | - | Critical/interrupt |
-| User actions | Amber | Light Orange | Interactive elements |
+| Component | Color | Rationale |
+|-----------|-------|-----------|
+| WASM binary / C code | Sky Blue | Hardware/system layer |
+| JavaScript modules | Teal | Processing/translation layer |
+| Terminal / output | Green | User-visible output |
+| Debugger | Amber | Active investigation |
+| SINTRAN inspectors | Purple | OS-specific special tooling |
+| Error states | Red | Critical/interrupt |
+| User actions | Amber | Interactive elements |
 
 ### Architecture Diagrams
 
 - **WASM Module** (nd100wasm.js, .wasm binary): Sky Blue
 - **JS Modules** (emulation.js, toolbar.js, etc.): Teal
 - **Terminal** (xterm.js, terminal output): Green
-- **Debugger** (debugger.js, disassembly.js, breakpoints.js): Amber / Light Orange
-- **SINTRAN** (sintran*.js, OS detection, inspectors): Purple / Light Purple
+- **Debugger** (debugger.js, disassembly.js, breakpoints.js): Amber
+- **SINTRAN** (sintran*.js, OS detection, inspectors): Purple
 - **CPU Core** (cpu.c, cpu_types.h): Sky Blue
 - **Devices** (console, floppy, SMD): Green
 
@@ -72,11 +63,11 @@ When diagrams have many nodes and need lighter fills for readability, use this a
 
 | State | Color | Fill Code |
 |-------|-------|-----------|
-| Running / Active | Green | `#4CAF50` |
-| Paused / Breakpoint | Amber | `#FFA726` |
-| Stopped / Error | Red | `#F44336` |
-| Data transfer | Teal | `#009688` |
-| Idle / Unknown | Light Blue | `#E3F2FD` |
+| Running / Active | Green | `#2E7D32` |
+| Paused / Breakpoint | Amber | `#FFB300` |
+| Stopped / Error | Red | `#C62828` |
+| Data transfer | Teal | `#006978` |
+| Idle / Unknown | Grey | `#455A64` (border `#B0BEC5`, white text, 7.24:1) |
 
 ---
 
@@ -92,34 +83,11 @@ flowchart LR
     B --> D[Debugger]
     B --> E[SINTRAN]
 
-    classDef wasm fill:#2196F3,stroke:#1565C0,stroke-width:2px,color:#fff
-    classDef jsmod fill:#009688,stroke:#00695C,stroke-width:2px,color:#fff
-    classDef terminal fill:#4CAF50,stroke:#2E7D32,stroke-width:2px,color:#fff
-    classDef debugger fill:#FFA726,stroke:#F57C00,stroke-width:2px,color:#000
-    classDef sintran fill:#9C27B0,stroke:#7B1FA2,stroke-width:2px,color:#fff
-
-    class A wasm
-    class B jsmod
-    class C terminal
-    class D debugger
-    class E sintran
-```
-
-### Light Fill Variant (for dense diagrams)
-
-```mermaid
-%%{init: {'theme': 'base'}}%%
-flowchart LR
-    A[WASM Binary] --> B[JS Modules]
-    B --> C[Terminal Output]
-    B --> D[Debugger]
-    B --> E[SINTRAN]
-
-    classDef wasm fill:#E3F2FD,stroke:#0D47A1,stroke-width:2px,color:#000
-    classDef jsmod fill:#E0F7FA,stroke:#00838F,stroke-width:2px,color:#000
-    classDef terminal fill:#E8F5E9,stroke:#2E7D32,stroke-width:2px,color:#000
-    classDef debugger fill:#FFF3E0,stroke:#E65100,stroke-width:2px,color:#000
-    classDef sintran fill:#F3E5F5,stroke:#7B1FA2,stroke-width:2px,color:#000
+    classDef wasm fill:#1565C0,stroke:#90CAF9,stroke-width:2px,color:#fff
+    classDef jsmod fill:#006978,stroke:#80DEEA,stroke-width:2px,color:#fff
+    classDef terminal fill:#2E7D32,stroke:#A5D6A7,stroke-width:2px,color:#fff
+    classDef debugger fill:#FFB300,stroke:#E65100,stroke-width:2px,color:#000
+    classDef sintran fill:#7B1FA2,stroke:#CE93D8,stroke-width:2px,color:#fff
 
     class A wasm
     class B jsmod
@@ -131,36 +99,23 @@ flowchart LR
 ### Inline Style (when classDef is impractical)
 
 ```
-style A fill:#2196F3,stroke:#1565C0,stroke-width:2px,color:#fff
-style B fill:#009688,stroke:#00695C,stroke-width:2px,color:#fff
+style A fill:#1565C0,stroke:#90CAF9,stroke-width:2px,color:#fff
+style B fill:#006978,stroke:#80DEEA,stroke-width:2px,color:#fff
 ```
 
 ---
 
 ## Copy-Paste classDef Blocks
 
-### Primary (dark fills, white text)
-
 ```
-classDef wasm fill:#2196F3,stroke:#1565C0,stroke-width:2px,color:#fff
-classDef jsmod fill:#009688,stroke:#00695C,stroke-width:2px,color:#fff
-classDef terminal fill:#4CAF50,stroke:#2E7D32,stroke-width:2px,color:#fff
-classDef debugger fill:#FFA726,stroke:#F57C00,stroke-width:2px,color:#000
-classDef sintran fill:#9C27B0,stroke:#7B1FA2,stroke-width:2px,color:#fff
-classDef error fill:#F44336,stroke:#C62828,stroke-width:2px,color:#fff
-classDef symbol fill:#3F51B5,stroke:#283593,stroke-width:2px,color:#fff
-classDef build fill:#E91E63,stroke:#AD1457,stroke-width:2px,color:#fff
-```
-
-### Light (light fills, dark text)
-
-```
-classDef wasm fill:#E3F2FD,stroke:#0D47A1,stroke-width:2px,color:#000
-classDef jsmod fill:#E0F7FA,stroke:#00838F,stroke-width:2px,color:#000
-classDef terminal fill:#E8F5E9,stroke:#2E7D32,stroke-width:2px,color:#000
-classDef debugger fill:#FFF3E0,stroke:#E65100,stroke-width:2px,color:#000
-classDef sintran fill:#F3E5F5,stroke:#7B1FA2,stroke-width:2px,color:#000
-classDef bus fill:#E0F2F1,stroke:#00695C,stroke-width:2px,color:#000
+classDef wasm fill:#1565C0,stroke:#90CAF9,stroke-width:2px,color:#fff
+classDef jsmod fill:#006978,stroke:#80DEEA,stroke-width:2px,color:#fff
+classDef terminal fill:#2E7D32,stroke:#A5D6A7,stroke-width:2px,color:#fff
+classDef debugger fill:#FFB300,stroke:#E65100,stroke-width:2px,color:#000
+classDef sintran fill:#7B1FA2,stroke:#CE93D8,stroke-width:2px,color:#fff
+classDef error fill:#C62828,stroke:#EF9A9A,stroke-width:2px,color:#fff
+classDef symbol fill:#303F9F,stroke:#9FA8DA,stroke-width:2px,color:#fff
+classDef build fill:#AD1457,stroke:#F48FB1,stroke-width:2px,color:#fff
 ```
 
 ---
