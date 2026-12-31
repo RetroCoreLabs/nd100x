@@ -496,6 +496,11 @@ void dev_dma_write(uint32_t core_address, uint16_t data)
     mms_dma_write_physical_memory((int)(core_address & 0xFFFFFF), data);
 }
 
+bool dev_dma_memory_answers(uint32_t core_address)
+{
+    return mms_dma_memory_answers((int)(core_address & 0xFFFFFF));
+}
+
 int32_t dev_dma_read(uint32_t core_address)
 {
     g_dma_access = true;

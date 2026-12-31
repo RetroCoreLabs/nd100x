@@ -84,6 +84,7 @@ typedef enum
 #define SK_COPY_ABORTED      0x0a
 #define SK_ABORTED_COMMAND   0x0b
 #define SK_EQUAL             0x0c
+#define SK_MISCOMPARE        0x0e
 // clang-format on
 
 /* Additional sense codes, encoded (ASC << 8) | ASCQ */
@@ -93,6 +94,9 @@ typedef enum
 #define SKC_POWER_ON_OR_RESET              0x2900
 #define SKC_MEDIUM_NOT_PRESENT             0x3a00
 #define SKC_LBA_OUT_OF_RANGE               0x2100
+#define SKC_UNRECOVERED_READ_ERROR          0x1100
+#define SKC_MISCOMPARE_DURING_VERIFY        0x1d00
+#define SKC_INVALID_FIELD_IN_PARAMETER_LIST 0x2600
 
 /* Target state machine (SCSIFullDevice.cs STATE).
  * The low byte is the main state, the high byte the byte-transfer substate. */

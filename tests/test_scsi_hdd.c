@@ -220,12 +220,290 @@ static void test_mode_pages(void)
     CHECK(((r[30] << 8) | r[31]) == 6, "after a reset the current skew is the saved 6 again");
 }
 
+/* ---- a disc with blocks, for the commands that look at the medium ------ */
+
+/* Every block reads as a pattern made from its number; block BAD_BLOCK cannot
+ * be read at all. */
+#define BLOCK_BYTES 1024
+#define BAD_BLOCK   77u
+
+static uint8_t disc_byte(uint32_t lba, int at)
+{
+    return (uint8_t)((lba * 7u) + (uint32_t)at + ((uint32_t)at >> 8u));
+}
+
+static int s_blocks_read = 0;
+static int s_blocks_written = 0;
+
+static int disc_read(Device *dev, uint8_t *buffer, size_t blocks, uint32_t lba, int unit)
+{
+    (void)dev;
+    (void)unit;
+    for (size_t b = 0; b < blocks; b++)
+    {
+        if (lba + b == BAD_BLOCK)
+        {
+            return (int)b;
+        }
+        for (int i = 0; i < BLOCK_BYTES; i++)
+        {
+            buffer[(b * BLOCK_BYTES) + (size_t)i] = disc_byte(lba + (uint32_t)b, i);
+        }
+        s_blocks_read++;
+    }
+    return (int)blocks;
+}
+
+static int disc_write(Device *dev, const uint8_t *buffer, size_t blocks, uint32_t lba, int unit)
+{
+    (void)dev;
+    (void)buffer;
+    (void)lba;
+    (void)unit;
+    s_blocks_written += (int)blocks;
+    return (int)blocks;
+}
+
+static int disc_info(Device *dev, size_t *image_size, bool *is_write_protected, int unit)
+{
+    (void)dev;
+    (void)unit;
+    *is_write_protected = false;
+    *image_size = 129312u * BLOCK_BYTES;
+    return 0;
+}
+
+static Device s_owner;
+
+static void hdd_with_disc(SCSIHDDDevice *hdd, SCSIBus *bus)
+{
+    memset(&s_owner, 0, sizeof(s_owner));
+    s_owner.blockCallbacks.readFunc = disc_read;
+    s_owner.blockCallbacks.writeFunc = disc_write;
+    s_owner.blockCallbacks.diskInfoFunc = disc_info;
+    scsi_bus_init(bus);
+    scsi_hdd_init(hdd, bus, 0, &s_owner, 0, SCSI_DISK_MICROPOLIS_1375_ND);
+}
+
+/* REQUEST SENSE, and the 18 bytes the DATA IN phase would send. Returns the
+ * number of bytes queued. */
+static int request_sense(SCSIHDDDevice *hdd, uint8_t allocation, uint8_t out[18])
+{
+    run_cdb6(hdd, SC_REQUEST_SENSE, 0, 0, allocation);
+    if (hdd->target.buf_control[0].action != BC_DATA_IN)
+    {
+        return -1;
+    }
+    for (int i = 0; i < 18; i++)
+    {
+        out[i] = scsihdd_get_data(&hdd->target, (SBUF)hdd->target.buf_control[0].param1, i);
+    }
+    return hdd->target.buf_control[0].param2;
+}
+
+static uint32_t get_u32(const uint8_t *b)
+{
+    return ((uint32_t)b[0] << 24u) | ((uint32_t)b[1] << 16u) | ((uint32_t)b[2] << 8u) | b[3];
+}
+
+/*
+ * REQUEST SENSE (SCSI-2 X3T9.2/86-109 section 8.2.14): "Targets shall be
+ * capable of returning eighteen bytes of data", cut at the allocation length;
+ * the additional sense length "is not adjusted to reflect the truncation". An
+ * allocation length of zero gives four bytes on a SCSI-1 / CCS target (section
+ * 8.2.1, note 62), which is what the drive says it is (INQUIRY byte 3).
+ */
+static void test_request_sense(void)
+{
+    static SCSIBus bus;
+    static SCSIHDDDevice hdd;
+    uint8_t b[18];
+
+    hdd_with_disc(&hdd, &bus);
+
+    /* After power-on: UNIT ATTENTION, the bytes a real drive sent (the trace at
+     * scsihdd_device_reset). No block belongs to it, so the valid bit is off. */
+    static const uint8_t power_on[18] = {0x70, 0, 0x06, 0,    0, 0, 0, 0x0A, 0,
+                                         0,    0, 0,    0x29, 0, 0, 0, 0,    0};
+    CHECK(request_sense(&hdd, 100, b) == 18, "allocation length 100: all 18 sense bytes");
+    CHECK(memcmp(b, power_on, 18) == 0, "power-on sense is 70 00 06 .. 0A .. 29 00, byte for byte");
+    CHECK(hdd.target.buf_control[1].action == BC_STATUS &&
+              hdd.target.buf_control[1].param1 == SS_GOOD,
+          "REQUEST SENSE ends with GOOD");
+    CHECK(request_sense(&hdd, 18, b) == 18, "allocation length 18: 18 bytes");
+    CHECK(request_sense(&hdd, 8, b) == 8, "allocation length 8: 8 bytes");
+    CHECK(b[7] == 10, "the additional sense length does not follow the truncation");
+    CHECK(request_sense(&hdd, 255, b) == 18, "allocation length 255: still 18 bytes");
+    CHECK(request_sense(&hdd, 0, b) == 4, "allocation length 0: four bytes (SCSI-1 / CCS)");
+}
+
+/* VERIFY(10) of `count` blocks from `lba`, CDB byte 1 as given. */
+static void run_verify(SCSIHDDDevice *hdd, uint8_t b1, uint32_t lba, uint16_t count)
+{
+    SCSITarget *t = &hdd->target;
+    uint8_t cdb[10] = {
+        SC_VERIFY_10, b1, (uint8_t)(lba >> 24u),  (uint8_t)(lba >> 16u), (uint8_t)(lba >> 8u),
+        (uint8_t)lba, 0,  (uint8_t)(count >> 8u), (uint8_t)count,        0};
+    for (int i = 0; i < 10; i++)
+    {
+        scsihdd_put_data(t, SBUF_MAIN, i, cdb[i]);
+    }
+    t->scsi_cmdsize = 10;
+    t->buf_control_rpos = 0;
+    t->buf_control_wpos = 0;
+    scsihdd_command(t);
+}
+
+/* Is the phase entry `at` a STATUS phase with this status? */
+static bool status_is(const SCSIHDDDevice *hdd, int at, int status)
+{
+    return hdd->target.buf_control_wpos > at && hdd->target.buf_control[at].action == BC_STATUS &&
+           hdd->target.buf_control[at].param1 == status;
+}
+
+/*
+ * VERIFY (SCSI-2 section 9.2.19): BytChk 0, "a medium verification ... with no
+ * data comparison"; BytChk 1, "a byte-by-byte compare of data written on the
+ * medium and the data transferred from the initiator. If the compare is
+ * unsuccessful for any reason, the target shall return CHECK CONDITION status
+ * with the sense key set to MISCOMPARE". Length zero is no error.
+ */
+static void test_verify(void)
+{
+    static SCSIBus bus;
+    static SCSIHDDDevice hdd;
+    uint8_t b[18];
+
+    hdd_with_disc(&hdd, &bus);
+    SCSITarget *t = &hdd.target;
+
+    run_verify(&hdd, 0x02, 10, 2);
+    CHECK(t->buf_control[0].action == BC_DATA_OUT && t->buf_control[0].param2 == 2 * BLOCK_BYTES,
+          "VERIFY with BytChk: a DATA OUT phase of the two blocks");
+    CHECK(t->buf_control_wpos == 1, "the status waits for the comparison");
+    for (int i = 0; i < 2 * BLOCK_BYTES; i++)
+    {
+        scsihdd_put_data(t, SBUF_DATA, i,
+                         disc_byte(10u + (uint32_t)(i / BLOCK_BYTES), i % BLOCK_BYTES));
+    }
+    CHECK(status_is(&hdd, 1, SS_GOOD), "the same bytes: GOOD");
+    CHECK(s_blocks_written == 0, "VERIFY writes nothing");
+
+    /* One bit wrong in the last byte of the second block. */
+    run_verify(&hdd, 0x02, 10, 2);
+    for (int i = 0; i < 2 * BLOCK_BYTES; i++)
+    {
+        uint8_t v = disc_byte(10u + (uint32_t)(i / BLOCK_BYTES), i % BLOCK_BYTES);
+        scsihdd_put_data(t, SBUF_DATA, i, (uint8_t)(i == (2 * BLOCK_BYTES) - 1 ? v ^ 1u : v));
+    }
+    CHECK(status_is(&hdd, 1, SS_CHECK_CONDITION), "one bit differs: CHECK CONDITION");
+    CHECK(request_sense(&hdd, 18, b) == 18 && (b[2] & 0x0F) == 0x0E && b[12] == 0x1D,
+          "sense key MISCOMPARE, code 1Dh");
+    CHECK(b[0] == 0xF0 && get_u32(&b[3]) == 11, "with the number of the block that differs");
+
+    /* A block the drive cannot read. */
+    run_verify(&hdd, 0x02, BAD_BLOCK, 1);
+    for (int i = 0; i < BLOCK_BYTES && t->buf_control_wpos < 2; i++)
+    {
+        scsihdd_put_data(t, SBUF_DATA, i, 0);
+    }
+    CHECK(status_is(&hdd, 1, SS_CHECK_CONDITION), "an unreadable block: CHECK CONDITION");
+    CHECK(request_sense(&hdd, 18, b) == 18 && (b[2] & 0x0F) == SK_MEDIUM_ERROR && b[12] == 0x11 &&
+              get_u32(&b[3]) == BAD_BLOCK,
+          "sense key MEDIUM ERROR, unrecovered read error, the block number");
+
+    run_verify(&hdd, 0x02, 129311, 2);
+    CHECK(status_is(&hdd, 0, SS_CHECK_CONDITION), "past the last block: refused, no data phase");
+    CHECK(request_sense(&hdd, 18, b) == 18 && (b[2] & 0x0F) == SK_ILLEGAL_REQUEST && b[12] == 0x21,
+          "ILLEGAL REQUEST, logical block address out of range");
+
+    run_verify(&hdd, 0x02, 10, 0);
+    CHECK(status_is(&hdd, 0, SS_GOOD), "verification length 0: GOOD, no data phase");
+
+    /* BytChk 0: the blocks are read, no data phase. */
+    s_blocks_read = 0;
+    run_verify(&hdd, 0, 20, 3);
+    CHECK(status_is(&hdd, 0, SS_GOOD) && s_blocks_read == 3, "BytChk 0: the three blocks are read");
+    run_verify(&hdd, 0, BAD_BLOCK - 1u, 3);
+    CHECK(status_is(&hdd, 0, SS_CHECK_CONDITION), "BytChk 0 over an unreadable block: refused");
+    CHECK(request_sense(&hdd, 18, b) == 18 && (b[2] & 0x0F) == SK_MEDIUM_ERROR &&
+              get_u32(&b[3]) == BAD_BLOCK,
+          "with its number");
+    run_verify(&hdd, 0, 129312, 1);
+    CHECK(status_is(&hdd, 0, SS_CHECK_CONDITION), "BytChk 0 past the last block: refused");
+}
+
+/* REASSIGN BLOCKS with a defect list of `count` block numbers; the bytes go in
+ * as the DATA OUT phases ask for them. */
+static void run_reassign(SCSIHDDDevice *hdd, const uint32_t *lba, int count)
+{
+    SCSITarget *t = &hdd->target;
+    const int len = 4 * count;
+
+    run_cdb6(hdd, SC_REASSIGN_BLOCKS, 0, 0, 0);
+    if (t->buf_control[0].action != BC_DATA_OUT)
+    {
+        return;
+    }
+    const uint8_t header[4] = {0, 0, (uint8_t)(len >> 8), (uint8_t)len};
+    for (int i = 0; i < 4; i++)
+    {
+        scsihdd_put_data(t, SBUF_DATA, i, header[i]);
+    }
+    if (t->buf_control[1].action != BC_DATA_OUT)
+    {
+        return;
+    }
+    for (int i = 0; i < len && t->buf_control_wpos == 2; i++)
+    {
+        scsihdd_put_data(t, SBUF_DATA, i, (uint8_t)(lba[i / 4] >> (24 - (8 * (i % 4)))));
+    }
+}
+
+/*
+ * REASSIGN BLOCKS (SCSI-2 section 9.2.10): a four-byte header with the defect
+ * list length in bytes 2-3, then four-byte block numbers. A block that cannot
+ * be reassigned ends the command, and its number comes back in the
+ * command-specific information field of the sense data (bytes 8-11).
+ */
+static void test_reassign_blocks(void)
+{
+    static SCSIBus bus;
+    static SCSIHDDDevice hdd;
+    uint8_t b[18];
+
+    hdd_with_disc(&hdd, &bus);
+    SCSITarget *t = &hdd.target;
+
+    static const uint32_t good[3] = {5, 0x1234, 129311};
+    run_reassign(&hdd, good, 3);
+    CHECK(t->buf_control[0].action == BC_DATA_OUT && t->buf_control[0].param2 == 4,
+          "REASSIGN BLOCKS: the four-byte header first");
+    CHECK(t->buf_control[1].action == BC_DATA_OUT && t->buf_control[1].param2 == 12,
+          "then as many bytes as the header says");
+    CHECK(status_is(&hdd, 2, SS_GOOD), "three blocks reassigned: GOOD");
+    CHECK(s_blocks_written == 0, "their data stays");
+
+    static const uint32_t bad[3] = {5, 129312, 7};
+    run_reassign(&hdd, bad, 3);
+    CHECK(status_is(&hdd, 2, SS_CHECK_CONDITION), "a block the disc does not have: refused");
+    CHECK(request_sense(&hdd, 18, b) == 18 && (b[2] & 0x0F) == SK_ILLEGAL_REQUEST && b[12] == 0x21,
+          "ILLEGAL REQUEST, logical block address out of range");
+    CHECK(get_u32(&b[8]) == 129312, "bytes 8-11: the first block not reassigned");
+
+    run_reassign(&hdd, good, 0);
+    CHECK(status_is(&hdd, 1, SS_GOOD), "an empty list: nothing to do, GOOD");
+}
+
 int main(void)
 {
     printf("SCSI hard disk mode page and READ BUFFER / WRITE BUFFER tests\n");
     printf("==============================================================\n\n");
 
     test_mode_pages();
+    test_request_sense();
+    test_verify();
+    test_reassign_blocks();
 
     static SCSIBus bus;
     static SCSIHDDDevice hdd;

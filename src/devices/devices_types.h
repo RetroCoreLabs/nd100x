@@ -469,6 +469,16 @@ int32_t dev_io_buffer_write_word(Device *, uint8_t *, int32_t, uint16_t);
 void dev_dma_write(uint32_t, uint16_t);
 
 /**
+ * @brief Would a DMA cycle at this address be answered? No memory at the address
+ *        means no BDRY: the bus control unit ends the cycle by timeout
+ *        (ND-06.016.01 sec II.4.2) and the CPU gets memory out of range, which
+ *        dev_dma_read and dev_dma_write raise by themselves.
+ * @param coreAddress Physical core address (masked to 24 bits).
+ * @return true if there is memory, false if the cycle ends in a bus error.
+ */
+bool dev_dma_memory_answers(uint32_t);
+
+/**
  * @brief Read a word directly from physical memory as a DMA bus transfer,
  *        bypassing the shadow-memory (page table) check.
  * @param coreAddress Physical core address (masked to 24 bits).

@@ -199,6 +199,144 @@ static uint8_t scsihdd_get_data(SCSITarget *t, SBUF id, int pos)
 static void scsihdd_apply_mode_select(SCSIHDDDevice *hdd);
 
 
+/* CHECK CONDITION for one block: its number goes into the information field
+ * (sense bytes 3-6), which makes that field valid (SCSI-2 section 8.2.14). */
+static void scsihdd_check_block(SCSIHDDDevice *hdd, uint8_t key, int asc, uint32_t lba)
+{
+    SCSITarget *t = &hdd->target;
+
+    scsihdd_log(hdd, "CHECK CONDITION key=%X asc=%02X lba=%u", key, asc, lba);
+    scsi_device_sense(t, false, key, asc, 0x00);
+    t->scsi_sense_buffer[0] |= 0x80u;
+    scsi_device_scsi_put_u32_be(&t->scsi_sense_buffer[3], lba);
+    scsi_device_status_complete(t, SS_CHECK_CONDITION);
+}
+
+
+/* Is every block of the current command (lba, blocks) on the disc? */
+static bool scsihdd_range_ok(const SCSIHDDDevice *hdd)
+{
+    const uint32_t last = scsi_disk_last_lba(&hdd->hdinfo);
+    const uint32_t first = (uint32_t)hdd->lba;
+
+    return first <= last && (uint32_t)hdd->blocks <= last - first + 1u;
+}
+
+
+/*
+ * VERIFY with BytChk 1, one byte from the initiator: compare it with the block
+ * on the medium. The status is decided at the end of each block: a block that
+ * differs, or cannot be read, ends the command there (the rest of the data phase
+ * is not taken), and the last good block ends it with GOOD.
+ */
+static void scsihdd_verify_byte(SCSIHDDDevice *hdd, int pos, uint8_t data)
+{
+    SCSITarget *t = &hdd->target;
+    const int block_bytes = hdd->hdinfo.sectorbytes;
+    const int offset = pos % block_bytes;
+    const int block = pos / block_bytes;
+    const int clba = hdd->lba + block;
+
+    if (offset == 0)
+    {
+        hdd->cur_lba = clba;
+        hdd->sectorDataValid = scsihdd_read_block(hdd, clba);
+        hdd->verifyDiffers = false;
+        if (!hdd->sectorDataValid)
+        {
+            scsi_device_end_data_phase(t);
+            scsihdd_check_block(hdd, SK_MEDIUM_ERROR, SKC_UNRECOVERED_READ_ERROR >> 8u,
+                                (uint32_t)clba);
+            return;
+        }
+    }
+
+    if (data != hdd->sectorData[offset])
+    {
+        hdd->verifyDiffers = true;
+    }
+
+    if (offset == block_bytes - 1)
+    {
+        if (hdd->verifyDiffers)
+        {
+            scsi_device_end_data_phase(t);
+            scsihdd_check_block(hdd, SK_MISCOMPARE, SKC_MISCOMPARE_DURING_VERIFY >> 8u,
+                                (uint32_t)clba);
+        }
+        else if (block == hdd->blocks - 1)
+        {
+            scsi_device_status_complete(t, SS_GOOD);
+        }
+    }
+}
+
+
+/*
+ * REASSIGN BLOCKS, one byte of the defect list (SCSI-2 section 9.2.10). The CDB
+ * has no length: the header says how many bytes follow, so the DATA OUT phase
+ * for the descriptors is queued when the header is in.
+ *
+ * The disc image has no bad places and no spare ones: a block number is a file
+ * offset, before and after. What the drive does to the medium has therefore
+ * nothing to act on here, and the block keeps its data (the standard lets it
+ * change). What is checked is that the disc has the block.
+ */
+static void scsihdd_reassign_byte(SCSIHDDDevice *hdd, int pos, uint8_t data)
+{
+    SCSITarget *t = &hdd->target;
+
+    hdd->reassignBytes[pos % SCSI_HDD_REASSIGN_DESCRIPTOR_BYTES] = data;
+
+    if (!hdd->reassignInList)
+    {
+        if (pos != SCSI_HDD_REASSIGN_HEADER_BYTES - 1)
+        {
+            return;
+        }
+        hdd->reassignInList = true;
+        hdd->reassignLength = scsi_device_scsi_get_u16_be(&hdd->reassignBytes[2]);
+        if (hdd->reassignLength % SCSI_HDD_REASSIGN_DESCRIPTOR_BYTES != 0)
+        {
+            /* "equal to four times the number of defect descriptors" */
+            scsi_device_sense(t, false, SK_ILLEGAL_REQUEST,
+                              SKC_INVALID_FIELD_IN_PARAMETER_LIST >> 8u, 0x00);
+            scsi_device_status_complete(t, SS_CHECK_CONDITION);
+        }
+        else if (hdd->reassignLength == 0)
+        {
+            scsi_device_status_complete(t, SS_GOOD);
+        }
+        else
+        {
+            scsi_device_data_out(t, SBUF_DATA, hdd->reassignLength);
+        }
+        return;
+    }
+
+    if (pos % SCSI_HDD_REASSIGN_DESCRIPTOR_BYTES != SCSI_HDD_REASSIGN_DESCRIPTOR_BYTES - 1)
+    {
+        return;
+    }
+
+    const uint32_t lba = scsi_device_scsi_get_u32_be(hdd->reassignBytes);
+    if (lba > scsi_disk_last_lba(&hdd->hdinfo))
+    {
+        scsi_device_end_data_phase(t);
+        scsihdd_check_block(hdd, SK_ILLEGAL_REQUEST, SKC_LBA_OUT_OF_RANGE >> 8u, lba);
+        /* command-specific information: "the first defect descriptor not
+         * reassigned" */
+        scsi_device_scsi_put_u32_be(&t->scsi_sense_buffer[8], lba);
+        return;
+    }
+    scsihdd_log(hdd, "REASSIGN BLOCKS lba=%u", lba);
+    if (pos == hdd->reassignLength - 1)
+    {
+        scsi_device_status_complete(t, SS_GOOD);
+    }
+}
+
+
 /*
  * DATA OUT byte store. Mirrors scsi_get_data and flushes the sector to the
  * image on the last byte of each block.
@@ -258,6 +396,12 @@ static void scsihdd_put_data(SCSITarget *t, SBUF id, int pos, uint8_t data)
                 }
             }
         }
+        return;
+    case SC_REASSIGN_BLOCKS: /* 0x07 */
+        scsihdd_reassign_byte(hdd, pos, data);
+        return;
+    case SC_VERIFY_10: /* 0x2F with BytChk */
+        scsihdd_verify_byte(hdd, pos, data);
         return;
     case SC_WRITE_SECTOR_BUFFER: /* 0x0F */
         if (pos >= 0 && pos < SCSI_HDD_MAX_SECTOR_BYTES)
@@ -830,14 +974,26 @@ static void scsihdd_command(SCSITarget *t)
         break;
 
     case SC_REQUEST_SENSE:
-        /* NOTE: the Micropolis override returns only FOUR bytes of sense, not
-         * the 18 the base SCSIHDD returns and not the 18 the real drive returns
-         * in the captured trace. This is what RetroCore's ND path does and what
-         * SINTRAN is known to work against - do not "correct" it to 18 without
-         * re-validating the mount. */
-        scsi_device_data_in(t, SBUF_SENSE, 4);
+    {
+        /* Up to 18 bytes, as the real drive returns in the captured trace, cut
+         * at the allocation length (SCSI-2 section 8.2.14). Allocation length 0
+         * means four bytes on a SCSI-1 / CCS target (section 8.2.1, note 62),
+         * and the drive's INQUIRY says CCS. It used to be four bytes always, as
+         * in RetroCore's Micropolis class; SINTRAN asks for 100 (SNSBL = 62B,
+         * IP-P2-SCSI-DISK.NPL) and takes the block number from bytes 3-6. */
+        int size = t->scsi_cmdbuf[4];
+        if (size == 0)
+        {
+            size = 4;
+        }
+        else if (size > SCSI_SENSE_BUFFER_SIZE)
+        {
+            size = SCSI_SENSE_BUFFER_SIZE;
+        }
+        scsi_device_data_in(t, SBUF_SENSE, size);
         scsi_device_status_complete(t, SS_GOOD);
         break;
+    }
 
     case SC_INQUIRY:
         scsihdd_command_inquiry(hdd);
@@ -978,14 +1134,58 @@ static void scsihdd_command(SCSITarget *t)
         break;
 
     case SC_VERIFY_10:
-        if ((t->scsi_cmdbuf[1] & 0x02) == 0)
+        /* SCSI-2 section 9.2.19. BytChk (CDB byte 1 bit 1) = 1: the blocks come
+         * from the initiator and are compared with the medium as they arrive
+         * (scsihdd_verify_byte), which also gives the status. BytChk = 0: the
+         * drive reads the blocks by itself. SCSI-TV device test 14 uses it. */
+        hdd->lba = (int)scsi_device_scsi_get_u32_be(&t->scsi_cmdbuf[2]);
+        hdd->blocks = scsi_device_scsi_get_u16_be(&t->scsi_cmdbuf[7]);
+
+        scsihdd_log(hdd, "command VERIFY(10) lba=%d blocks=%d bytchk=%d", hdd->lba, hdd->blocks,
+                    (t->scsi_cmdbuf[1] >> 1) & 1);
+
+        if (!scsihdd_range_ok(hdd))
         {
+            scsihdd_check_block(hdd, SK_ILLEGAL_REQUEST, SKC_LBA_OUT_OF_RANGE >> 8u,
+                                (uint32_t)hdd->lba);
+        }
+        else if (hdd->blocks == 0)
+        {
+            /* "no logical blocks shall be verified ... not an error" */
             scsi_device_status_complete(t, SS_GOOD);
+        }
+        else if ((t->scsi_cmdbuf[1] & 0x02) != 0)
+        {
+            scsi_device_data_out(t, SBUF_DATA, hdd->blocks * hdd->hdinfo.sectorbytes);
         }
         else
         {
-            scsi_device_report_bad_cmd(t, cmd);
+            int bad = -1;
+            for (int i = 0; i < hdd->blocks && bad < 0; i++)
+            {
+                hdd->cur_lba = hdd->lba + i;
+                hdd->sectorDataValid = scsihdd_read_block(hdd, hdd->cur_lba);
+                if (!hdd->sectorDataValid)
+                {
+                    bad = hdd->cur_lba;
+                }
+            }
+            if (bad >= 0)
+            {
+                scsihdd_check_block(hdd, SK_MEDIUM_ERROR, SKC_UNRECOVERED_READ_ERROR >> 8u,
+                                    (uint32_t)bad);
+            }
+            else
+            {
+                scsi_device_status_complete(t, SS_GOOD);
+            }
         }
+        break;
+
+    case SC_REASSIGN_BLOCKS:
+        scsihdd_log(hdd, "command REASSIGN BLOCKS");
+        hdd->reassignInList = false;
+        scsi_device_data_out(t, SBUF_DATA, SCSI_HDD_REASSIGN_HEADER_BYTES);
         break;
 
     case SC_FORMAT_UNIT:

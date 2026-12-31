@@ -1916,6 +1916,14 @@ void mms_dma_write_physical_memory(int, uint16_t);
 int mms_dma_read_physical_memory(int);
 
 /**
+ * @brief Is there memory to answer a DMA cycle at this physical address? Asks
+ * only: no word is read and no out-of-range interrupt is raised.
+ * @param physicalAddress Physical address of the cycle.
+ * @return true if a memory answers, false if the cycle would end by timeout.
+ */
+bool mms_dma_memory_answers(int);
+
+/**
  * @brief Write to physical memory with byte/word write mode: checks physical
  * watchpoints (when WITH_DEBUGGER), redirects to PT_Write() (with MSB/LSB
  * merge-read via PT_Read() as needed) if the address is shadow memory, checks

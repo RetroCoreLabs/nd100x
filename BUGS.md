@@ -600,11 +600,15 @@ errors".
 
 
 
-**What nd100x does:** the M0 loop does not check the result of `dev_dma_write`. The word is
+**What nd100x does:** the M0 loop writes to an address without memory and goes on as if the
 
-lost, and the transfer goes on as if it had been stored. Sec 3.5 bit 11 is the DMA channel
+word had been stored. Sec 3.5 bit 11 is the DMA channel error, so the card would report it. The
 
-error, so the card would report it.
+other modes test `dev_dma_read` for a value below 0, which never comes: with no memory there it
+
+gives 0. The CPU does get its memory out of range interrupt. `dev_dma_memory_answers` (device.c)
+
+tells if a cycle is answered; the SCSI card uses it, this card (and SMD, S8) not yet.
 
 
 
@@ -655,6 +659,22 @@ reads the old address.
 and 1023 through.
 
 
+### W16. A device clear cannot stop data that has already moved
+
+
+
+**Found by:** fixing the device clear (it now takes away the end of the cleared operation).
+
+**What nd100x does:** all words and blocks of a transfer move at the activate; only the end is
+
+timed. A device clear in the middle of a transfer therefore finds the whole transfer done in
+
+memory and on the disc, where the real card (sec 3.4 bit 4) would have stopped part of the way.
+
+Same cause as W1.
+
+
+
 ## SCSI controller (`src/devices/scsi/`)
 
 Found by running the Norsk Data SCSI test programs from the TPE floppy 210523G02-XX-02D
@@ -662,7 +682,8 @@ Found by running the Norsk Data SCSI test programs from the TPE floppy 210523G02
 and 2. The manual is ND-210523G (Test Programs for ND-100/110/120), the SCSI-TV and DISK-MM
 chapters. What passes: adapter tests 1 to 6; device tests 1 to 14 on ID 0, and 4 and 5 on ID 1
 as well; DISK-MM SELECT-DEVICE, LIST-DISK-INFORMATION, LIST-REASSIGN-TABLE, LIST-REFRESH-TABLE,
-VERIFY and FORMAT-INITIALIZE.
+VERIFY and FORMAT-INITIALIZE. SCSI-TV C04 (floppy 210523I01-XX-02D) passes device test 14 on ID 0;
+it compares with VERIFY and BytChk there, where B00 reads the blocks back.
 
 ### C5. Mode pages and FORMAT UNIT: what still differs from the drive
 
@@ -744,6 +765,39 @@ tape and back, both "- OK", and the restored disk is identical to the tape data 
 
 **CD-ROM:** `--scsiN=cdrom:FILE` is parsed but not implemented (`--help` says so). No ND CD-ROM
 product has been found, and none of the SCSI-TV versions lists one.
+
+### C7. The chip core keeps its data request through a reset
+
+**Found by:** the DMA error test in `tests/test_scsi.c`: after a DMA run that was cut off, a master
+clear and a SCSI bus reset, the next DMA run never moves a byte and gives no interrupt.
+
+**What nd100x does:** `NCR_CommandChipReset` (`ncr5386.c`) does not turn the data request
+(`m_dreq_state`) off, while the card's own copy (`dataRequestFromNCR`) is cleared. The request is
+reported on a change only, so the next one is never seen. It needs a request that is left standing
+at the reset, which is what a DMA error on a transfer out of memory leaves.
+
+**Why it is open:** `ncr5386.c` is on the list of files that are not edited in this repository. The
+fix belongs there: `NCR_SetDreq(ncr, false)` in `NCR_CommandChipReset`.
+
+### C8. Sense data of the disc: what is still not as the standard
+
+**Found by:** code reading (SCSI-2 X3T9.2 section 8.2.14).
+
+- Sense data stays after REQUEST SENSE has given it. The standard clears it on the next command, so
+  a second REQUEST SENSE should answer NO SENSE.
+- A disc ID with no image gives sense bytes that are all 0, and TEST UNIT READY there ends with CHECK
+  CONDITION without setting NOT READY.
+- SEEK (6) past the last block puts the sense key in byte 0 and answers CONDITION MET.
+- READ (6) and READ (10) of a block that is past the end or cannot be read both answer ILLEGAL
+  REQUEST 24h (invalid field in CDB) without a block number; only VERIFY and REASSIGN BLOCKS tell
+  the two apart and give the number in bytes 3 to 6.
+
+### C9. The bus error of a DMA cycle: two details not proven
+
+- Where the memory address register stands after a cycle that nobody answered. nd100x leaves it at
+  the failing word; the address clock on drawing 350007 sheet 23 was not followed to the end.
+- PES bit 14 (DMA) is not set for a memory out of range that came from a DMA cycle
+  (ND-06.016.01 sec V.5 says it is). It goes for every DMA card (`mms_handle_memory_out_of_range`).
 
 ## Terminal (`src/devices/terminal/device_terminal.c`)
 

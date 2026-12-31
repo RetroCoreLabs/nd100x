@@ -109,9 +109,10 @@ typedef enum {
 } SCSIRegisters;
 // clang-format on
 
-/* Status word (RSTAU, read). Bits 4, 7, 11 and 15 are never set by the
- * emulator: bit 4/11 are DMA/bus errors that cannot happen, and 7/15 report
- * the physical SCSI driver type. */
+/* Status word (RSTAU, read). Bits 4 and 11 come together, from a DMA cycle
+ * that ended in a bus error (ND-12.048 sec 4.3: bit 4 "Or of errors (only bit
+ * 11)"). Bits 7 and 15 are never set by the emulator: they report the physical
+ * SCSI driver type. */
 #define SCSI_STAT_INTERRUPT_ENABLED  (1 << 0)
 #define SCSI_STAT_ACTIVE             (1 << 2)
 #define SCSI_STAT_READY_FOR_TRANSFER (1 << 3)

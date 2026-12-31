@@ -298,7 +298,9 @@ static void scsi_target_set_sense_data(SCSITarget *t, uint8_t sense_key, uint16_
     }
     else
     {
-        t->scsi_sense_buffer[0] = 0xf0;
+        /* No block belongs to the error: the valid bit (bit 7) is off, as in
+         * scsi_device_sense. */
+        t->scsi_sense_buffer[0] = 0x70;
     }
 
     t->scsi_sense_buffer[2] |= (uint8_t)(sense_key & 0x0f);
@@ -312,6 +314,11 @@ void scsi_device_sense(SCSITarget *t, bool deferred, uint8_t key, int asc, int a
     SCSISenseData s;
     memset(&s, 0, sizeof(s));
     s.deferred = deferred;
+    /* There is no block number to give, so the information field is not valid
+     * (SCSI-2 section 8.2.14, table 65; a real drive sent 70h and not F0h at
+     * power-on, see scsihdd_device_reset). SINTRAN takes F0h as "there is a
+     * block address in bytes 3-6" (IP-P2-SCSI-DISK.NPL, RQSEN 062145). */
+    s.invalid = true;
 
     uint16_t code = (uint16_t)((asc << 8) | ascq);
     scsi_target_set_sense_data(t, key, code, &s);

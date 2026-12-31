@@ -1546,6 +1546,17 @@ int mms_dma_read_physical_memory(int physical_address)
     return result;
 }
 
+/* Is there memory for a DMA cycle at this address? The rule is phys_place's, as for the cycle
+ * itself; nothing is read. A DMA controller learns this from its bus cycle: with no memory card
+ * to answer, the cycle ends by timeout and not with BDRY (ND-06.016.01 sec V.5). */
+bool mms_dma_memory_answers(int physical_address)
+{
+    const NdMemoryBank *bank = NULL;
+    g_dma_access = true;
+    const PhysPlace place = phys_place(physical_address, false, &bank);
+    g_dma_access = false;
+    return place != PHYS_OUTSIDE;
+}
 
 /* The word at a physical address as the write path sees it, read without the read path's
  * actions (no ECC check, no watchpoint); -1 for a memory bank that is not local RAM (its read

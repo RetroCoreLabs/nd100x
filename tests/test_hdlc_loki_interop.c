@@ -1327,3 +1327,10 @@ int main(void)
     printf("TB_RESULT: %s\n", s_failed == 0 ? "PASS" : "FAIL");
     return s_failed == 0 ? 0 : 1;
 }
+
+/* device.c dev_dma_memory_answers asks this (cpu_mms.c): is there memory at the address? */
+bool mms_dma_memory_answers(int physical_address);
+bool mms_dma_memory_answers(int physical_address)
+{
+    return physical_address >= 0 && (uint32_t)physical_address < MEM_WORDS;
+}

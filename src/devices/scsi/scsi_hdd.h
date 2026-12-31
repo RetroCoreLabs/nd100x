@@ -37,6 +37,7 @@
 #define SC_TEST_UNIT_READY             0x00
 #define SC_REQUEST_SENSE               0x03
 #define SC_FORMAT_UNIT                 0x04
+#define SC_REASSIGN_BLOCKS             0x07
 #define SC_READ_6                      0x08
 #define SC_WRITE_6                     0x0A
 #define SC_SEEK_6                      0x0B
@@ -97,6 +98,11 @@
  * the DATA OUT phase (SCSI-2 section 8.2.1.1). */
 #define SCSI_HDD_DEFECT_HEADER_BYTES 4
 
+/* REASSIGN BLOCKS defect list (SCSI-2 section 9.2.10, table 130): a header with
+ * the list length in bytes 2-3, then one block number per descriptor. */
+#define SCSI_HDD_REASSIGN_HEADER_BYTES     4
+#define SCSI_HDD_REASSIGN_DESCRIPTOR_BYTES 4
+
 // clang-format off
 typedef struct {
     SCSITarget target;      /* must be first - SCSITarget.impl points back here */
@@ -136,6 +142,13 @@ typedef struct {
 
     /* FORMAT UNIT defect list header (FmtData = 1). */
     uint8_t defectHeader[SCSI_HDD_DEFECT_HEADER_BYTES];
+
+    /* REASSIGN BLOCKS: the header, then each descriptor, as they arrive. */
+    uint8_t reassignBytes[SCSI_HDD_REASSIGN_DESCRIPTOR_BYTES];
+    bool    reassignInList;  /* the header is in, the descriptors are coming */
+    int     reassignLength;  /* defect list length from the header */
+
+    bool    verifyDiffers;   /* VERIFY: a byte of the current block was not the same */
 
     uint8_t inquiry_data[SCSI_HDD_INQUIRY_SIZE];
 } SCSIHDDDevice;

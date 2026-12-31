@@ -95,6 +95,258 @@ static void scsi_write_ctrl(Device *card, uint16_t value)
     card->Write(card, (int)(card->startAddress + WCONT_OFFSET), value);
 }
 
+/* ---- whole SCSI commands through the card's registers ------------------- */
+
+/* The disc behind target 0: only its first blocks exist, every byte of block b
+ * is made from b and its place, so a wrong or stale byte shows. */
+#define TEST_DISC_BLOCKS 4
+#define TEST_BLOCK_BYTES 1024
+static uint8_t s_disc[TEST_DISC_BLOCKS][TEST_BLOCK_BYTES];
+
+static int disc_read(Device *dev, uint8_t *buffer, size_t blocks, uint32_t lba, int unit)
+{
+    (void)dev;
+    (void)unit;
+    if (lba + blocks > TEST_DISC_BLOCKS)
+    {
+        return -1;
+    }
+    memcpy(buffer, s_disc[lba], blocks * TEST_BLOCK_BYTES);
+    return (int)blocks;
+}
+
+static int disc_write(Device *dev, const uint8_t *buffer, size_t blocks, uint32_t lba, int unit)
+{
+    (void)dev;
+    (void)unit;
+    if (lba + blocks > TEST_DISC_BLOCKS)
+    {
+        return -1;
+    }
+    memcpy(s_disc[lba], buffer, blocks * TEST_BLOCK_BYTES);
+    return (int)blocks;
+}
+
+static int disc_info(Device *dev, size_t *image_size, bool *is_write_protected, int unit)
+{
+    (void)dev;
+    (void)unit;
+    *is_write_protected = false;
+    *image_size = sizeof(s_disc);
+    return 0;
+}
+
+static void io_write(Device *card, uint32_t reg, uint16_t value)
+{
+    card->Write(card, card->startAddress + reg, value);
+}
+
+static uint16_t io_read(Device *card, uint32_t reg)
+{
+    return card->Read(card, card->startAddress + reg);
+}
+
+static void set_mar(Device *card, uint32_t word)
+{
+    io_write(card, SCSI_REG_WHMAR, (uint16_t)(word >> 16));
+    io_write(card, SCSI_REG_WLMAR, (uint16_t)word);
+}
+
+/* Tick until the card asks for an interrupt; false if it never does. */
+static bool wait_interrupt(Device *card)
+{
+    for (int i = 0; i < 100000; i++)
+    {
+        if ((card->interruptBits & (1u << 11)) != 0)
+        {
+            return true;
+        }
+        (void)card->Tick(card);
+    }
+    return false;
+}
+
+/* IDENT, as the level 11 driver does; the status word before it is returned. */
+static uint16_t take_interrupt(Device *card)
+{
+    const uint16_t status = scsi_read_status(card);
+    (void)card->Ident(card, 11);
+    return status;
+}
+
+/* The bus phase the chip shows in its auxiliary status register. */
+#define PHASE_MASK     (NCR_AUX_MSG | NCR_AUX_CD | NCR_AUX_IO)
+#define PHASE_DATA_OUT 0
+#define PHASE_DATA_IN  NCR_AUX_IO
+#define PHASE_COMMAND  NCR_AUX_CD
+#define PHASE_STATUS   (NCR_AUX_CD | NCR_AUX_IO)
+#define PHASE_MSG_IN   (NCR_AUX_MSG | NCR_AUX_CD | NCR_AUX_IO)
+
+/* One DMA run of `bytes` bytes from or to memory word `mar`: the order of
+ * SINTRAN's DAOPH/DAIPH (IP-P2-SCSI-DRIV.NPL): address, byte count, NCR command
+ * 224 (DMA + Transfer Info), then the control word. */
+static bool dma_run(Device *card, uint32_t mar, uint32_t bytes, bool to_memory)
+{
+    set_mar(card, mar);
+    io_write(card, SCSI_REG_WTCM, (uint16_t)((bytes >> 16) & 0xFFu));
+    io_write(card, SCSI_REG_WTC2, (uint16_t)((bytes >> 8) & 0xFFu));
+    io_write(card, SCSI_REG_WTCL, (uint16_t)(bytes & 0xFFu));
+    io_write(card, SCSI_REG_WNCOM, 0224);
+    scsi_write_ctrl(card,
+                    (uint16_t)(SCSI_CTRL_ENABLE_INTERRUPT | SCSI_CTRL_ACTIVATE |
+                               SCSI_CTRL_DMA_ENABLE | (to_memory ? SCSI_CTRL_WRITE_ND_MEMORY : 0)));
+    return wait_interrupt(card);
+}
+
+/* Select target 0 without ATN and wait for its COMMAND phase. */
+static bool select_target(Device *card)
+{
+    io_write(card, SCSI_REG_WDESI, 0);
+    io_write(card, SCSI_REG_WNCOM, 011);
+    scsi_write_ctrl(card, (uint16_t)(SCSI_CTRL_ENABLE_INTERRUPT | SCSI_CTRL_ACTIVATE));
+    for (int i = 0; i < 4; i++)
+    {
+        if (!wait_interrupt(card))
+        {
+            return false;
+        }
+        (void)take_interrupt(card);
+        (void)io_read(card, SCSI_REG_RITRG);
+        if ((io_read(card, SCSI_REG_RAUXS) & PHASE_MASK) == PHASE_COMMAND)
+        {
+            return true;
+        }
+        scsi_write_ctrl(card, (uint16_t)(SCSI_CTRL_ENABLE_INTERRUPT | SCSI_CTRL_ACTIVATE));
+    }
+    return false;
+}
+
+/* The CDB is put in memory at word 0100, as the driver keeps it. */
+static bool send_cdb(Device *card, const uint8_t *cdb, int len)
+{
+    for (int i = 0; i < len; i += 2)
+    {
+        s_mem[0100 + i / 2] = (uint16_t)((cdb[i] << 8) | cdb[i + 1]);
+    }
+    if (!select_target(card) || !dma_run(card, 0100, (uint32_t)len, false))
+    {
+        return false;
+    }
+    (void)take_interrupt(card);
+    (void)io_read(card, SCSI_REG_RITRG);
+    return true;
+}
+
+static void test_odd_byte_count(void)
+{
+    Device *card = scsi_create_device(0);
+    card->blockCallbacks.readFunc = disc_read;
+    card->blockCallbacks.writeFunc = disc_write;
+    card->blockCallbacks.diskInfoFunc = disc_info;
+    CHECK(scsi_set_unit_type(card, 0, SCSI_UNIT_HDD), "a disc target on SCSI ID 0");
+
+    /* INQUIRY with allocation length 5: five bytes in, an odd count. The bytes
+     * are 00 00 05 01 34 (scsihdd_command_inquiry). */
+    static const uint8_t inquiry5[6] = {0x12, 0, 0, 0, 5, 0};
+    for (int i = 0; i < 010; i++)
+    {
+        s_mem[0200 + i] = 0177777;
+    }
+    CHECK(send_cdb(card, inquiry5, 6), "INQUIRY: select and COMMAND phase");
+    CHECK((io_read(card, SCSI_REG_RAUXS) & PHASE_MASK) == PHASE_DATA_IN, "then DATA IN");
+    CHECK(dma_run(card, 0200, 5, true), "the DATA IN run ends with an interrupt");
+    (void)take_interrupt(card);
+    (void)io_read(card, SCSI_REG_RITRG);
+    CHECK(s_mem[0200] == 0x0000 && s_mem[0201] == 0x0501, "bytes 1 to 4 are in two whole words");
+
+    /* Sheet 24: a byte from the bus goes into latch 16E (high) or 15E (low) of
+     * the data register; memory gets whole words only. So the fifth byte is in
+     * the data register, memory is untouched and the address has not moved. */
+    CHECK(io_read(card, SCSI_REG_RLMAR) == 0202, "the address counts the two whole words");
+    CHECK(s_mem[0202] == 0177777, "the odd last byte is not in memory yet");
+    CHECK((io_read(card, SCSI_REG_REDAT) >> 8) == 0x34, "it is the high byte of the data register");
+
+    /* SINTRAN then does (IP-P2-SCSI-DRIV.NPL NEWPH, 070563): control word 150
+     * (test mode, DMA enable, to memory) and a read of RLMAR, "FORCE LAST BYTE
+     * TO MEMORY". */
+    scsi_write_ctrl(card, 0150);
+    CHECK(io_read(card, SCSI_REG_RLMAR) == 0202, "the forcing read gives the address of that word");
+    CHECK((s_mem[0202] >> 8) == 0x34, "the odd last byte reaches memory, in the high half");
+    CHECK(s_mem[0203] == 0177777, "and nothing after it");
+    scsi_write_ctrl(card, 0);
+    CHECK(io_read(card, SCSI_REG_RLMAR) == 0203, "the address has moved past it");
+
+    dev_destroy(card);
+    free(card);
+}
+
+/*
+ * A memory cycle nobody answers (ND-06.016.01 sec II.4.2 and V.5: the bus
+ * control unit ends it by timeout). Drawing 350007 sheet 23: SDMARES AND SERROR
+ * makes DMAERR, which clears the busy flip-flop 14C (25C pin 9), so the card is
+ * ready and interrupts if enabled (2A pin 4), and sets 2B: status bits 4 and 11
+ * (sheet 21). ND-12.048 sec 4.3 says the same: bit 11 "BERROR (ND-100 Bus DMA
+ * error)", "Gives Interrupt to ND-100 if bit 0 (Enable Interrupt) is set".
+ */
+static void test_dma_error(void)
+{
+    const uint16_t dma_error_bits = (1u << 4) | (1u << 11);
+    Device *card = scsi_create_device(0);
+    card->blockCallbacks.readFunc = disc_read;
+    card->blockCallbacks.writeFunc = disc_write;
+    card->blockCallbacks.diskInfoFunc = disc_info;
+    (void)scsi_set_unit_type(card, 0, SCSI_UNIT_HDD);
+
+    /* Memory to the SCSI bus: the CDB is where there is no memory. */
+    CHECK(select_target(card), "target 0 selected");
+    CHECK(dma_run(card, TEST_MEM_WORDS, 6, false), "read from absent memory: an interrupt");
+    uint16_t st = take_interrupt(card);
+    CHECK((st & dma_error_bits) == dma_error_bits, "status bits 4 and 11 are on");
+    CHECK((st & SCSI_STAT_READY_FOR_TRANSFER) != 0 && (st & SCSI_STAT_ACTIVE) == 0,
+          "the card is ready and not busy");
+    CHECK((st & SCSI_STAT_INTERRUPT_FROM_NCR) == 0, "the interrupt is not the chip's");
+    CHECK(io_read(card, SCSI_REG_RTCL) == 6, "no byte went to the chip");
+    CHECK((scsi_read_status(card) & dma_error_bits) == dma_error_bits,
+          "reading the status word does not clear the error");
+    scsi_write_ctrl(card, 0);
+    CHECK((scsi_read_status(card) & dma_error_bits) == 0,
+          "the next control word clears it (sheet 23, 11C to 2B pin 1)");
+
+    dev_destroy(card);
+    free(card);
+
+    /* The SCSI bus to memory: two words fit, the third has no memory. A new
+     * card, because the chip core keeps its data request through a reset
+     * (BUGS.md C7), so a card whose DMA was cut off cannot start the next one. */
+    card = scsi_create_device(0);
+    card->blockCallbacks.readFunc = disc_read;
+    card->blockCallbacks.writeFunc = disc_write;
+    card->blockCallbacks.diskInfoFunc = disc_info;
+    (void)scsi_set_unit_type(card, 0, SCSI_UNIT_HDD);
+    static const uint8_t inquiry36[6] = {0x12, 0, 0, 0, 36, 0};
+    CHECK(send_cdb(card, inquiry36, 6), "INQUIRY: select and COMMAND phase");
+    CHECK(dma_run(card, TEST_MEM_WORDS - 2, 36, true), "write past the end: an interrupt");
+    st = take_interrupt(card);
+    CHECK((st & dma_error_bits) == dma_error_bits, "status bits 4 and 11 are on");
+    CHECK(s_mem[TEST_MEM_WORDS - 2] == 0 && s_mem[TEST_MEM_WORDS - 1] == 0x0501,
+          "the two words that have memory are there");
+    CHECK(((SCSIData *)card->deviceData)->dma_bytes_written == 6,
+          "and the card took no byte from the chip after the failing word");
+
+    /* Without interrupt enable the same end gives no interrupt. */
+    scsi_reset(card);
+    CHECK((scsi_read_status(card) & dma_error_bits) == 0, "master clear: no error");
+    scsi_write_ctrl(card, 0150);
+    set_mar(card, TEST_MEM_WORDS);
+    (void)io_read(card, SCSI_REG_RLMAR);
+    st = scsi_read_status(card);
+    CHECK((st & dma_error_bits) == dma_error_bits, "a test mode cycle on absent memory: the error");
+    CHECK((card->interruptBits & (1u << 11)) == 0, "and no interrupt when it is not enabled");
+
+    dev_destroy(card);
+    free(card);
+}
+
 int main(void)
 {
     printf("ND-100 SCSI controller control-word tests\n");
@@ -118,8 +370,15 @@ int main(void)
     /* ---- bit 10: Reset SCSI bus leaves the controller ready ---- */
 
     scsi_reset(card);
-    CHECK((scsi_read_status(card) & SCSI_STAT_READY_FOR_TRANSFER) == 0,
-          "after master clear the card is NOT ready for transfer");
+    /* Drawing 350007 (card 3207), sheet 23: SMC, the master clear pulse, clears
+     * the busy flip-flop 14C through 25C; its Q output is status bit 2 (busy)
+     * and its inverted output is status bit 3 (ready for transfer). (The test
+     * said NOT ready before, as the emulator did.) */
+    CHECK((scsi_read_status(card) & SCSI_STAT_READY_FOR_TRANSFER) != 0,
+          "after master clear the card is ready for transfer (sheet 23, 14C)");
+    CHECK((scsi_read_status(card) & SCSI_STAT_ACTIVE) == 0, "after master clear it is not busy");
+    CHECK((card->interruptBits & (1u << 11)) == 0,
+          "after master clear the interrupt is not enabled, so none is given");
 
     scsi_write_ctrl(card, SCSI_CTRL_RESET_SCSI_BUS);
     CHECK(data->resetOnSCSIBus, "control word bit 10 is recorded");
@@ -311,6 +570,12 @@ int main(void)
     CHECK(s_mem[07124] == 0177777, "ND 7124, just past the driver, is not written");
     CHECK(s_mem_out_of_range == 0, "boot writes nothing outside ND 0-7777");
 
+    dev_destroy(card);
+    free(card);
+
+    test_odd_byte_count();
+    test_dma_error();
+
     printf("\n%d checks, %d failed\n", s_checks, s_failed);
     return s_failed == 0 ? 0 : 1;
 }
@@ -320,4 +585,11 @@ void mms_dma_write_physical_memory(int addr, uint16_t v);
 void mms_dma_write_physical_memory(int addr, uint16_t v)
 {
     mms_write_physical_memory(addr, v, false);
+}
+
+/* device.c dev_dma_memory_answers asks this (cpu_mms.c): is there memory at the address? */
+bool mms_dma_memory_answers(int addr);
+bool mms_dma_memory_answers(int addr)
+{
+    return addr >= 0 && addr < TEST_MEM_WORDS;
 }

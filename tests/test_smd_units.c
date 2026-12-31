@@ -834,3 +834,10 @@ void mms_dma_write_physical_memory(int addr, uint16_t v)
 {
     mms_write_physical_memory(addr, v, false);
 }
+
+/* device.c dev_dma_memory_answers asks this (cpu_mms.c): is there memory at the address? */
+bool mms_dma_memory_answers(int addr);
+bool mms_dma_memory_answers(int addr)
+{
+    return addr >= 0 && addr < TEST_MEM_WORDS;
+}

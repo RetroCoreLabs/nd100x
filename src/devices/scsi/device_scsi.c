@@ -59,7 +59,7 @@ typedef struct
     /* ---- ND card registers ---- */
     uint16_t memoryAddressLSB;  /* MAR bits 0-15 */
     uint16_t memoryAddressMSB;  /* MAR bits 16-23 */
-    uint16_t readWriteData;     /* IOX PIO data buffer */
+    uint16_t readWriteData;     /* data register: IOX, and the bytes from the SCSI bus */
     uint16_t externalWordCount; /* 3204 only, not driven */
     uint16_t externalWordCountMSB;
 
@@ -75,10 +75,14 @@ typedef struct
     bool interruptFromNCR;
     bool dataAcknowledgeToNCR;
 
+    /* STRERR, flip-flop 2B on drawing 350007 sheet 23: a DMA cycle ended in a
+     * bus error. Status bits 4 and 11. */
+    bool dmaError;
+
     /* DMA byte<->word packing state. */
     uint32_t dma_bytes_read;
     uint32_t dma_bytes_written;
-    int32_t dma_read_data; /* latched word for the odd byte */
+    uint16_t dma_read_data; /* latched word for the odd byte */
 
     int bytesPrSector;
 } SCSIData;
@@ -261,10 +265,16 @@ static void scsi_on_ncr_data_request(void *context, uint8_t state)
  * Device_IO_BufferReadWord/WriteWord used by the SMD driver, so the two agree
  * byte-for-byte.
  *
- * NOTE the asymmetry, which is easy to get wrong: the READ path fetches the
- * whole word on the EVEN byte and increments the MAR there, then serves the odd
- * byte from the latch. The WRITE path read-modify-writes the target word twice
- * and increments the MAR on the ODD byte. Both match RetroCore exactly.
+ * NOTE the two directions (drawing 350007, sheet 24). Memory to SCSI: the whole
+ * word is fetched on the EVEN byte (latches 15B/13E) and the MAR moves on there;
+ * the odd byte comes from the latch. SCSI to memory: the bytes are put together
+ * in the data register, latch 16E for the high byte and 15E for the low one,
+ * and only a whole word goes to memory, so the memory cycle and the MAR step
+ * come with the ODD byte. After an odd number of bytes the last one is still in
+ * the data register; the driver sends it to memory itself, with control word
+ * 150 and a read of RLMAR (IP-P2-SCSI-DRIV.NPL, NEWPH: "FORCE LAST BYTE TO
+ * MEMORY"). It used to be written into the memory word at once, and that read
+ * then put the untouched data register on top of it.
  *
  * NOTE on addressing: the MAR is a WORD address and is passed to
  * Device_DMAWrite/Device_DMARead unshifted. RetroCore shifts it (MAR << 1)
@@ -272,44 +282,96 @@ static void scsi_on_ncr_data_request(void *context, uint8_t state)
  * addressed; nd100x's physical memory is word-addressed, so shifting here would
  * put every transfer at twice the right address.
  */
-static uint8_t scsi_read_next_byte_dma(SCSIData *data)
+
+/*
+ * One memory cycle at the MAR. Returns false when no memory answered.
+ *
+ * Drawing 350007 sheet 23: the end of the card's cycle with BERROR on the bus
+ * (SDMARES AND SERROR = DMAERR) clears the busy flip-flop 14C through 25C, as
+ * the chip's interrupt does, and sets flip-flop 2B. So the card is ready, gives
+ * its interrupt if that is enabled (2A, SENI AND ready), and shows status bits
+ * 4 and 11 until the next control word or master clear (11C, SLOCW~ AND SMC~).
+ * With busy off nothing more is transferred.
+ *
+ * The MAR is left at the word that failed. INFERRED: SINTRAN does not look at it
+ * after this error (SCINT goes to "initiator detected error" on status bit 4),
+ * and the drawing's address clock was not followed to the end.
+ */
+static bool scsi_dma_cycle(Device *self, bool to_memory, uint16_t *word)
 {
-    uint8_t byteval;
+    SCSIData *data = (SCSIData *)self->deviceData;
+    const uint32_t mar = scsi_get_mar(data);
+    const bool answered = dev_dma_memory_answers(mar);
+
+    /* The cycle is done also when nobody answers: it is what makes the CPU's
+     * memory-out-of-range interrupt. */
+    if (to_memory)
+    {
+        dev_dma_write(mar, *word);
+    }
+    else
+    {
+        const int32_t read = dev_dma_read(mar);
+        if (answered)
+        {
+            *word = (uint16_t)read;
+        }
+    }
+
+    if (!answered)
+    {
+        scsi_log("DMA bus error at MAR=0x%06X", mar);
+        data->dmaError = true;
+        data->active = false;
+        data->readyForTransfer = true;
+        if (data->interruptEnabled)
+        {
+            dev_generate_interrupt(self, self->interruptLevel);
+        }
+        return false;
+    }
+
+    scsi_increment_mar(data);
+    return true;
+}
+
+/* The next byte for the chip; false if its word could not be fetched. */
+static bool scsi_read_next_byte_dma(Device *self, uint8_t *byteval)
+{
+    SCSIData *data = (SCSIData *)self->deviceData;
 
     if ((data->dma_bytes_read % 2) == 0)
     {
-        data->dma_read_data = dev_dma_read(scsi_get_mar(data));
-        byteval = (uint8_t)((data->dma_read_data >> 8) & 0xFF);
-        scsi_increment_mar(data);
+        if (!scsi_dma_cycle(self, false, &data->dma_read_data))
+        {
+            return false;
+        }
+        *byteval = (uint8_t)(data->dma_read_data >> 8u);
     }
     else
     {
-        byteval = (uint8_t)(data->dma_read_data & 0xFF);
+        *byteval = (uint8_t)(data->dma_read_data & 0xFFu);
     }
 
     data->dma_bytes_read++;
-    return byteval;
+    return true;
 }
 
 
-static void scsi_write_next_byte_dma(SCSIData *data, uint8_t byteval)
+static void scsi_write_next_byte_dma(Device *self, uint8_t byteval)
 {
-    uint32_t mar = scsi_get_mar(data);
-    int32_t mem_data = dev_dma_read(mar);
-    uint16_t write_data;
+    SCSIData *data = (SCSIData *)self->deviceData;
 
     if ((data->dma_bytes_written % 2) == 0)
     {
-        /* even byte -> HIGH byte, preserve the low byte */
-        write_data = (uint16_t)((mem_data & 0x00FF) | ((byteval & 0xFF) << 8));
-        dev_dma_write(mar, write_data);
+        /* even byte -> the HIGH half; the low half keeps what it had */
+        data->readWriteData = (uint16_t)((data->readWriteData & 0x00FFu) | (byteval << 8u));
     }
     else
     {
-        /* odd byte -> LOW byte, preserve the high byte, then advance */
-        write_data = (uint16_t)((mem_data & 0xFF00) | (byteval & 0xFF));
-        dev_dma_write(mar, write_data);
-        scsi_increment_mar(data);
+        /* odd byte -> the LOW half, and the word is whole */
+        data->readWriteData = (uint16_t)((data->readWriteData & 0xFF00u) | byteval);
+        (void)scsi_dma_cycle(self, true, &data->readWriteData); /* an error ends the run itself */
     }
 
     data->dma_bytes_written++;
@@ -364,12 +426,16 @@ static void scsi_step_go_state(Device *self)
         {
             /* SCSI -> ND memory */
             uint8_t byteval = NCR5386_DMARead(&data->ncr);
-            scsi_write_next_byte_dma(data, byteval);
+            scsi_write_next_byte_dma(self, byteval);
         }
         else
         {
             /* ND memory -> SCSI */
-            uint8_t byteval = scsi_read_next_byte_dma(data);
+            uint8_t byteval;
+            if (!scsi_read_next_byte_dma(self, &byteval))
+            {
+                break; /* no word, so no byte: the chip keeps asking */
+            }
             NCR5386_DMAWrite(&data->ncr, byteval);
         }
     }
@@ -400,7 +466,11 @@ static void scsi_reset(Device *self)
     data->readWriteData = 0;
     data->interruptEnabled = false;
     data->active = false;
-    data->readyForTransfer = false;
+    /* Drawing 350007 sheet 23: SMC, from the bus master clear or control word
+     * bit 4, clears the busy flip-flop 14C, and "ready for transfer" is its
+     * inverted output. */
+    data->readyForTransfer = true;
+    data->dmaError = false;
     data->testMode = false;
     data->dmaEnable = false;
     data->writeNDMemory = false;
@@ -475,7 +545,8 @@ static int ncr_read_register(uint32_t reg)
     }
 }
 
-/* The RSTAU status word (the bits the emulator can ever set). */
+/* The RSTAU status word. Bits 7 (single ended) and 15 (differential) describe
+ * the physical driver type and are not set. */
 static uint16_t scsi_status_word(SCSIData *data)
 {
     uint16_t rval = 0;
@@ -490,6 +561,10 @@ static uint16_t scsi_status_word(SCSIData *data)
     if (data->readyForTransfer)
     {
         rval |= SCSI_STAT_READY_FOR_TRANSFER;
+    }
+    if (data->dmaError)
+    {
+        rval |= SCSI_STAT_OR_OF_ERRORS | SCSI_STAT_BERROR; /* sheet 21: 12B.4 and 13B.8 */
     }
     if (data->resetOnSCSIBus)
     {
@@ -560,17 +635,13 @@ static uint16_t scsi_read(Device *self, uint32_t address)
         {
             if (data->dmaEnable)
             {
-                uint32_t dma_address = scsi_get_mar(data);
-                if (data->writeNDMemory)
-                {
-                    dev_dma_write(dma_address, data->readWriteData);
-                }
-                else
-                {
-                    data->readWriteData = (uint16_t)dev_dma_read(dma_address);
-                }
+                /* moves the MAR on, or reports the bus error, by itself */
+                (void)scsi_dma_cycle(self, data->writeNDMemory, &data->readWriteData);
             }
-            scsi_increment_mar(data);
+            else
+            {
+                scsi_increment_mar(data);
+            }
         }
         break;
 
@@ -580,10 +651,6 @@ static uint16_t scsi_read(Device *self, uint32_t address)
 
     case SCSI_REG_RSTAU:
         /*
-         * Bit 4 (OR of errors), 11 (BERROR) can never happen in the emulator,
-         * and 7 (single ended) / 15 (differential) describe the physical driver
-         * type - none of them are ever set.
-         *
          * Reading this register does NOT clear the NCR interrupt: that only
          * happens on a RITRG read.
          */
@@ -640,6 +707,7 @@ static void scsi_write_control(Device *self, SCSIData *data, uint16_t value)
     data->testMode = (value & SCSI_CTRL_TEST_MODE) != 0;
     data->dmaEnable = (value & SCSI_CTRL_DMA_ENABLE) != 0;
     data->writeNDMemory = (value & SCSI_CTRL_WRITE_ND_MEMORY) != 0;
+    data->dmaError = false; /* every control word clears 2B (sheet 23, 11C to pin 1) */
 
     if (Log_IsEnabled(LOG_CAT_SCSI, LOG_DEBUG))
     {
@@ -692,10 +760,9 @@ static void scsi_write_control(Device *self, SCSIData *data, uint16_t value)
         /* A bus reset leaves the controller ready, exactly as Clear Device
          * above does. Ported from RetroCore NDBusDiscControllerSCSI.cs Write
          * WCONT, where the resetOnSCSIBus branch ends in
-         * "regs.readyForTransfer = true;". Without it the card comes out of
-         * SCSI_Reset with readyForTransfer false and no control-word bit can
-         * ever set it again except bit 4, so a driver that resets the bus and
-         * then polls RSTAU bit 3 waits forever. */
+         * "regs.readyForTransfer = true;". Without it a driver that resets
+         * the bus in the middle of a transfer and then polls RSTAU bit 3 waits
+         * forever. */
         data->readyForTransfer = true;
     }
 
