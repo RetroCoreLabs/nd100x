@@ -1375,7 +1375,7 @@ its list is empty. Tests: `tests/test_bkpt_context.c` ("setBreakpoints of one so
 breakpoints of another") and the nd-lang test above, which failed with the stop in MA2 before the
 fix and passes 13 of 13 checks after.
 
-### D7. A hit condition never fires: the hit counter is never counted
+### D7. A hit condition never fires: the hit counter is never counted (fixed)
 
 **Found by:** reading the code, 2026-12-12 (debugger capability review).
 
@@ -1385,7 +1385,12 @@ non-number stops every time. The DAP server advertises `supportsHitConditionalBr
 **Cause:** `entry->hitCount` is set to 0 when the breakpoint is added (`src/cpu/cpu_bkpt.c:296`)
 and only compared afterwards (`cpu_bkpt.c:579`, `hit_ok = (bp->hitCount == hit_cond_val)`);
 nothing increments it. `setInstructionBreakpoints` also passes NULL as the hit condition
-(`src/debugger/debugger.c` ~4720). Open.
+(`src/debugger/debugger.c` ~4720).
+
+**Fixed 2026-12-31.** `count_hit` (`src/cpu/cpu_bkpt.c`) counts every time the breakpoint is reached
+with its condition true. `N` or `== N` stops the Nth time; `>= N`, `> N`, `<= N`, `< N` and `% N` (every
+Nth time) work too, for source, instruction and function breakpoints; anything else is refused when
+the breakpoint is set. Tests: `tests/dap_debugger.py` (`hit_conditions`), `tests/test_debug_calls.c`.
 
 ### D8. Reading virtual memory fails at an address the CPU is executing
 
@@ -1397,7 +1402,7 @@ nothing increments it. `setInstructionBreakpoints` also passes NULL as the hit c
 and `disassemble` at the same address gave `??????`. The reply for `0x5E7B@1` echoed the address
 without `@1`. `phys:0x0` read correctly in the same session. Cause not found. Open.
 
-### D9. A memory watchpoint silently drops its condition
+### D9. A memory watchpoint silently drops its condition (now refused)
 
 **Found by:** reading the code, 2026-12-12.
 
@@ -1406,16 +1411,25 @@ and then stops on every access: libdap parses both (`external/libdap/libdap/src/
 ~1154-1214) but `cmd_set_data_breakpoints` (`src/debugger/debugger.c` 4926-5062) never reads them,
 and the watchpoint entry has no condition field. So "watch this word, but only when PCR selects
 page table 4" cannot be set. An access type other than read / readWrite also becomes write
-without a message (~5008-5019). Open.
+without a message (~5008-5019).
 
-### D10. A condition with a syntax error is answered "verified" and then never stops
+**Changed 2026-12-31.** A watch with a condition, a hit condition or an unknown access type is answered
+`verified: false` with the reason. A condition on a watch is still not possible. Test:
+`tests/dap_debugger.py` (`conditions_that_cannot_be_read`).
+
+### D10. A condition with a syntax error is answered "verified" and then never stops (fixed)
 
 **Found by:** reading the code, 2026-12-12.
 
 **Shows up as:** the breakpoint is listed as verified; on each hit the evaluator fails, a WARN is
 logged and the CPU does not stop (`src/cpu/cpu_bkpt.c` ~561-572). The condition is not parsed
 when the breakpoint is set (~292), so the client is never told. A silent run then looks like
-"the code was not reached". Open.
+"the code was not reached".
+
+**Fixed 2026-12-31.** The condition is read when the breakpoint is set (`expr_eval_check`,
+`src/cpu/expr_eval.c`), without using the values of that moment, and one that cannot be read is
+answered `verified: false` with the reason. Test: `tests/dap_debugger.py`
+(`conditions_that_cannot_be_read`).
 
 ### D11. A debugger read at a breakpoint stopped nd100x: "stack smashing detected" (fixed)
 
@@ -1535,6 +1549,34 @@ debugger wants the program to run and hand control to the run loop (`SHELL_RESUL
 the GRAFS register test (set the registers at the start, then run). Open: what "continue" on a held
 program should do in the shell (start it as RUN-PROGRAM of an autostart image does) is to be built
 with a test that fails first.
+
+### D15. Stepping, launch and slow clients: the faults found over a real connection (fixed)
+
+**Found by:** `tests/dap_debugger.py`, written 2026-12-31 to look on nd100x for debugger faults that
+were measured on another emulator. What was wrong here, and is not any more:
+
+- A step over or out in a routine that calls itself ended at the innermost return. The open calls are
+  now followed while the debugger is on (`src/cpu/cpu_calls.c`), and the step ends when its own call
+  is closed. Limit: a routine that goes back with a plain P-relative JMP to a fixed address is not
+  seen as going back, and a step over a call of such a routine does not end by itself.
+- A step out with no call to leave let the program run. It is refused with a message.
+- A step on a running machine after an attach was accepted, and a pause refused as "already paused":
+  the server took every attach as a stop.
+- A launched program ran before the client had sent its breakpoints and `configurationDone`.
+- `stopOnEntry` gave three stopped events. It gives one, after the response.
+- An output event was sent before the response to `initialize`.
+- A restart ended nd100x (signal 11), and answered twice, as did terminate and disconnect. A restart
+  keeps the breakpoints now; for a program that was not loaded by a launch it is refused.
+- The exception filters "all" and "uncaught" were offered and did nothing. None is offered.
+- A log point in a loop gave tens of thousands of lines a second. 100 a second are shown, and one line
+  tells how many were left out.
+- A client that did not read held the debugger thread for ever; messages now go through a queue with a
+  thread of its own (libdap, `dap_transport.c`).
+- The machine could stand still for 100 ms after a request (`cpu_run`), or for good when the debugger
+  took its request back just before the CPU granted it (`debugger_turn`, `src/cpu/cpu_types.h`).
+
+**Still so:** a register in a log point, `{A}`, is sent as written: only names of the source map are
+replaced.
 
 ## Program start (`src/machine/machine.c` machine_prog_map_two_bank)
 

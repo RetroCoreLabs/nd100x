@@ -67,6 +67,7 @@ static uint64_t throttle_get_ns(void)
 }
 
 
+#include <stddef.h>
 #include <string.h>
 #include <stdlib.h> /* getenv() - ND100X_CPUTYPE override, see cpu_set_type_from_env() */
 #include <setjmp.h>
@@ -77,6 +78,7 @@ static uint64_t throttle_get_ns(void)
 
 #include "cpu_types.h"
 #include "cpu_protos.h"
+#include "cpu_calls.h"
 #include "cpu_guest_mon_debug.h" /* ND100X_GUEST_MON_TRACE */
 #include "cpu_recorder.h"
 #include "atomic_compat.h"
@@ -1067,7 +1069,11 @@ static void private_cpu_tick(void)
     }
 
 #ifdef WITH_DEBUGGER
-    if (gDebuggerEnabled)
+    // read once: a debugger that attaches during the instruction sees the next one first
+    const bool followed = gDebuggerEnabled;
+    const uint16_t followed_pc = gPC;
+    const int followed_pil = gPIL;
+    if (followed)
     {
         // Debugger need to build the stack-trace to be used for single stepping (step-out)
         s_debugger_hooks->build_stack_trace(gPC, ND100_CPU->operand);
@@ -1080,8 +1086,11 @@ static void private_cpu_tick(void)
 
 #ifdef WITH_DEBUGGER
     // After JPL instruction, we need to update the entry point of the JPL instruction to be able to find the symbol for the stack frame
-    if (gDebuggerEnabled)
+    if (followed)
     {
+        // The open calls, for step over and step out
+        cpu_calls_follow(followed_pc, followed_pil, ND100_CPU->operand);
+
         // JPL instruction?
         if ((ND100_CPU->operand & 0xF800) == 0134000)
         {
@@ -1096,7 +1105,14 @@ static void private_cpu_tick(void)
 /// @return true if the next instruction is a jump, jaf, or similar, false otherwise
 bool cpu_instruction_is_jump(void)
 {
-    uint16_t operand = memory_fetch(gPC, false);
+    // The debugger's own read, not the CPU's memory_fetch(): this runs on the debugger thread, and a
+    // fault in the CPU's read is a longjmp into the CPU thread's setjmp (BUGS.md D11).
+    const int word = Dbg_ReadVirtualMemoryISpace(gPC);
+    if (word < 0)
+    {
+        return false;
+    }
+    const uint16_t operand = (uint16_t)word;
 
     // JMP
     if ((operand & 0xF800) == 0124000)
@@ -1319,7 +1335,9 @@ int cpu_run(int ticks_arg)
     if (cpu_get_debugger_control_granted())
     {
 #ifndef __EMSCRIPTEN__
-        sleep_ms(100); // Portable (POSIX nanosleep / Windows Sleep)
+        // One millisecond, as machine_run() waits: the debugger holds the CPU for one request, which
+        // takes well under that, and after 100 ms here the program stood still long after it.
+        sleep_ms(1); // Portable (POSIX nanosleep / Windows Sleep)
 #endif
         return ticks; // Debugger has control, return immediately
     }
@@ -1736,11 +1754,20 @@ void cpu_reset_keep_memory(void)
 
     // Reset registers (preserve debugger state across reset)
 #ifdef WITH_DEBUGGER
-    bool saved_debugger_enabled = g_reg->debugger_enabled;
-#endif
+    // Everything but debugger_enabled. It is not cleared and put back: a restart asked for by the debug
+    // client makes this reset on the debugger thread, and the waiting CPU thread reads the flag.
+    const size_t kept = offsetof(struct CpuRegs, debugger_enabled);
+    const size_t after = kept + sizeof(g_reg->debugger_enabled);
+    memset(g_reg, 0, kept);
+    memset((char *)g_reg + after, 0, sizeof(struct CpuRegs) - after);
+#else
     memset(g_reg, 0, sizeof(struct CpuRegs));
+#endif
 #ifdef WITH_DEBUGGER
-    g_reg->debugger_enabled = saved_debugger_enabled;
+    if (gDebuggerEnabled)
+    {
+        cpu_calls_reset(true); /* nothing has been called yet */
+    }
 #endif
 
     cpu_setbit_sts_msb(STS_ND100_INDICATOR, 1);
@@ -1782,7 +1809,14 @@ void cpu_cleanup(void)
 void cpu_set_debugger_request_pause(bool requested)
 {
 #ifdef WITH_DEBUGGER
-    nd_atomic_store_bool(&ND100_CPU->debugger_request_pause, requested);
+    if (requested)
+    {
+        (void)nd_atomic_change(&ND100_CPU->debugger_turn, DEBUGGER_TURN_NONE, DEBUGGER_TURN_ASKED);
+    }
+    else
+    {
+        nd_atomic_store(&ND100_CPU->debugger_turn, DEBUGGER_TURN_NONE); /* also a grant ends */
+    }
 #else
     (void)requested;
 #endif
@@ -1794,7 +1828,7 @@ void cpu_set_debugger_request_pause(bool requested)
 bool cpu_get_debugger_request_pause(void)
 {
 #ifdef WITH_DEBUGGER
-    return nd_atomic_load_bool(&ND100_CPU->debugger_request_pause);
+    return nd_atomic_load(&ND100_CPU->debugger_turn) != DEBUGGER_TURN_NONE;
 #else
     return false;
 #endif
@@ -1806,7 +1840,10 @@ bool cpu_get_debugger_request_pause(void)
 void cpu_set_debugger_control_granted(bool requested)
 {
 #ifdef WITH_DEBUGGER
-    nd_atomic_store_bool(&ND100_CPU->debugger_control_granted, requested);
+    /* a grant only for a request that still stands */
+    (void)nd_atomic_change(&ND100_CPU->debugger_turn,
+                           requested ? DEBUGGER_TURN_ASKED : DEBUGGER_TURN_GRANTED,
+                           requested ? DEBUGGER_TURN_GRANTED : DEBUGGER_TURN_NONE);
 #else
     (void)requested;
 #endif
@@ -1818,7 +1855,7 @@ void cpu_set_debugger_control_granted(bool requested)
 bool cpu_get_debugger_control_granted(void)
 {
 #ifdef WITH_DEBUGGER
-    return nd_atomic_load_bool(&ND100_CPU->debugger_control_granted);
+    return nd_atomic_load(&ND100_CPU->debugger_turn) == DEBUGGER_TURN_GRANTED;
 #else
     return false;
 #endif

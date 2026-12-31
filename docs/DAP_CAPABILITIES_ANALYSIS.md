@@ -18,6 +18,20 @@ capability is offered while a live program is attached and not when only a dump 
 | configurationDone, terminate, terminateDebuggee, valueFormattingOptions (VS Code "View as hex"), readMemory, disassemble, evaluateForHovers | always |
 | restart, writeMemory, logPoints, steppingGranularity, instructionBreakpoints, dataBreakpoints (memory watchpoints), setVariable, conditionalBreakpoints, hitConditionalBreakpoints, functionBreakpoints | live only |
 
+What some of them do, and where they end:
+
+- **Hit condition:** `N` or `== N` stops the Nth time the breakpoint is reached with its condition true;
+  `>= N`, `> N`, `<= N`, `< N`, and `% N` for every Nth time. A condition or hit condition that cannot be
+  read is answered `verified: false` with the reason. A memory watch takes neither.
+- **Log points:** at most 100 lines a second are shown; one line tells how many were left out.
+- **Launch:** the program starts at `configurationDone` (or `continue`). An attach leaves a running
+  machine running.
+- **Restart:** only for a program that a launch loaded. The breakpoints stay.
+- **Step over and step out** end when their own call has gone back, also in a routine that calls itself.
+  The ND-100 has no call stack: the debugger follows JPL and the jumps back. A routine that goes back
+  with a plain JMP to a fixed address is not seen as going back.
+- **Exceptions:** no filter is offered; the machine's interrupts do not stop it for the debugger.
+
 The tables further down ("The capability audit of 2025") show the state of 2025, when
 several of these were not there yet. Do not read them as today's state.
 

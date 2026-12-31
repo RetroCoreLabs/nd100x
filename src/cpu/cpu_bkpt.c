@@ -23,12 +23,14 @@
  * distribution in the file COPYING); if not, see <http://www.gnu.org/licenses/>.
  */
 
+#include <stdlib.h>
 #include <string.h>
 
 #include "cpu_types.h"
 #include "cpu_protos.h"
 #include "../ndlib/log.h"
 #include "expr_eval.h"
+#include "cpu_calls.h"
 static CpuStopReason stop_reason_from_breakpoint(BreakpointType);
 
 
@@ -297,12 +299,105 @@ void bkpt_manager_add_ctx(uint16_t address, BreakpointType type, const char *con
     entry->pil = pil;
     entry->pcr = (pcr >= 0) ? (int32_t)((uint32_t)pcr & BKPT_PCR_MASK) : -1;
     entry->code_count = 0;
+    entry->after_call = 0;
+    if (!bkpt_hit_condition_read(hit_condition, &entry->hit))
+    {
+        LOG(LOG_CAT_DAP, LOG_WARN, "Breakpoint at %06o: hit condition not understood: %s", address,
+            hit_condition);
+        entry->hit.op = HIT_ALWAYS;
+        entry->hit.count = 0;
+    }
     entry->next = g_breakpoint_mgr->buckets[h];
 
     g_breakpoint_mgr->buckets[h] = entry;
 
     g_breakpoint_bitmap[address >> 3] |= (1 << (address & 7));
     g_breakpoint_entry_count++;
+}
+
+void bkpt_manager_add_return(uint16_t address, int8_t pil, int32_t pcr, uint64_t after_call)
+{
+    bkpt_manager_add_ctx(address, BP_TYPE_TEMPORARY, NULL, NULL, NULL, pil, pcr);
+    for (BreakpointEntry *e = g_breakpoint_mgr->buckets[hash_address(address)]; e; e = e->next)
+    {
+        if (e->address == address && e->type == BP_TYPE_TEMPORARY)
+        {
+            e->after_call = after_call;
+        }
+    }
+}
+
+bool bkpt_hit_condition_read(const char *text, BkptHitRule *rule)
+{
+    static const struct
+    {
+        const char *text;
+        BkptHitOp op;
+    } ops[] = {{"==", HIT_EQUAL}, {">=", HIT_AT_LEAST}, {"<=", HIT_AT_MOST}, {"=", HIT_EQUAL},
+               {">", HIT_MORE},   {"<", HIT_LESS},      {"%", HIT_EVERY}};
+    BkptHitRule r = {HIT_EQUAL, 0};
+    const char *p = text ? text : "";
+
+    p += strspn(p, " \t");
+    if (*p == '\0')
+    {
+        rule->op = HIT_ALWAYS;
+        rule->count = 0;
+        return true;
+    }
+    for (size_t i = 0; i < sizeof ops / sizeof ops[0]; i++)
+    {
+        const size_t n = strlen(ops[i].text);
+        if (strncmp(p, ops[i].text, n) == 0)
+        {
+            r.op = ops[i].op;
+            p += n;
+            break;
+        }
+    }
+    p += strspn(p, " \t");
+    if (*p < '0' || *p > '9')
+    {
+        return false;
+    }
+    char *end = NULL;
+    const unsigned long long n = strtoull(p, &end, 10);
+    end += strspn(end, " \t");
+    if (*end != '\0' || n == 0 || n > UINT32_MAX)
+    {
+        return false;
+    }
+    r.count = (uint32_t)n;
+    *rule = r;
+    return true;
+}
+
+/// @brief Count one more time a breakpoint is reached
+/// @return true when its hit condition stops the program this time
+static bool count_hit(BreakpointEntry *bp)
+{
+    if (bp->hitCount != UINT32_MAX)
+    {
+        bp->hitCount++;
+    }
+    switch (bp->hit.op)
+    {
+    case HIT_EQUAL:
+        return bp->hitCount == bp->hit.count;
+    case HIT_AT_LEAST:
+        return bp->hitCount >= bp->hit.count;
+    case HIT_MORE:
+        return bp->hitCount > bp->hit.count;
+    case HIT_LESS:
+        return bp->hitCount < bp->hit.count;
+    case HIT_AT_MOST:
+        return bp->hitCount <= bp->hit.count;
+    case HIT_EVERY:
+        return bp->hitCount % bp->hit.count == 0;
+    case HIT_ALWAYS:
+    default:
+        return true;
+    }
 }
 
 /// @brief Remove entries at address matching type (or all if type == -1)
@@ -464,7 +559,10 @@ static int breakpoint_manager_check(uint16_t address, BreakpointEntry **matches[
         // Only the breakpoints of the program that runs now: same address in another level
         // or another page table is other code, and so is other code at the same address in the
         // same page table (entry_code_matches).
-        if (curr->address == address && entry_context_matches(curr) && entry_code_matches(curr))
+        // The end of a step over or out of a call waits until that call is closed (cpu_calls.h).
+        if (curr->address == address && entry_context_matches(curr) && entry_code_matches(curr) &&
+            (curr->after_call == 0 ||
+             !cpu_calls_open_from((int)CURR_LEVEL, bkpt_current_pcr(), curr->after_call)))
         {
             if (curr->type == BP_TYPE_TEMPORARY)
             {
@@ -571,15 +669,8 @@ int bkpt_check_hit(void)
                     condition_ok = false;
                 }
             }
-            bool hit_ok = true;
-
-            if (bp->hitCondition)
-            {
-                int hit_cond_val = (int)strtol(bp->hitCondition, NULL, 10);
-                hit_ok = (bp->hitCount == hit_cond_val);
-            }
-
-            if (condition_ok && hit_ok)
+            // counted only when the condition is true: "the third time A is 0"
+            if (condition_ok && count_hit(bp))
             {
                 if (bp->logMessage)
                 {

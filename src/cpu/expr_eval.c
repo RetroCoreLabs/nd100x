@@ -37,6 +37,7 @@ typedef struct
     const char *input;
     const char *pos;
     const char *error;
+    bool check_only; /* only the text is looked at: no memory read, no fault for a division by 0 */
 } Parser;
 
 /* Forward declarations */
@@ -426,7 +427,7 @@ static uint16_t parse_primary(Parser *p)
              * (mms_read_virtual_memory) did all three from inside a breakpoint condition and
              * gave 0 for an absent page; a longjmp from the debugger thread into the CPU
              * thread's setjmp ended nd100x with "stack smashing detected" (BUGS.md D11). */
-            int word = Dbg_ReadVirtualMemoryISpace(val);
+            int word = p->check_only ? 0 : Dbg_ReadVirtualMemoryISpace(val);
             if (word < 0)
             {
                 set_error(p, "address is not in memory or not in the page table");
@@ -506,6 +507,10 @@ static uint16_t parse_multiplicative(Parser *p)
         else if (match_char(p, '/'))
         {
             uint16_t right = parse_unary(p);
+            if (p->check_only)
+            {
+                continue;
+            }
             if (right == 0)
             {
                 set_error(p, "division by zero");
@@ -516,6 +521,10 @@ static uint16_t parse_multiplicative(Parser *p)
         else if (match_char(p, '%'))
         {
             uint16_t right = parse_unary(p);
+            if (p->check_only)
+            {
+                continue;
+            }
             if (right == 0)
             {
                 set_error(p, "modulo by zero");
@@ -807,7 +816,8 @@ static uint16_t parse_expr(Parser *p)
  * Public API
  */
 
-uint16_t expr_eval_value(const char *expr, const char **error)
+/// @brief Evaluate an expression, or with check_only see whether it can be read at all
+static uint16_t eval_text(const char *expr, bool check_only, const char **error)
 {
     Parser p;
     uint16_t result;
@@ -824,6 +834,7 @@ uint16_t expr_eval_value(const char *expr, const char **error)
     p.input = expr;
     p.pos = expr;
     p.error = NULL;
+    p.check_only = check_only;
 
     result = parse_expr(&p);
 
@@ -840,6 +851,18 @@ uint16_t expr_eval_value(const char *expr, const char **error)
     }
 
     return has_error(&p) ? 0 : result;
+}
+
+uint16_t expr_eval_value(const char *expr, const char **error)
+{
+    return eval_text(expr, false, error);
+}
+
+const char *expr_eval_check(const char *expr)
+{
+    const char *error = NULL;
+    (void)eval_text(expr, true, &error);
+    return error;
 }
 
 bool expr_eval_condition(const char *expr, const char **error)

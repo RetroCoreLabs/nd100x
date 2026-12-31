@@ -38,4 +38,12 @@ bool expr_eval_condition(const char *expr, const char **error);
  */
 uint16_t expr_eval_value(const char *expr, const char **error);
 
+/**
+ * @brief See whether an expression can be read, without using the values of now: an address that is
+ *        not in memory at this moment, or a division by a register that holds 0, is no fault of the text.
+ * @param expr Expression text.
+ * @return NULL when it can be read, otherwise a static text that says what is wrong with it.
+ */
+const char *expr_eval_check(const char *expr);
+
 #endif /* EXPR_EVAL_H */

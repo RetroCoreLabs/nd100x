@@ -669,6 +669,14 @@ if(ND100X_WITH_NDMON AND TARGET nd100_run AND NOT PLATFORM_WINDOWS)
             add_test(NAME dap_reconnect
                 COMMAND ${PYTHON_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/dap_reconnect.py $<TARGET_FILE:nd100x>)
             set_tests_properties(dap_reconnect PROPERTIES TIMEOUT 120)
+            # stepping, breakpoints, launch, events and slow clients over a real connection, in
+            # three parts that can run side by side (each has its own port and folder)
+            foreach(part 1 2 3)
+                add_test(NAME dap_debugger_${part}
+                    COMMAND ${PYTHON_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/dap_debugger.py
+                            $<TARGET_FILE:nd100x> --part ${part}/3)
+                set_tests_properties(dap_debugger_${part} PROPERTIES TIMEOUT 180)
+            endforeach()
         endif()
     endif()
     # A program in a session of its own reads its terminal input from that session's
@@ -1505,6 +1513,21 @@ if(DEBUGGER_ENABLED AND TARGET dap_objects)
     add_dependencies(test_bkpt_context cpu devices)
 
     add_test(NAME bkpt_context_tests COMMAND test_bkpt_context)
+
+    # What the debugger keeps in the CPU: whose turn it is, the open calls, the hit conditions.
+    add_executable(test_debug_calls
+        test_debug_calls.c
+    )
+    target_include_directories(test_debug_calls PRIVATE
+        ${ND100X_SOURCE_DIR}/src
+        ${ND100X_SOURCE_DIR}/src/cpu
+        ${ND100X_SOURCE_DIR}/src/ndlib
+    )
+    target_link_libraries(test_debug_calls PRIVATE
+        ${ND_LINK_GROUP_BEGIN} cpu machine devices debugger ndlib ${ND_LINK_GROUP_END}
+        cjson_objects m)
+    add_dependencies(test_debug_calls cpu devices)
+    add_test(NAME debug_calls_tests COMMAND test_debug_calls)
 endif()
 
 # The GLOBAL lines of a .srcmap (a variable at a fixed address; libsymbols, srcmap_debug.c).

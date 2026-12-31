@@ -55,6 +55,16 @@ static inline int nd_atomic_load(NdAtomicInt *slot)
     return *slot;
 }
 
+static inline bool nd_atomic_change(NdAtomicInt *slot, int from, int to)
+{
+    if (*slot != from)
+    {
+        return false;
+    }
+    *slot = to;
+    return true;
+}
+
 #elif defined(_WIN32) || defined(_WIN64)
 
 #include <windows.h>
@@ -77,6 +87,11 @@ static inline int nd_atomic_load(NdAtomicInt *slot)
     return (int)InterlockedCompareExchange(slot, 0, 0);
 }
 
+static inline bool nd_atomic_change(NdAtomicInt *slot, int from, int to)
+{
+    return InterlockedCompareExchange(slot, (LONG)to, (LONG)from) == (LONG)from;
+}
+
 #else
 
 #include <stdatomic.h>
@@ -91,6 +106,12 @@ static inline void nd_atomic_store(NdAtomicInt *slot, int value)
 static inline int nd_atomic_load(NdAtomicInt *slot)
 {
     return atomic_load(slot);
+}
+
+/* Store "to", but only when the slot holds "from"; true when it did. One step for other threads. */
+static inline bool nd_atomic_change(NdAtomicInt *slot, int from, int to)
+{
+    return atomic_compare_exchange_strong(slot, &from, to);
 }
 
 #endif

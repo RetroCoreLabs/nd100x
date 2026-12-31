@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include <sys/stat.h>
+#include <time.h>
 
 #include <pthread.h> /* the logpoint lock; emscripten has it too, with no threads */
 #ifndef __EMSCRIPTEN__
@@ -34,6 +35,7 @@
 #include "../cpu/cpu_types.h"
 #include "../cpu/cpu_protos.h"
 #include "../cpu/expr_eval.h"
+#include "../cpu/cpu_calls.h"
 
 #ifdef WITH_DEBUGGER
 
@@ -85,6 +87,15 @@ void dap_server_terminate(DAPServer *s, int sig)
 {
     (void)s;
     (void)sig;
+}
+int dap_server_refuse(DAPServer *s, const char *reason)
+{
+    if (s && reason)
+    {
+        snprintf(s->refusal, sizeof(s->refusal), "%s", reason);
+        LOG(LOG_CAT_DAP, LOG_INFO, "%s", reason);
+    }
+    return -1;
 }
 int dap_server_register_command_callback(DAPServer *s, DAPCommandType cmd, DAPCommandCallback cb)
 {
@@ -349,6 +360,14 @@ static bool s_client_left; // disconnect was answered: serve the next client (BU
 static int s_serve_port; // debugger_serve(): the port; 0: the debugger of the booted machine
 #endif /* __EMSCRIPTEN__ */
 
+/* A launched program that waits for the client's configurationDone: until then the client is still
+ * sending its breakpoints, and a program that ran already would be past them. */
+static bool s_start_held;
+/* The program of this session was loaded by a launch, so a restart can load it again. */
+static bool s_program_loaded;
+/* The client has been told that the session is over (exited and terminated), and is told once. */
+static bool s_end_told;
+
 #include "debugger_protos.h"
 #include "debugger.h"
 #include "../ndlib/nd_radix.h"
@@ -548,8 +567,7 @@ void debugger_remove_program(Nd100Cpu *cpu, int exit_code)
         if (!s_attached.stop_text)
         {
             nd_atomic_store_bool(&cpu->debugger_attached, false);
-            nd_atomic_store_bool(&cpu->debugger_request_pause, false);
-            nd_atomic_store_bool(&cpu->debugger_control_granted, false);
+            nd_atomic_store(&cpu->debugger_turn, DEBUGGER_TURN_NONE);
             leave_program();
             s_exit_pending = true;
             s_exit_code = exit_code;
@@ -865,6 +883,9 @@ static void *debugger_thread(void *arg)
             // closed the listening socket, and a client that had connected in that
             // moment was reset ("Connection reset by peer", BUGS T3).
             s_client_left = false;
+            s_start_held = false;
+            s_program_loaded = false;
+            s_end_told = false;
             g_dap_server->attached = false;
             if (dap_server_end_client(g_dap_server) != 0)
             {
@@ -1038,6 +1059,9 @@ static int cmd_wait_for_debugger(DAPServer *server)
         cnt++;
         if (cnt > max_cnt)
         {
+            // the request is taken back: left standing, the CPU would stop for it later, with
+            // nobody there to let it go on
+            cpu_set_debugger_request_pause(false);
             return -1;
         }
     }
@@ -1237,10 +1261,62 @@ static pthread_mutex_t s_log_lock = PTHREAD_MUTEX_INITIALIZER;
 static char s_log_buf[8192];
 static size_t s_log_len = 0;
 
+/* A logpoint in a loop is reached hundreds of thousands of times a second, more than a client can
+ * show or read. So many lines go out in one second; the others are counted, and one line tells how
+ * many they were. */
+#define LOG_LINES_A_SECOND 100
+static time_t s_log_second; /* the second (of a clock that is never set back) being counted */
+static int s_log_lines;     /* lines queued in it */
+static unsigned long s_log_left_out; /* lines left out and not told of yet */
+
+/// @brief The seconds of a clock that is never set back
+static time_t log_clock(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec;
+}
+
+/// @brief Put text at the end of the log buffer; false when it does not fit. s_log_lock is held.
+static bool log_put_locked(const char *text, size_t length)
+{
+    if (s_log_len + length >= sizeof s_log_buf)
+    {
+        return false;
+    }
+    memcpy(s_log_buf + s_log_len, text, length + 1);
+    s_log_len += length;
+    return true;
+}
+
+/// @brief Begin a new second when it is time, and tell of the lines left out before. s_log_lock is held.
+static void log_second_locked(void)
+{
+    const time_t now = log_clock();
+    if (now == s_log_second)
+    {
+        return;
+    }
+    s_log_second = now;
+    s_log_lines = 0;
+    if (s_log_left_out > 0)
+    {
+        char note[96];
+        const int n = snprintf(note, sizeof note,
+                               "%lu log point lines left out (at most %d a second are shown)\n",
+                               s_log_left_out, LOG_LINES_A_SECOND);
+        if (n > 0 && log_put_locked(note, (size_t)n))
+        {
+            s_log_left_out = 0;
+        }
+    }
+}
+
 static void dbg_flush_log(DAPServer *server)
 {
     char out[sizeof s_log_buf];
     pthread_mutex_lock(&s_log_lock);
+    log_second_locked();
     size_t n = s_log_len;
     if (n)
     {
@@ -1251,6 +1327,22 @@ static void dbg_flush_log(DAPServer *server)
     if (n)
     {
         dap_server_send_output_category(server, DAP_OUTPUT_CONSOLE, out);
+    }
+}
+
+/// @brief Tell the client, once in a session, that the program and the session are over
+/// @param terminated false when the caller's answer brings the terminated event itself
+static void tell_end(DAPServer *server, int code, bool terminated)
+{
+    if (s_end_told)
+    {
+        return;
+    }
+    s_end_told = true;
+    dap_server_send_exited_event(server, code);
+    if (terminated)
+    {
+        dap_server_send_terminated_event(server, false);
     }
 }
 
@@ -1269,8 +1361,7 @@ static int cmd_check_cpu_events(DAPServer *server)
     pthread_mutex_unlock(&s_programs_lock);
     if (ended)
     {
-        dap_server_send_exited_event(server, code);
-        dap_server_send_terminated_event(server, false);
+        tell_end(server, code, true);
         return 0;
     }
     if (!cpu_bound())
@@ -1584,10 +1675,13 @@ void debugger_build_stack_trace(uint16_t pc, uint16_t operand)
 ///          after it, JPL I to 5ERET, that only an ERRETURN runs; its normal return is one word
 ///          after the link. Both are armed, and the first one the program reaches ends the
 ///          step and removes the other (bkpt_check_hit).
-static void arm_call_return(uint16_t link, int8_t pil, int32_t pcr)
+/// @param after_call The step ends only when no call with this number or a higher one is open: a
+///          routine that calls itself comes past the same link once for every inner return, and
+///          those are not the return the step waits for (cpu_calls.h)
+static void arm_call_return(uint16_t link, int8_t pil, int32_t pcr, uint64_t after_call)
 {
-    bkpt_manager_add_ctx(link, BP_TYPE_TEMPORARY, NULL, NULL, NULL, pil, pcr);
-    bkpt_manager_add_ctx((uint16_t)(link + 1), BP_TYPE_TEMPORARY, NULL, NULL, NULL, pil, pcr);
+    bkpt_manager_add_return(link, pil, pcr, after_call);
+    bkpt_manager_add_return((uint16_t)(link + 1), pil, pcr, after_call);
 }
 
 /// @brief Step the CPU by the given step type: for next and step in by line, until the source line changes
@@ -1621,6 +1715,10 @@ int debugger_step_cpu(DAPServer *server, StepType step_type)
         }
     }
     int result = step_cpu_once(server, step_type);
+    if (result != 0)
+    {
+        s_line_step.active = false; // nothing was started
+    }
     if (result == 0)
     {
         // The target runs now. libdap keeps has_stopped true after a step request until the next stopped event, and a
@@ -1719,8 +1817,7 @@ static int step_cpu_once(DAPServer *server, StepType step_type)
                 snprintf(log_message, sizeof(log_message),
                          "Stepping over function call, return at %06o\n", return_addr);
                 dap_server_send_output_category(server, DAP_OUTPUT_CONSOLE, log_message);
-                bkpt_manager_add_ctx(return_addr, BP_TYPE_TEMPORARY, NULL, NULL, NULL, step_pil,
-                                     step_pcr);
+                bkpt_manager_add_return(return_addr, step_pil, step_pcr, cpu_calls_next_number());
                 ensure_cpu_running();
                 return 0;
             }
@@ -1734,7 +1831,8 @@ static int step_cpu_once(DAPServer *server, StepType step_type)
                      "Stepping over function call, return at %06o or %06o\n", return_addr,
                      (uint16_t)(return_addr + 1));
             dap_server_send_output_category(server, DAP_OUTPUT_CONSOLE, log_message);
-            arm_call_return(return_addr, step_pil, step_pcr);
+            // The JPL that runs next gets the next number: the step ends when that call is closed.
+            arm_call_return(return_addr, step_pil, step_pcr, cpu_calls_next_number());
             ensure_cpu_running();
             return 0;
         }
@@ -1848,6 +1946,28 @@ static int step_cpu_once(DAPServer *server, StepType step_type)
     if (step_type == STEP_OUT)
     {
         uint16_t return_addr = 0;
+
+        // The routine this is in was called while the debugger followed the program: leave that call,
+        // not an inner one of the same routine. L does not tell it: it holds the link of the last
+        // call made, which may have come back already.
+        CpuCall call;
+        if (cpu_calls_innermost(step_pil, step_pcr, &call))
+        {
+            snprintf(log_message, sizeof(log_message),
+                     "Stepping out of the call at %06o, to %06o or %06o\n", call.pc, call.link,
+                     (uint16_t)(call.link + 1));
+            dap_server_send_output_category(server, DAP_OUTPUT_CONSOLE, log_message);
+            arm_call_return(call.link, step_pil, step_pcr, call.number);
+            ensure_cpu_running();
+            return 0;
+        }
+        if (cpu_calls_none(step_pil))
+        {
+            return dap_server_refuse(server, "There is no call to step out of: the program is not "
+                                             "inside a routine that was called with JPL");
+        }
+        // Calls may be open that were made before the debugger was there: what the registers and the
+        // stack say, below.
 
         // Look up csav/cret addresses for special handling
         const symbol_entry_t *csav_sym = NULL;
@@ -1988,10 +2108,12 @@ static int step_cpu_once(DAPServer *server, StepType step_type)
             snprintf(log_message, sizeof(log_message), "Stepping out to %06o or %06o\n",
                      return_addr, (uint16_t)(return_addr + 1));
             dap_server_send_output_category(server, DAP_OUTPUT_CONSOLE, log_message);
-            arm_call_return(return_addr, step_pil, step_pcr);
+            arm_call_return(return_addr, step_pil, step_pcr, cpu_calls_next_number());
             ensure_cpu_running();
             return 0;
         }
+        return dap_server_refuse(server,
+                                 "There is no call to step out of: L holds no return address");
     }
 
     return -1;
@@ -2109,6 +2231,7 @@ static int cmd_continue(DAPServer *server)
     CPURunMode run_mode = cpu_get_run_mode();
     if ((run_mode == CPU_PAUSED) || (run_mode == CPU_BREAKPOINT))
     {
+        s_start_held = false; // the client starts the program itself, without configurationDone
         cpu_set_run_mode(CPU_RUNNING);
         return 0;
     }
@@ -2943,6 +3066,23 @@ static int log_lookup(const char *name, size_t n, char *out, size_t cap)
  * as written), one line, queued for the client. Runs on the CPU thread. */
 static void dbg_log_hook(const char *text)
 {
+    pthread_mutex_lock(&s_log_lock);
+    log_second_locked();
+    const bool show = s_log_lines < LOG_LINES_A_SECOND;
+    if (show)
+    {
+        s_log_lines++;
+    }
+    else
+    {
+        s_log_left_out++;
+    }
+    pthread_mutex_unlock(&s_log_lock);
+    if (!show)
+    {
+        return;
+    }
+
     char line[512];
     size_t o = 0;
     for (const char *p = text; *p && o + 1 < sizeof line; p++)
@@ -2968,10 +3108,9 @@ static void dbg_log_hook(const char *text)
     line[o++] = '\n';
     line[o] = '\0';
     pthread_mutex_lock(&s_log_lock);
-    if (s_log_len + o < sizeof s_log_buf)
+    if (!log_put_locked(line, o))
     {
-        memcpy(s_log_buf + s_log_len, line, o + 1);
-        s_log_len += o;
+        s_log_left_out++;
     }
     pthread_mutex_unlock(&s_log_lock);
 }
@@ -4513,12 +4652,51 @@ static int on_set_exception_breakpoints(DAPServer *server)
     size_t filter_count = server->current_command.context.exception.filter_count;
     size_t condition_count = server->current_command.context.exception.condition_count;
 
+    if (filter_count > 0)
+    {
+        // None is offered (hide_exception_filters): the machine's own interrupts and faults do not
+        // stop it for the debugger. Accepting one would let the user wait for a stop that never comes.
+        return dap_server_refuse(server,
+                                 "Stopping at exceptions is not possible: set a breakpoint in "
+                                 "the interrupt routine instead");
+    }
+
     // Log the received exception filters
     LOG(LOG_CAT_DAP, LOG_DEBUG, "Received %zu exception filters and %zu conditions\n", filter_count,
         condition_count);
 
     // TODO: Implement exception breakpoint handling
     return 0;
+}
+
+/// @brief Can the conditions of a breakpoint be read? If not the client is told now: a condition that
+///        cannot be read would never stop, which looks as if the program never came there (BUGS.md D10)
+/// @return true, or false with bp->verified false and bp->message the reason
+static bool conditions_are_good(DAPBreakpoint *bp, const char *condition, const char *hit_condition)
+{
+    char msg[256];
+    BkptHitRule rule;
+    const char *const wrong = condition && *condition ? expr_eval_check(condition) : NULL;
+    if (wrong)
+    {
+        snprintf(msg, sizeof msg, "The condition cannot be read: %s: %s", wrong, condition);
+    }
+    else if (!bkpt_hit_condition_read(hit_condition, &rule))
+    {
+        snprintf(
+            msg, sizeof msg,
+            "The hit condition cannot be read: %s (a number N of 1 or more stops the Nth time; "
+            "also >= N, > N, <= N, < N, and %% N for every Nth time)",
+            hit_condition);
+    }
+    else
+    {
+        return true;
+    }
+    bp->verified = false;
+    free((void *)bp->message);
+    bp->message = strdup(msg);
+    return false;
 }
 
 /**
@@ -4652,6 +4830,10 @@ static int cmd_set_breakpoints(DAPServer *server)
             continue;
         }
 
+        if (!conditions_are_good(bp, bp->condition, bp->hit_condition))
+        {
+            continue;
+        }
         bp->verified = true;
 
         // Add the breakpoint to the manager
@@ -4721,9 +4903,14 @@ static int cmd_set_instruction_breakpoints(DAPServer *server)
     {
         uint16_t address = (uint16_t)(ctx->addresses[i] + (ctx->offsets ? ctx->offsets[i] : 0));
 
-        bkpt_manager_add(address, BP_TYPE_INSTRUCTION, ctx->conditions ? ctx->conditions[i] : NULL,
-                         NULL, // hit condition
-                         NULL  // log message
+        const char *const condition = ctx->conditions ? ctx->conditions[i] : NULL;
+        const char *const hit_condition = ctx->hit_conditions ? ctx->hit_conditions[i] : NULL;
+        if (!conditions_are_good(&ctx->breakpoints[i], condition, hit_condition))
+        {
+            continue;
+        }
+        bkpt_manager_add(address, BP_TYPE_INSTRUCTION, condition, hit_condition,
+                         NULL // log message
         );
 
         ctx->breakpoints[i].verified = true;
@@ -4960,6 +5147,25 @@ static int cmd_set_data_breakpoints(DAPServer *server)
         {
             ctx->breakpoints[i].verified = false;
             ctx->breakpoints[i].message = strdup("Missing dataId");
+            continue;
+        }
+
+        // A watch stops at every access of its kind. What it cannot do is refused, not dropped
+        // in silence (BUGS.md D9).
+        const char *const wanted = ctx->access_types[i];
+        if ((ctx->conditions && ctx->conditions[i] && ctx->conditions[i][0]) ||
+            (ctx->hit_conditions && ctx->hit_conditions[i] && ctx->hit_conditions[i][0]))
+        {
+            ctx->breakpoints[i].verified = false;
+            ctx->breakpoints[i].message =
+                strdup("A watch on memory cannot have a condition or a hit condition");
+            continue;
+        }
+        if (wanted && strcmp(wanted, "read") != 0 && strcmp(wanted, "write") != 0 &&
+            strcmp(wanted, "readWrite") != 0)
+        {
+            ctx->breakpoints[i].verified = false;
+            ctx->breakpoints[i].message = strdup("The access type is read, write or readWrite");
             continue;
         }
 
@@ -5413,6 +5619,7 @@ static int cmd_attach_callback(DAPServer *server)
         load_session_symbols(server, NULL, false);
         bkpt_program_set(-1, -1, false); /* the program is its CPU */
         s_attached_now = true;
+        cpu_calls_reset(false); /* it has run without being followed */
         s_dump_stop_pending = p.stop_text != NULL;
         if (p.stop_text)
         {
@@ -5428,7 +5635,18 @@ static int cmd_attach_callback(DAPServer *server)
 #endif
     load_session_symbols(server, NULL, false);
     apply_session_program(server);
+    // The machine goes on as it was; the client's view follows it. The request holds the CPU, which is
+    // not a stop: the run mode is what the machine does without it.
+    server->debugger_state.has_stopped = cpu_get_run_mode() != CPU_RUNNING;
     return 0;
+}
+
+/// @brief Let the program of a launch run, and tell the client that its thread has started
+static void start_launched_program(DAPServer *server)
+{
+    s_start_held = false;
+    dap_server_send_thread_event(server, "started", 1);
+    cpu_set_run_mode(CPU_RUNNING);
 }
 
 /**
@@ -5455,6 +5673,8 @@ static int cmd_launch_callback(DAPServer *server)
     }
 
     LOG(LOG_CAT_DAP, LOG_DEBUG, "Launch command received\n");
+    s_start_held = false;
+    s_program_loaded = false;
     if (radix_from_session_argument(server) != 0)
     {
         return -1;
@@ -5566,6 +5786,8 @@ static int cmd_launch_callback(DAPServer *server)
                 return -1;
             }
             gPC = g_start_addr;
+            cpu_calls_reset(true);
+            s_program_loaded = true;
         }
         else
         {
@@ -5611,16 +5833,27 @@ static int cmd_launch_callback(DAPServer *server)
     // Send stopped event if stopAtEntry is true
     if (stop_at_entry)
     {
-        dap_server_send_stopped_event(server, "entry", "Stopped at program entry");
+        // The server sends it when the request is answered, once (entry_stop_pending); a stop reason
+        // here as well, or an event sent from here, gave the client the same stop three times.
         LOG(LOG_CAT_DAP, LOG_DEBUG, "Stopped at entry point\n");
         cpu_set_run_mode(CPU_PAUSED);
-        cpu_set_stop_reason(STOP_REASON_ENTRY);
+        cpu_set_stop_reason(STOP_REASON_NONE);
+        server->entry_stop_pending = true;
     }
     else
     {
-        // Send thread started event
-        dap_server_send_thread_event(server, "started", 1);
-        cpu_set_run_mode(CPU_RUNNING);
+        cpu_set_stop_reason(STOP_REASON_NONE);
+        if (server->debugger_state.configuration_done ||
+            (!is_aout && cpu_get_run_mode() == CPU_RUNNING))
+        {
+            start_launched_program(server);
+        }
+        else
+        {
+            // Not before the client has sent its breakpoints: configurationDone starts it.
+            cpu_set_run_mode(CPU_PAUSED);
+            s_start_held = true;
+        }
         // Keep libdap's view in sync with the CPU: attach set has_stopped=true,
         // and only 'continue' clears it. Launching without stop-on-entry leaves
         // the CPU genuinely running, so clear it here too -- otherwise a later
@@ -5643,6 +5876,10 @@ static int cmd_configuration_done(DAPServer *server)
     // Send the response
     server->debugger_state.configuration_done = true;
 
+    if (s_start_held && cpu_bound())
+    {
+        start_launched_program(server); // the launch has waited for this
+    }
     return 0;
 }
 
@@ -5663,6 +5900,12 @@ static int cmd_pause(DAPServer *server)
         // The CPU is held: a step that was running is over, its temporary breakpoints go
         // (BUGS.md D3)
         bkpt_step_end();
+        // The same when it had just ended and is not told of yet: the pause is the stop to report.
+        if (cpu_get_stop_reason() == STOP_REASON_STEP)
+        {
+            cpu_set_stop_reason(STOP_REASON_NONE);
+        }
+        s_start_held = false; // a launched program that had not started: "continue" starts it now
         // Any later request ends with the release of the CPU (cmd_release_debugger): the pause must
         // be the CPU's own state, or the first stackTrace after it would let the program run on.
         if (cpu_get_run_mode() == CPU_RUNNING)
@@ -5686,27 +5929,20 @@ static int cmd_restart(DAPServer *server)
     }
     LOG(LOG_CAT_DAP, LOG_DEBUG, "Restart command received\n");
 
-    // Respond to the client with success=true
-
-    // Create response body
-    cJSON *body = cJSON_CreateObject();
-    if (!body)
+    // Asked before the reset: that clears the memory, and a booted system would be gone with
+    // nothing to load again.
+    if (!s_program_loaded)
     {
-        return -1;
+        return dap_server_refuse(server,
+                                 "Only a program that was loaded by a launch request can be "
+                                 "restarted");
     }
 
-    // Add success status
-    cJSON_AddBoolToObject(body, "success", true);
-
-    // Send the response
-    dap_server_send_response(server, DAP_CMD_RESTART, server->sequence++,
-                             server->current_command.request_seq, true, body);
-
-    // Clean up
-    cJSON_Delete(body);
-
-    // Clear breakpoints
-    bkpt_manager_clear();
+    // The response is the server's (handle_restart). The breakpoints stay: the client does not send
+    // them again after a restart. Only a step that was running is over.
+    s_line_step.active = false;
+    bkpt_step_end();
+    memset(&s_stack_trace, 0, sizeof s_stack_trace);
 
     // Reset CPU state
     cpu_reset();
@@ -5727,14 +5963,9 @@ static int cmd_disconnect(DAPServer *server)
 {
     LOG(LOG_CAT_DAP, LOG_DEBUG, "Disconnect command received\n");
 
-    dap_server_send_exited_event(server, 0);
-
-    // Send a terminated event to the client
-    dap_server_send_terminated_event(server, false);
-
-    // Send the response
-    dap_server_send_response(server, DAP_CMD_DISCONNECT, server->sequence++,
-                             server->current_command.request_seq, true, NULL);
+    // The response is the server's (handle_disconnect); one sent from here was a second one.
+    tell_end(server, 0, true);
+    s_start_held = false;
 
 #ifndef __EMSCRIPTEN__
     // the next client is served, also on the booted machine (BUGS D1)
@@ -5774,15 +6005,9 @@ static int cmd_terminate(DAPServer *server)
 {
     LOG(LOG_CAT_DAP, LOG_DEBUG, "Terminate command received\n");
 
-    // Send the response
-    dap_server_send_response(server, DAP_CMD_TERMINATE, server->sequence++,
-                             server->current_command.request_seq, true, NULL);
-
-    // Send an exited event to the client
-    dap_server_send_exited_event(server, 0);
-
-    // Send a terminated event to the client
-    dap_server_send_terminated_event(server, false);
+    // The response and the terminated event are the server's (handle_terminate).
+    tell_end(server, 0, false);
+    s_start_held = false;
 
     // DAP Adapter should now
     // 1. Stop/kill the emulator or target process
@@ -6124,16 +6349,19 @@ static int cmd_set_function_breakpoints(DAPServer *server)
                         server->current_command.context.function_breakpoint.hit_conditions
                             ? server->current_command.context.function_breakpoint.hit_conditions[i]
                             : NULL;
-                    bkpt_manager_add(addr, BP_TYPE_FUNCTION, cond, hit_cond, NULL);
-                    results[i].verified = true;
                     results[i].line = addr;
+                    if (conditions_are_good(&results[i], cond, hit_cond))
+                    {
+                        bkpt_manager_add(addr, BP_TYPE_FUNCTION, cond, hit_cond, NULL);
+                        results[i].verified = true;
+                    }
                     break;
                 }
             }
         }
 
         /* Also try symbol table label lookup */
-        if (!results[i].verified)
+        if (!results[i].verified && !results[i].message)
         {
             symbol_table_t *tables[] = {s_symbol_tables.symbol_table_stabs,
                                         s_symbol_tables.symbol_table_map,
@@ -6156,9 +6384,13 @@ static int cmd_set_function_breakpoints(DAPServer *server)
                         server->current_command.context.function_breakpoint.hit_conditions
                             ? server->current_command.context.function_breakpoint.hit_conditions[i]
                             : NULL;
+                    results[i].line = addr;
+                    if (!conditions_are_good(&results[i], cond, hit_cond))
+                    {
+                        break;
+                    }
                     bkpt_manager_add(addr, BP_TYPE_FUNCTION, cond, hit_cond, NULL);
                     results[i].verified = true;
-                    results[i].line = addr;
                 }
             }
         }
@@ -7096,6 +7328,9 @@ int debugger_bind_server(DAPServer *server)
         return -1;
     }
     g_dap_server = server;
+
+    // The machine does not stop for the debugger at its interrupts and faults, so none is offered
+    server->hide_exception_filters = true;
 
     // Hook up callbacks
 

@@ -776,6 +776,15 @@ extern FILE *g_nd110_trace_fp;
 
 #define HASH_SIZE 256 // adjust depending on address space
 
+/* Who may use the CPU's registers and memory (Nd100Cpu.debugger_turn). The debugger thread asks and
+ * gives back; the CPU thread grants, and only what is asked for at that moment. */
+typedef enum
+{
+    DEBUGGER_TURN_NONE = 0, /* the CPU runs as it likes */
+    DEBUGGER_TURN_ASKED,    /* the debugger waits for the CPU to stand still */
+    DEBUGGER_TURN_GRANTED   /* the CPU stands still until the debugger gives back */
+} CpuDebuggerTurn;
+
 typedef enum
 {
     BT_NONE = 0,
@@ -789,17 +798,36 @@ typedef enum
 // The most code words a breakpoint compares (SYMBOL_CODE_WORDS of libsymbols)
 #define BKPT_CODE_WORDS 4
 
+/* A hit condition: which of the times a breakpoint is reached stop the program */
+typedef enum
+{
+    HIT_ALWAYS = 0,
+    HIT_EQUAL,
+    HIT_AT_LEAST,
+    HIT_MORE,
+    HIT_LESS,
+    HIT_AT_MOST,
+    HIT_EVERY
+} BkptHitOp;
+
+typedef struct
+{
+    BkptHitOp op;
+    uint32_t count;
+} BkptHitRule;
+
 // clang-format off
 typedef struct BreakpointEntry {
     uint16_t address;
     BreakpointType type;
     char* condition;     // expression string (NULL if none)
-    char* hitCondition;  // numeric string or expression (NULL if none)
+    char* hitCondition;  // the hit condition as the client gave it (NULL if none)
+    BkptHitRule hit;     // the same, read (bkpt_hit_condition_read)
     char* logMessage;    // log message (NULL if none)
     // The source file a DAP setBreakpoints request set it for (NULL: none). That request
     // replaces the breakpoints of its own source only, so those of another unit's source stay.
     char* source;
-    int hitCount;        // internal counter
+    uint32_t hitCount;   // times reached with the condition true, since it was set
     int8_t pil;          // level the breakpoint belongs to; -1: any level
     int32_t pcr;         // PCR of that level, ring bits removed (BKPT_PCR_MASK); -1: any
     // The program's code at the address (the CODE line of the source map): the breakpoint
@@ -808,6 +836,10 @@ typedef struct BreakpointEntry {
     // name the program (nd-lang docs/BUGS.md P4). code_count 0: no check.
     int code_count;
     uint16_t code[BKPT_CODE_WORDS];
+    // A temporary breakpoint at the return address of a call: it fires only when no call with
+    // this number or a higher one is open any more (cpu_calls.h), so that the return of an inner
+    // call of the same routine does not end the step. 0: fires at once.
+    uint64_t after_call;
     struct BreakpointEntry* next;
 } BreakpointEntry;
 // clang-format on
@@ -2053,7 +2085,8 @@ void bkpt_manager_step_one(void);
  * @param address Address (PC value) the breakpoint fires on.
  * @param type Breakpoint kind: user, function, data, instruction, or temporary.
  * @param condition Optional condition expression string, copied with strdup, or NULL.
- * @param hitCondition Optional hit-count string compared against hitCount, or NULL.
+ * @param hitCondition Optional hit condition (bkpt_hit_condition_read), or NULL. One that cannot be
+ *        read is refused by the caller before; here it would stop every time, with a warning.
  * @param logMessage Optional logpoint message, copied with strdup, or NULL.
  */
 void bkpt_manager_add(uint16_t, BreakpointType, const char *, const char *, const char *);
@@ -2076,6 +2109,25 @@ void bkpt_set_log_hook(BkptLogHook hook);
  */
 void bkpt_manager_add_ctx(uint16_t, BreakpointType, const char *, const char *, const char *,
                           int8_t, int32_t);
+
+/**
+ * @brief Add the temporary breakpoint that ends a step over or out of a call.
+ * @param address The return address, or the word after it (a skip return).
+ * @param pil Level of the program.
+ * @param pcr PCR of the program (ring bits ignored).
+ * @param after_call Fires only when no call with this number or a higher one is open (cpu_calls.h).
+ */
+void bkpt_manager_add_return(uint16_t, int8_t, int32_t, uint64_t);
+
+/**
+ * @brief Read a hit condition: "N" or "== N" stops the Nth time the breakpoint is reached (with its
+ *        condition true), ">= N", "> N", "<= N", "< N" compare the number of times, "% N" stops
+ *        every Nth time. N is a decimal number of 1 or more.
+ * @param text The hit condition; NULL or empty: stops every time.
+ * @param rule Receives it.
+ * @return true, or false when the text is none of these (rule is then not written).
+ */
+bool bkpt_hit_condition_read(const char *text, BkptHitRule *rule);
 
 /**
  * @brief Arm a single step that ends on the next instruction run on level pil with PCR pcr
@@ -2565,8 +2617,10 @@ typedef struct Nd100Cpu
     NdAtomicInt    run_mode;    /* CPURunMode; the DAP server thread reads and writes it */
     int            run_mode_plain; /* the same in a build without the debugger (no other thread) */
     NdAtomicInt    stop_reason; /* CpuStopReason */
-    NdAtomicInt    debugger_request_pause;   /* set by the DAP thread to request a pause */
-    NdAtomicInt    debugger_control_granted; /* set by the CPU thread: paused, the debugger can access */
+    /* Whose turn it is, a CpuDebuggerTurn. One word and not a flag for the request and one for the
+     * grant: the CPU thread read the request and then set the grant, and a debugger that took its
+     * request back in between left a grant that nobody took back, and the CPU stood still. */
+    NdAtomicInt    debugger_turn;
     PagingTables   paging_tables;
 #ifdef ND100X_CPU_LOCAL
     Ndram         *memory; /* g_nd_memsize words of it */
