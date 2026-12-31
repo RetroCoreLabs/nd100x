@@ -197,7 +197,8 @@ if(NOT PLATFORM_WINDOWS AND NOT PLATFORM_WASM)
             target_link_options(nd100x_loki_discs PRIVATE
                 -Wl,--wrap=smd_create_device -Wl,--wrap=floppy_dma_create_device
                 -Wl,--wrap=wd_create_winchester_device -Wl,--wrap=scsi_create_device
-                -Wl,--wrap=scsi_set_unit_type)
+                -Wl,--wrap=scsi_set_unit_type
+                -Wl,--wrap=devmgr_read -Wl,--wrap=devmgr_write)
             add_dependencies(nd100x_loki_discs nd100x)
         endif()
     else()

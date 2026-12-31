@@ -19,6 +19,10 @@
  * As on the card there is ONE DMA engine for all controllers, and each controller
  * has its own queue to the disc. tick() is called after every ND-100 instruction.
  *
+ * The clock is nd100x's: an instruction is one tick, 1.9 us. An IOX nobody answers
+ * holds the bus until its timeout, and the DMA gets one word meanwhile (ND-06.015.02
+ * sec 4.2, 6.6.2): see bus_held(). DISC-TEMA FUNCTION test 5 needs that.
+ *
  *   LOKI_SMD_TYPE   smd15 (default, as on the card) | ecc
  *   LOKI_DISC_WAIT  instructions a disc access takes; default 500 (about 1 ms, an SD card)
  *   LOKI_DISC_PAUSE instructions every 20th write takes on top of that; default 0 (an SD card
@@ -54,6 +58,10 @@ bool loki_connect_scsi_disc(nd_device *card, uint8_t id, const nd_bus_hal *hal,
 bool loki_connect_scsi_tape(nd_device *card, uint8_t id, const nd_bus_hal *hal,
                             nd_storage_queue *queue);
 
+uint16_t __real_devmgr_read(uint32_t address);
+void __real_devmgr_write(uint32_t address, uint16_t value);
+uint16_t __wrap_devmgr_read(uint32_t address);
+void __wrap_devmgr_write(uint32_t address, uint16_t value);
 Device *__wrap_smd_create_device(uint8_t thumbwheel);
 Device *__wrap_floppy_dma_create_device(uint8_t thumbwheel);
 Device *__wrap_wd_create_winchester_device(uint8_t thumbwheel);
@@ -137,10 +145,67 @@ static bool mem_busy(void *ctx)
     return s_word.busy;
 }
 
+/* --- time on the bus ---------------------------------------------------------- */
+
+/* A memory cycle of the processor (450 ns) and one of the DMA (550 ns) take turns: two
+ * words in an instruction of 1.9 us. The engine asks for a word in one tick and takes
+ * it in the next. */
+#define ENGINE_TICKS_PER_WORD    2u
+#define WORDS_PER_INSTRUCTION    2u
+
+/* The 10 us timeout of an IOX without an answer, in thirds of an instruction (5.3). */
+#define IOX_TIMEOUT_THIRDS       16u
+
+static uint64_t s_now;          /* instructions */
+static unsigned s_thirds;       /* of the time not yet in s_now */
+static unsigned s_held;         /* unanswered IOX in the instruction under way */
+
+static uint64_t bus_ticks(void *ctx)
+{
+    (void)ctx;
+    return s_now;
+}
+
+static void bus_held(uint32_t address)
+{
+    if (devmgr_get_device_by_address(address) == NULL)
+    {
+        s_held++;
+    }
+}
+
+uint16_t __wrap_devmgr_read(uint32_t address)
+{
+    bus_held(address);
+    return __real_devmgr_read(address);
+}
+
+void __wrap_devmgr_write(uint32_t address, uint16_t value)
+{
+    bus_held(address);
+    __real_devmgr_write(address, value);
+}
+
+/* One instruction further: the clock, and the words the DMA got the bus for. */
+static void bus_instruction(void)
+{
+    unsigned n = (s_held > 0u) ? s_held : WORDS_PER_INSTRUCTION;
+
+    s_thirds += s_held * IOX_TIMEOUT_THIRDS;
+    s_now += 1u + (s_thirds / 3u);
+    s_thirds %= 3u;
+    s_held = 0u;
+    for (n *= ENGINE_TICKS_PER_WORD; n > 0u; n--)
+    {
+        (void)nd_dma_engine_tick(&s_dma);
+    }
+}
+
 static const nd_bus_hal s_hal = {
     .dma_start = mem_start,
     .dma_poll  = mem_poll,
     .dma_busy  = mem_busy,
+    .ticks     = bus_ticks,
 };
 
 /* --- disc images: nd100x's, in bytes ---------------------------------------- */
@@ -233,7 +298,7 @@ static uint16_t card_tick(Device *dev)
         c->wait--;
     (void)c->core->vt->tick(c->core);
     if (dev == s_dma_owner)
-        nd_dma_engine_tick(&s_dma);
+        bus_instruction();
     nd_storage_queue_tick(&c->queue);
     show_interrupts(dev);
     return dev->interruptBits;
