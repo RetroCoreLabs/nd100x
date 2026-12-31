@@ -646,6 +646,137 @@ static void run_checks(void)
         }
     }
 
+    /* ---- the rotation wait is for the FIRST sector ---------------------- */
+    {
+        (void)rtz(0);
+        device_clear();
+        WDDiskInfo *d = disk_of(0);
+        const uint32_t sector_time = wd_sector_ticks(d);
+
+        /* From several places of the turning disc: two sectors from sector 4
+         * last until sector 4 comes round, plus two sector times. (Taking the
+         * sector after the transfer, 6, would be two sector times off.) */
+        bool all = true;
+        for (int k = 0; k < 5; k++)
+        {
+            for (uint32_t i = 0; i < (sector_time * 2u) + 17u; i++)
+            {
+                (void)s_card->Tick(s_card);
+                g_instr_counter++;
+            }
+            const uint32_t wait = wd_rotation_wait(d, 4, 0);
+            (void)rd(R_STATUS);
+            wr(W_MA, 0);
+            wr(W_MA, 0x100);
+            wr(W_BLOCK, 4);
+            wr(W_WC, (uint16_t)(2 * WORDS));
+            wr(W_CONTROL, cw(0, WD_OP_READ_TRANSFER, 0, CW_ACTIVE));
+            const uint32_t t = ticks_active();
+            const uint32_t want = wait + (2u * sector_time);
+            if (t + 1u < want || t > want + 1u)
+            {
+                printf("  rotation: wanted %u ticks, got %u\n", want, t);
+                all = false;
+            }
+        }
+        CHECK(all, "a transfer waits for its first sector, not for the one after the last");
+    }
+
+    /* ---- a cleared operation shows nothing of its end ------------------- *
+     * Control word bit 4: "Device clear (clears the drive & controller)"
+     * (sec 3.4). Status bit 3 is "Controller finished with a device operation"
+     * and the interrupt is that bit with bit 0 (sec 4.1): the cleared operation
+     * is not there any more, so nothing of it may end the one after it. */
+    {
+        (void)rtz(0);
+        device_clear();
+        const uint32_t seek_time = wd_seek_ticks(disk_of(0), 100);
+
+        /* A read is cleared; a long seek with the interrupt on follows at once.
+         * The read is given just before its sector comes round, so its end falls
+         * in the middle of the seek. */
+        while (wd_rotation_wait(disk_of(0), 4, 0) > 20u)
+        {
+            (void)s_card->Tick(s_card);
+            g_instr_counter++;
+        }
+        (void)rd(R_STATUS);
+        wr(W_MA, 0);
+        wr(W_MA, 0x100);
+        wr(W_BLOCK, 4);
+        wr(W_WC, WORDS);
+        wr(W_CONTROL, cw(0, WD_OP_READ_TRANSFER, 0, CW_ACTIVE | 1u));
+        for (int i = 0; i < 5; i++)
+        {
+            (void)s_card->Tick(s_card);
+            g_instr_counter++;
+        }
+        device_clear();
+        CHECK((rd(R_STATUS) & (ST_ACTIVE | ST_FINISHED)) == ST_FINISHED,
+              "after the device clear the card is not active and ready for an operation");
+        wr(W_WC, 100);
+        wr(W_CONTROL, cw(0, WD_OP_SEEK, 0, (uint16_t)(CW_ACTIVE | CW_OUT | 1u)));
+        uint32_t t = ticks_active();
+        CHECK(t + 1u >= seek_time && t <= seek_time + 1u,
+              "the seek after it lasts its own time, not until the cleared read's end");
+        CHECK((s_card->interruptBits & (1u << 11)) != 0, "and gives its own interrupt");
+
+        /* A seek is cleared: no interrupt of it, but the heads are on their way
+         * and arrive (sec 3.4.5: "completed when the heads are settled"). */
+        s_card->Ident(s_card, 11);
+        wr(W_WC, 100);
+        wr(W_CONTROL, cw(0, WD_OP_SEEK, 0, CW_ACTIVE | 1u));
+        device_clear();
+        CHECK(!(rd(R_STATUS) & ST_ON_CYLINDER), "a cleared seek: the heads still travel");
+        wr(W_CONTROL, cw(0, WD_OP_READ_TRANSFER, 0, 0)); /* interrupt off, no activate */
+        uint32_t on_cylinder_at = 0;
+        bool interrupted = false;
+        for (uint32_t i = 1; i < 2u * seek_time; i++)
+        {
+            (void)s_card->Tick(s_card);
+            g_instr_counter++;
+            interrupted = interrupted || s_card->interruptBits != 0;
+            if (on_cylinder_at == 0 && (rd(R_STATUS) & ST_ON_CYLINDER))
+            {
+                on_cylinder_at = i;
+            }
+        }
+        CHECK(on_cylinder_at + 1u >= seek_time && on_cylinder_at <= seek_time + 1u,
+              "they are on cylinder when the seek time is over");
+        CHECK(!interrupted, "and that gives no interrupt");
+
+        /* An operation given while the heads still travel cannot begin before
+         * they have settled. */
+        const uint32_t short_seek = wd_seek_ticks(disk_of(0), 3);
+        wr(W_WC, 3);
+        wr(W_CONTROL, cw(0, WD_OP_SEEK, 0, (uint16_t)(CW_ACTIVE | CW_OUT)));
+        device_clear();
+        wr(W_MA, 0);
+        wr(W_MA, 0x100);
+        wr(W_BLOCK, (uint16_t)((3 << 5) | 4));
+        wr(W_WC, WORDS);
+        wr(W_CONTROL, cw(0, WD_OP_READ_TRANSFER, 0, CW_ACTIVE));
+        t = ticks_active();
+        CHECK(t + 1u >= short_seek + wd_sector_ticks(disk_of(0)) &&
+                  !(rd(R_STATUS) & (ST_DISK_FAULT | ST_ADDR_MISM)),
+              "a read given while the heads travel waits for them first, and is good");
+
+        /* Master clear in the middle of an operation: nothing of it later. */
+        (void)rtz(0);
+        wr(W_WC, 100);
+        wr(W_CONTROL, cw(0, WD_OP_SEEK, 0, (uint16_t)(CW_ACTIVE | CW_OUT | 1u)));
+        s_card->Reset(s_card);
+        const uint16_t after_reset = rd(R_STATUS);
+        for (uint32_t i = 0; i < 2u * seek_time; i++)
+        {
+            (void)s_card->Tick(s_card);
+            g_instr_counter++;
+        }
+        CHECK(rd(R_STATUS) == after_reset && s_card->interruptBits == 0,
+              "after a master clear the old operation changes neither status nor interrupt");
+        (void)step(0, 1, true);
+    }
+
     /* ---- a unit with no pack, and a pack mounted later ------------------ */
     {
         fclose(s_units[1].f);
@@ -758,4 +889,11 @@ void mms_dma_write_physical_memory(int addr, uint16_t v);
 void mms_dma_write_physical_memory(int addr, uint16_t v)
 {
     mms_write_physical_memory(addr, v, false);
+}
+
+/* device.c dev_dma_memory_answers asks this (cpu_mms.c): is there memory at the address? */
+bool mms_dma_memory_answers(int addr);
+bool mms_dma_memory_answers(int addr)
+{
+    return addr >= 0 && addr < TEST_MEM_WORDS;
 }

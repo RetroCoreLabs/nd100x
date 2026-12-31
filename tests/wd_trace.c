@@ -71,11 +71,17 @@ Nd100Cpu g_nd100_cpu;
 #define FAKE_MEM_WORDS 65536u
 static uint16_t fake_mem[FAKE_MEM_WORDS];
 
-static IODelayedCallback pending_cb;
-static void *pending_ctx;
-static int pending_param;
-static uint8_t pending_level;
-static int pending_set;
+/* The queued IO delays, first in first out: a seek queues two (the heads settle,
+ * the operation ends). */
+#define PENDING_MAX 4
+static struct
+{
+    IODelayedCallback cb;
+    void *ctx;
+    int param;
+    uint8_t level;
+} s_pending[PENDING_MAX];
+static int s_pending_count;
 
 #define FAKE_DISK_BLOCKS 64u
 #define FAKE_BLOCK_BYTES 1024u
@@ -110,24 +116,57 @@ void dev_queue_io_delay(Device *dev, uint32_t ticks, IODelayedCallback cb, int p
                         uint8_t irqlevel)
 {
     (void)ticks;
-    pending_cb = cb;
-    pending_ctx = dev;
-    pending_param = param;
-    pending_level = irqlevel;
-    pending_set = 1;
+    if (s_pending_count >= PENDING_MAX)
+    {
+        printf("  FAIL: more than %d queued IO delays\n", PENDING_MAX);
+        exit(1);
+    }
+    s_pending[s_pending_count].cb = cb;
+    s_pending[s_pending_count].ctx = dev;
+    s_pending[s_pending_count].param = param;
+    s_pending[s_pending_count].level = irqlevel;
+    s_pending_count++;
 }
 
 void dev_tick_io_delay(Device *dev)
 {
-    if (!pending_set)
+    const int due = s_pending_count;
+    s_pending_count = 0;
+    for (int i = 0; i < due; i++)
     {
-        return;
+        if (s_pending[i].cb(s_pending[i].ctx, s_pending[i].param))
+        {
+            dev->interruptBits |= (uint16_t)(1u << s_pending[i].level);
+        }
     }
-    pending_set = 0;
-    if (pending_cb && pending_cb(pending_ctx, pending_param))
+}
+
+/* Nothing here keeps time, so a delay that is queued has one tick left. */
+uint32_t dev_io_delay_left(const Device *dev, IODelayedCallback cb, int param)
+{
+    (void)dev;
+    for (int i = 0; i < s_pending_count; i++)
     {
-        dev->interruptBits |= (uint16_t)(1u << pending_level);
+        if (s_pending[i].cb == cb && s_pending[i].param == param)
+        {
+            return 1;
+        }
     }
+    return 0;
+}
+
+void dev_cancel_io_delay(Device *dev, IODelayedCallback cb)
+{
+    (void)dev;
+    int kept = 0;
+    for (int i = 0; i < s_pending_count; i++)
+    {
+        if (s_pending[i].cb != cb)
+        {
+            s_pending[kept++] = s_pending[i];
+        }
+    }
+    s_pending_count = kept;
 }
 
 void dev_set_interrupt_status(Device *dev, bool active, uint16_t level)

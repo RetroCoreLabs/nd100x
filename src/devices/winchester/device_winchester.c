@@ -60,6 +60,7 @@ typedef enum {
 
 static void wd_reset(Device *self);
 static bool wd_transfer_end(Device *self, int drive);
+static bool wd_heads_settled(Device *self, int drive);
 static void wd_execute_go(Device *self);
 static bool wd_unit_attached(Device *self, WDDiskInfo *disk);
 
@@ -155,6 +156,13 @@ static void wd_device_clear(Device *self)
     data->statusRegister.bits.active = 0;
     wd_clear_errors(data);
     wd_clear_flip_flops(&data->regs);
+
+    /* The operation under way is gone (sec 3.4 bit 4, "clears the drive &
+     * controller"), so its end must not come later: it would set "finished"
+     * and interrupt in the middle of whatever is given after this clear. Heads
+     * on their way are not stopped: wd_heads_settled stays queued, and status
+     * bit 14 is 0 until they have arrived. */
+    dev_cancel_io_delay(self, (IODelayedCallback)wd_transfer_end);
 
     data->regs.memoryAddress = 0;
     data->regs.memoryAddressHiBits = 0;
@@ -450,6 +458,22 @@ static void wd_write(Device *self, uint32_t address, uint16_t value)
 }
 
 /*
+ * The drive's side of a seek: the heads are settled over the wanted cylinder
+ * (sec 3.4.5), so "on cylinder" is back. Apart from the end of the operation
+ * (wd_transfer_end) because a device clear ends the operation but not the
+ * movement.
+ */
+static bool wd_heads_settled(Device *self, int drive)
+{
+    WinchesterData *data = (WinchesterData *)self->deviceData;
+    if (data && data->regs.disks && drive >= 0 && drive < data->regs.maxUnits)
+    {
+        data->regs.disks[drive].onCylinder = true;
+    }
+    return false; /* the interrupt belongs to the end of the operation */
+}
+
+/*
  * Completion callback: the operation has finished, so the controller goes not
  * active and raises the interrupt if enabled. Status bit 2 is set from control
  * word bit 2 and only a completion clears it, so every activated operation -
@@ -467,13 +491,8 @@ static bool wd_transfer_end(Device *self, int drive)
     }
 
     /* Sec 3.4.5: a seek "is completed when the heads are settled over the
-     * correct tracks", so the end of an operation is also the moment the arm
-     * of that unit is on cylinder again. */
-    if (data->regs.disks && drive >= 0 && drive < data->regs.maxUnits)
-    {
-        data->regs.disks[drive].onCylinder = true;
-    }
-
+     * correct tracks": wd_seek_end_later queues wd_heads_settled for the same
+     * tick, before this. */
     data->statusRegister.bits.active = 0;
     data->statusRegister.bits.readyForTransfer = 1;
     wd_clear_flip_flops(&data->regs);
@@ -504,6 +523,29 @@ static void wd_end_later(Device *self)
     WinchesterData *data = (WinchesterData *)self->deviceData;
     int unit = data->regs.selectedDisk ? data->regs.selectedDisk->unit : data->regs.selectedUnit;
     dev_queue_io_delay(self, IODELAY_HDD, (IODelayedCallback)wd_transfer_end, unit,
+                       self->interruptLevel);
+}
+
+/* Ticks until the heads of this drive have settled: more than 0 only when a
+ * device clear has ended a seek and left them on their way. The drive can
+ * neither read, write nor step again before that. */
+static uint32_t wd_heads_travel(const Device *self, const WDDiskInfo *disk)
+{
+    return dev_io_delay_left(self, (IODelayedCallback)wd_heads_settled, disk->unit);
+}
+
+/* A seek (M4, M7) that takes `ticks`: the heads settle and the operation ends. */
+static void wd_seek_end_later(Device *self, WDDiskInfo *disk, uint32_t ticks)
+{
+    if (ticks < IODELAY_HDD)
+    {
+        ticks = IODELAY_HDD;
+    }
+    ticks += wd_heads_travel(self, disk);
+    disk->onCylinder = false;
+    dev_queue_io_delay(self, ticks, (IODelayedCallback)wd_heads_settled, disk->unit,
+                       self->interruptLevel);
+    dev_queue_io_delay(self, ticks, (IODelayedCallback)wd_transfer_end, disk->unit,
                        self->interruptLevel);
 }
 
@@ -578,14 +620,14 @@ static uint32_t wd_sector_ticks(const WDDiskInfo *disk)
     return WD_TICKS_PER_REV / (uint32_t)spt;
 }
 
-/* Ticks from now until the start of `sector` is under the head. The disk turns
- * all the time, so where it is follows from the instruction counter: sector 0
- * passes the head at every multiple of a revolution. */
-static uint32_t wd_rotation_wait(const WDDiskInfo *disk, int sector)
+/* Ticks from `from` ticks ahead until the start of `sector` is under the head.
+ * The disk turns all the time, so where it is follows from the instruction
+ * counter: sector 0 passes the head at every multiple of a revolution. */
+static uint32_t wd_rotation_wait(const WDDiskInfo *disk, int sector, uint32_t from)
 {
     int spt = disk->sectorsPrTrack > 0 ? disk->sectorsPrTrack : 1;
     uint32_t rev = wd_sector_ticks(disk) * (uint32_t)spt;
-    uint32_t phase = (uint32_t)(g_instr_counter % rev);
+    uint32_t phase = (uint32_t)((g_instr_counter + from) % rev);
     uint32_t start = (uint32_t)(sector % spt) * wd_sector_ticks(disk);
     return (start + rev - phase) % rev;
 }
@@ -593,10 +635,14 @@ static uint32_t wd_rotation_wait(const WDDiskInfo *disk, int sector)
 /* How long a transfer of `sectors` sectors starting at `sector` keeps the
  * controller active: the wait for the first sector to come round and one
  * sector time per sector. The arm does not move; the driver seeks first
- * (sec 2.2). Never shorter than the old flat delay. */
-static uint32_t wd_transfer_ticks(const WDDiskInfo *disk, int sector, uint32_t sectors)
+ * (sec 2.2), but heads still on their way from a cleared seek are waited for.
+ * Never shorter than the old flat delay. */
+static uint32_t wd_transfer_ticks(const Device *self, const WDDiskInfo *disk, int sector,
+                                  uint32_t sectors)
 {
-    uint32_t ticks = wd_rotation_wait(disk, sector) + sectors * wd_sector_ticks(disk);
+    uint32_t travel = wd_heads_travel(self, disk);
+    uint32_t ticks =
+        travel + wd_rotation_wait(disk, sector, travel) + sectors * wd_sector_ticks(disk);
     return ticks < IODELAY_HDD ? IODELAY_HDD : ticks;
 }
 
@@ -886,9 +932,8 @@ static void wd_execute_go(Device *self)
                 disk->cylinder = disk->maxCylinders - 1;
             }
         }
-        /* Status bit 14 "On cylinder" reads 0 while the heads travel; the
-         * completion puts it back. */
-        disk->onCylinder = false;
+        /* Status bit 14 "On cylinder" reads 0 while the heads travel;
+         * wd_heads_settled puts it back. */
         if (Log_IsEnabled(LOG_CAT_WD, LOG_DEBUG))
         {
             log_write(LOG_CAT_WD, LOG_DEBUG, "%s unit=%d dir=%s count=%d -> cylinder %d\n",
@@ -898,10 +943,7 @@ static void wd_execute_go(Device *self)
         }
         {
             int moved = disk->cylinder - from_cylinder;
-            uint32_t ticks = wd_seek_ticks(disk, moved < 0 ? -moved : moved);
-            dev_queue_io_delay(self, ticks < IODELAY_HDD ? IODELAY_HDD : ticks,
-                               (IODelayedCallback)wd_transfer_end, disk->unit,
-                               self->interruptLevel);
+            wd_seek_end_later(self, disk, wd_seek_ticks(disk, moved < 0 ? -moved : moved));
         }
         break;
     }
@@ -912,9 +954,7 @@ static void wd_execute_go(Device *self)
          * from where the arm is, and is not on cylinder until it has settled. */
         uint32_t ticks = wd_seek_ticks(disk, disk->cylinder);
         disk->cylinder = 0;
-        disk->onCylinder = false;
-        dev_queue_io_delay(self, ticks < IODELAY_HDD ? IODELAY_HDD : ticks,
-                           (IODelayedCallback)wd_transfer_end, disk->unit, self->interruptLevel);
+        wd_seek_end_later(self, disk, ticks);
         break;
     }
 
@@ -993,9 +1033,9 @@ static void wd_execute_go(Device *self)
                           regs->head, sectors);
             }
             /* A format writes the whole track from sector 0 round. */
-            dev_queue_io_delay(self, wd_transfer_ticks(disk, 0, (uint32_t)disk->sectorsPrTrack),
-                               (IODelayedCallback)wd_transfer_end, disk->unit,
-                               self->interruptLevel);
+            dev_queue_io_delay(
+                self, wd_transfer_ticks(self, disk, 0, (uint32_t)disk->sectorsPrTrack),
+                (IODelayedCallback)wd_transfer_end, disk->unit, self->interruptLevel);
             break;
         }
 
@@ -1016,9 +1056,9 @@ static void wd_execute_go(Device *self)
                               regs->head, regs->sector, disk->cylinder);
                 }
                 data->statusRegister.bits.addressMismatch = 1;
-                dev_queue_io_delay(self, wd_transfer_ticks(disk, regs->sector, (uint32_t)found + 1u),
-                                   (IODelayedCallback)wd_transfer_end, disk->unit,
-                                   self->interruptLevel);
+                dev_queue_io_delay(
+                    self, wd_transfer_ticks(self, disk, regs->sector, (uint32_t)found + 1u),
+                    (IODelayedCallback)wd_transfer_end, disk->unit, self->interruptLevel);
                 return;
             }
         }
@@ -1156,7 +1196,7 @@ static void wd_execute_go(Device *self)
         regs->wordCounter = (uint16_t)word_counter;
         wd_advance_block_address(regs, (int)block_counter);
 
-        dev_queue_io_delay(self, wd_transfer_ticks(disk, regs->sector, block_counter),
+        dev_queue_io_delay(self, wd_transfer_ticks(self, disk, regs->sector, block_counter),
                            (IODelayedCallback)wd_transfer_end, disk->unit, self->interruptLevel);
         break;
     }
@@ -1215,6 +1255,11 @@ static void wd_reset(Device *self)
     {
         return;
     }
+
+    /* Whatever was under way is gone, as at a device clear; the heads go back
+     * to cylinder 0 (below), so a seek's arrival is gone too. */
+    dev_cancel_io_delay(self, (IODelayedCallback)wd_transfer_end);
+    dev_cancel_io_delay(self, (IODelayedCallback)wd_heads_settled);
 
     data->statusRegister.raw = 0;
     data->controlRegister.raw = 0;

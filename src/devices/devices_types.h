@@ -376,6 +376,24 @@ void dev_queue_io_delay(Device *dev, uint32_t ticks, IODelayedCallback cb, int p
                         uint8_t irqlevel);
 
 /**
+ * @brief How long a queued IO delay still has to run.
+ * @param dev The device the delay was queued on.
+ * @param cb Callback the delay was queued with.
+ * @param param Parameter the delay was queued with.
+ * @return Ticks left (of the longest one, if several match); 0 if none is queued.
+ */
+uint32_t dev_io_delay_left(const Device *dev, IODelayedCallback cb, int param);
+
+/**
+ * @brief Take every queued IO delay with this callback out of a device's queue:
+ *        what it stood for will not happen (an operation that was cleared). Not
+ *        to be called from inside such a callback.
+ * @param dev The device whose queue is searched.
+ * @param cb Callback of the delays to remove, whatever their parameter.
+ */
+void dev_cancel_io_delay(Device *dev, IODelayedCallback cb);
+
+/**
  * @brief Advance all of a device's queued IO delays by one tick, firing and
  *        removing any that reach zero, and raising an interrupt if requested.
  * @param dev The device whose delay queue is ticked.

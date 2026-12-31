@@ -266,6 +266,43 @@ void dev_queue_io_delay(Device *dev, uint32_t ticks, IODelayedCallback cb, int p
     dev_request_tick();
 }
 
+uint32_t dev_io_delay_left(const Device *dev, IODelayedCallback cb, int param)
+{
+    if (!dev || !dev->ioDelays)
+    {
+        return 0;
+    }
+
+    int left = 0;
+    for (int i = 0; i < dev->ioDelayCount; i++)
+    {
+        const DelayedIoInfo *delay = &dev->ioDelays[i];
+        if (delay->callback == cb && delay->parameter == param && delay->delayTicks > left)
+        {
+            left = delay->delayTicks;
+        }
+    }
+    return (uint32_t)left;
+}
+
+void dev_cancel_io_delay(Device *dev, IODelayedCallback cb)
+{
+    if (!dev || !dev->ioDelays)
+    {
+        return;
+    }
+
+    int kept = 0;
+    for (int i = 0; i < dev->ioDelayCount; i++)
+    {
+        if (dev->ioDelays[i].callback != cb)
+        {
+            dev->ioDelays[kept++] = dev->ioDelays[i];
+        }
+    }
+    dev->ioDelayCount = kept;
+}
+
 void dev_tick_io_delay(Device *dev)
 {
     if (!dev || !dev->ioDelays)
