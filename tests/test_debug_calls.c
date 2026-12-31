@@ -33,6 +33,7 @@
 #define OP_COPY_AL 0146154  /* COPY SA DL: not a jump */
 #define OP_JMP     0124005  /* JMP, P-relative */
 #define OP_JMP_I   0125005  /* JMP I */
+#define OP_JAZ     0131005  /* JAZ, a conditional jump */
 #define PCR_ONE    0000000
 #define PCR_TWO    0021600
 // clang-format on
@@ -103,7 +104,8 @@ static void test_calls(void)
     CHECK(cpu_calls_open_from(0, PCR_ONE, inner),
           "a register operation that does not write P closes nothing");
     ran(0, 035, OP_JMP, 037);
-    CHECK(cpu_calls_open_from(0, PCR_ONE, inner), "a plain JMP to the same address closes nothing");
+    CHECK(cpu_calls_open_from(0, PCR_ONE, inner),
+          "a plain JMP past its own JPL, in a routine that calls itself, closes nothing");
     ran(0, 042, OP_EXIT, 037);
     CHECK(!cpu_calls_open_from(0, PCR_ONE, inner) && cpu_calls_open_from(0, PCR_ONE, middle),
           "the first return closes the inner call only");
@@ -118,6 +120,30 @@ static void test_calls(void)
     ran(0, 036, OP_JPL, 030);
     ran(0, 042, OP_EXIT, 011);
     CHECK(cpu_calls_none(0), "a return past an inner call closes that too");
+
+    /* a routine that goes back with a jump to a fixed address */
+    ran(0, 010, OP_JPL, 030);
+    ran(0, 033, OP_JMP, 035);
+    CHECK(!cpu_calls_none(0), "a jump inside the routine closes nothing");
+    ran(0, 035, OP_JMP, 011);
+    CHECK(cpu_calls_none(0), "a plain JMP to the link closes the call");
+    ran(0, 010, OP_JPL, 030);
+    ran(0, 035, OP_JAZ, 012);
+    CHECK(cpu_calls_none(0), "a conditional jump to one word after the link closes the call");
+    ran(0, 010, OP_JPL, 030);
+    ran(0, 032, OP_JPL, 0100);
+    ran(0, 0105, OP_JMP, 033);
+    CHECK(cpu_calls_innermost(0, PCR_ONE, &call) && call.link == 011,
+          "a plain JMP closes the innermost call and not the one outside it");
+    ran(0, 042, OP_EXIT, 011);
+    ran(0, 010, OP_JPL, 011);
+    CHECK(cpu_calls_none(0), "a JPL to the word after it leaves no call open");
+    ran(0, 010, OP_JPL, 012);
+    CHECK(!cpu_calls_none(0), "a routine that starts one word after the link is called");
+    ran(0, 015, OP_JMP, 012);
+    CHECK(!cpu_calls_none(0), "a jump back to its start closes nothing");
+    ran(0, 016, OP_JMP, 011);
+    CHECK(cpu_calls_none(0), "and a jump to the link closes the call");
 
     /* another program on the same level, and another level */
     ran(0, 010, OP_JPL, 030);

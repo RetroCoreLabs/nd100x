@@ -1326,7 +1326,7 @@ typedef struct CpuDebuggerHooks
 {
     void (*start)(void);                                      /* debugger_start */
     void (*stop_thread)(void);                                /* debugger_stop_thread */
-    void (*build_stack_trace)(uint16_t pc, uint16_t operand); /* before each instruction */
+    void (*build_stack_trace)(uint16_t pc, uint16_t operand); /* before each one cpu_calls_concerns names */
     void (*update_jpl_entrypoint)(uint16_t ea);               /* after a JPL */
 } CpuDebuggerHooks;
 

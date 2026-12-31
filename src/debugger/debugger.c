@@ -1558,6 +1558,14 @@ static uint16_t get_jpl_target_address(uint16_t pc, uint16_t operand)
     return ea;
 }
 
+/// @brief Where a frame of the stack trace stands, while the CPU is stopped
+/// @param index Its place in s_stack_trace.frames
+/// @return gPC for the innermost frame, otherwise the address of the call it waits for
+static uint16_t stack_frame_pc(int index)
+{
+    return index == s_stack_trace.current_frame ? gPC : s_stack_trace.frames[index].pc;
+}
+
 /// @brief Find the memory address of the return address of the current stack frame.
 /// @return The memory address of the return address of the current stack frame. -1 if no return address is found.
 int32_t debugger_find_stack_return_address(void)
@@ -1588,7 +1596,9 @@ void debugger_update_jpl_entrypoint(uint16_t ea)
 }
 
 /// @brief Called by the CPU before executing an instruction
-/// @details This function is called by the CPU before executing an instruction.
+/// @details This function is called by the CPU before executing an instruction that can be a call, a
+/// return or a jump (cpu_calls_concerns); the others change nothing here. The innermost frame's place
+/// is therefore gPC when the CPU stands still, not the pc kept in it (stack_frame_pc).
 /// It builds the stack trace and sends it to the DAP server.
 void debugger_build_stack_trace(uint16_t pc, uint16_t operand)
 {
@@ -1624,6 +1634,9 @@ void debugger_build_stack_trace(uint16_t pc, uint16_t operand)
         // Create new stack frame
         // Calculate the return address (next instruction after call)
         uint16_t return_address = pc + 1; // Both JPL and typical C calls return to next instruction
+
+        // The caller stands at its call for as long as the routine runs
+        s_stack_trace.frames[s_stack_trace.current_frame].pc = pc;
 
         s_stack_trace.current_frame = (s_stack_trace.current_frame + 1) % MAX_STACK_FRAMES;
         if (s_stack_trace.frame_count < MAX_STACK_FRAMES)
@@ -2288,7 +2301,7 @@ static int cmd_scopes(DAPServer *server)
         uint16_t frame_pc = gPC;
         if (frame_id >= 0 && frame_id < s_stack_trace.frame_count)
         {
-            frame_pc = s_stack_trace.frames[frame_id].pc;
+            frame_pc = stack_frame_pc(frame_id);
         }
 
         if (s_symbol_tables.debug_info)
@@ -3213,7 +3226,7 @@ static void add_local_variables(DAPServer *server, char *info_message, size_t in
         int fid = scopes_active_frame_id;
         if (fid >= 0 && fid < s_stack_trace.frame_count)
         {
-            frame_pc = s_stack_trace.frames[fid].pc;
+            frame_pc = stack_frame_pc(fid);
             frame_b = s_stack_trace.frames[fid].b_reg;
         }
 

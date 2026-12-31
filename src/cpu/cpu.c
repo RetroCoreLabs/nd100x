@@ -1073,7 +1073,9 @@ static void private_cpu_tick(void)
     const bool followed = gDebuggerEnabled;
     const uint16_t followed_pc = gPC;
     const int followed_pil = gPIL;
-    if (followed)
+    // Only a jump, a call or a return can change the call list and the open calls.
+    const bool call_or_jump = followed && cpu_calls_concerns(ND100_CPU->operand);
+    if (call_or_jump)
     {
         // Debugger need to build the stack-trace to be used for single stepping (step-out)
         s_debugger_hooks->build_stack_trace(gPC, ND100_CPU->operand);
@@ -1086,7 +1088,7 @@ static void private_cpu_tick(void)
 
 #ifdef WITH_DEBUGGER
     // After JPL instruction, we need to update the entry point of the JPL instruction to be able to find the symbol for the stack frame
-    if (followed)
+    if (call_or_jump)
     {
         // The open calls, for step over and step out
         cpu_calls_follow(followed_pc, followed_pil, ND100_CPU->operand);

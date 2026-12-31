@@ -1557,8 +1557,9 @@ were measured on another emulator. What was wrong here, and is not any more:
 
 - A step over or out in a routine that calls itself ended at the innermost return. The open calls are
   now followed while the debugger is on (`src/cpu/cpu_calls.c`), and the step ends when its own call
-  is closed. Limit: a routine that goes back with a plain P-relative JMP to a fixed address is not
-  seen as going back, and a step over a call of such a routine does not end by itself.
+  is closed. A routine that goes back with a plain P-relative JMP or a conditional jump to a fixed
+  address is seen as going back too. Limit: in a routine that calls itself such a jump is taken for a
+  jump inside the routine.
 - A step out with no call to leave let the program run. It is refused with a message.
 - A step on a running machine after an attach was accepted, and a pause refused as "already paused":
   the server took every attach as a stop.

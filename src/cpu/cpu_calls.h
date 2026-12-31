@@ -37,9 +37,15 @@
  * LEAVE, ELEAV, EXR, a JMP that is indirect, indexed or B-relative) that lands at the return
  * address of an open call, or one word after it (a skip return), closes it and all calls inside it.
  *
- * What is not seen: a routine that goes back with a plain P-relative JMP to a fixed address. Such a
- * jump is not told apart from a jump inside the routine, so its call stays open until a routine
- * outside it goes back.
+ * A routine can also go back with a plain P-relative JMP or a conditional jump to a fixed address, or
+ * the JPL can have its own return address as its target (to get the address of the words after it).
+ * That closes the innermost call too, with one exception: when the same routine is open further out.
+ * A routine that calls itself may jump past that JPL, to the return address of its own caller, and
+ * that jump is inside the routine. A routine with several callers cannot go back to a fixed address
+ * anyway.
+ *
+ * What is not seen: that a routine is open further out, when the debugger attached after that call.
+ * Such a jump then closes the inner call too early.
  *
  * Used on the CPU's own thread, and by the debugger thread only while it holds the CPU. */
 
@@ -50,6 +56,7 @@ typedef struct
     int32_t pcr;   /* the program: PCR of the level, ring bits removed (BKPT_PCR_MASK) */
     uint16_t link; /* the return address, what JPL put into L */
     uint16_t pc;   /* where the JPL is */
+    uint16_t entry; /* where it went */
 } CpuCall;
 
 /**
@@ -60,7 +67,21 @@ typedef struct
 void cpu_calls_reset(bool from_start);
 
 /**
- * @brief Follow one instruction that has been carried out. Called for every one while the debugger is on.
+ * @brief Whether an instruction can open or close a call at all: a test of its opcode group that is
+ *        cheap enough for every instruction.
+ * @param operand The instruction.
+ * @return true for JMP (0124000), the conditional jumps (0130000), JPL (0134000), the group of
+ *         LEAVE, ELEAV and EXR (0140000) and the register operations (0144000), which follow each
+ *         other; false when cpu_calls_follow has nothing to do.
+ */
+static inline bool cpu_calls_concerns(uint16_t operand)
+{
+    return (uint16_t)(operand - 0124000u) < 0024000u;
+}
+
+/**
+ * @brief Follow one instruction that has been carried out. Called for every one that
+ *        cpu_calls_concerns names while the debugger is on.
  * @param pc Where the instruction is.
  * @param pil The level it ran on, 0-15.
  * @param operand The instruction.

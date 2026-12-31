@@ -18,6 +18,7 @@ def check(ok, what, got=""):
 MAIN, CALL_REC, CALL_LEAF, COUNT, CALL_SKIP, LOOP = 0, 2, 3, 4, 6, 8
 LEAF, REC, REC_CALL, REC_BACK, SKIPS = 0o20, 0o30, 0o36, 0o37, 0o50
 CNT, STACK = 0o60, 0o100
+CALL_FIXED, FIXED = 0o11, 0o13
 PROGRAM = [
     (0o00, 0o170400 + 0, 1),            # SAA 0
     (0o01, 0o171400 + STACK, 1),        # SAX STACK
@@ -28,7 +29,10 @@ PROGRAM = [
     (0o06, 0o134000 + SKIPS - 6, 5),    # JPL SKIPS
     (0o07, 0o124000, 5),                # JMP *        the word an error return would run
     (0o10, 0o171003, 6),                # SAT 3
-    (0o11, 0o124367, 6),                # JMP MAIN
+    (0o11, 0o134000 + FIXED - 0o11, 6), # JPL FIXED
+    (0o12, 0o124366, 6),                # JMP MAIN
+    (0o13, 0o170407, 8),                # FIXED, SAA 7
+    (0o14, 0o124376, 8),                # JMP 12       goes back with a jump to a fixed address
     (0o20, 0o170402, 10),               # LEAF, SAA 2
     (0o21, 0o170403, 11),               # SAA 3
     (0o22, 0o146142, 12),               # EXIT
@@ -54,7 +58,7 @@ def write_program(tmp):
     for a, w, _ in PROGRAM:
         words[a] = w
     aout = os.path.join(tmp, "prog.out")
-    start = 0o10 # SAT 3, JMP MAIN: the depth is set before the first round
+    start = 0o10 # SAT 3, JPL FIXED, JMP MAIN: the depth is set before the first round
     with open(aout, "wb") as f:
         f.write(struct.pack("<8H", 0o407, len(words), 0, 0, 0, start, 0, 0))
         f.write(struct.pack("<%dH" % len(words), *words))
@@ -430,6 +434,18 @@ def step_over_a_skip_return(m):
     s = c.stopped()
     check(s is not None and s["reason"] == "step" and c.pc() == CALL_SKIP + 2,
           "a routine that comes back one word after its link", (s, oct(c.pc())))
+
+@test()
+def step_over_a_return_with_a_plain_jump(m):
+    c = m.launched(stop=True, lines=False)
+    c.breakpoints(CALL_FIXED)
+    c.ask("continue", threadId=1)
+    c.stopped()
+    c.breakpoints()
+    c.ask("next", threadId=1)
+    s = c.stopped()
+    check(s is not None and s["reason"] == "step" and c.pc() == CALL_FIXED + 1,
+          "a routine that comes back with a JMP to a fixed address", (s, oct(c.pc())))
 
 @test()
 def a_breakpoint_inside_a_step_over(m):

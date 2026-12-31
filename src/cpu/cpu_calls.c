@@ -68,9 +68,49 @@ static bool is_computed_jump(uint16_t operand)
            || (operand & 0177707u) == 0140600;      /* EXR: the instruction is in a register */
 }
 
+/// @brief Whether an instruction jumps to a fixed address near it: JMP without ,X I ,B, or a conditional jump
+static bool is_fixed_jump(uint16_t operand)
+{
+    return (operand & 0177400u) == 0124000 /* JMP */
+           || (operand & 0174000u) == 0130000; /* JAP, JAN, JAZ, JAF, JPC, JNC, JXZ, JXN */
+}
+
+/// @brief Whether an address is where a call comes back: its link, or one word after it (a skip return)
+static bool is_return_of(const CpuCall *call, uint16_t to)
+{
+    return to == call->link || to == (uint16_t)(call->link + 1);
+}
+
+/// @brief Close the innermost call of a program when a jump to a fixed address is its return
+static void follow_fixed_jump(LevelCalls *level, int32_t pcr, uint16_t to)
+{
+    int inner = level->count - 1;
+    while (inner >= 0 && level->calls[inner].pcr != pcr)
+    {
+        inner--;
+    }
+    if (inner < 0 || !is_return_of(&level->calls[inner], to) || to == level->calls[inner].entry)
+    {
+        return; /* a routine that starts one word after the link may jump back to its start */
+    }
+    for (int i = inner - 1; i >= 0; i--)
+    {
+        if (level->calls[i].pcr == pcr && level->calls[i].entry == level->calls[inner].entry)
+        {
+            return; /* the routine calls itself: a jump inside it (cpu_calls.h) */
+        }
+    }
+    level->count--;
+    memmove(&level->calls[inner], &level->calls[inner + 1],
+            (size_t)(level->count - inner) * sizeof(level->calls[0]));
+}
+
 void cpu_calls_follow(uint16_t pc, int pil, uint16_t operand)
 {
     LevelCalls *const level = &s_levels[pil & 15];
+
+    const uint16_t to = g_reg->reg[pil][_P];
+    const int32_t pcr = (int32_t)(g_reg->reg_PCR[pil] & BKPT_PCR_MASK);
 
     if ((operand & 0xF800u) == 0134000) /* JPL */
     {
@@ -82,21 +122,33 @@ void cpu_calls_follow(uint16_t pc, int pil, uint16_t operand)
         }
         CpuCall *const call = &level->calls[level->count++];
         call->number = s_next_number++;
-        call->pcr = (int32_t)(g_reg->reg_PCR[pil] & BKPT_PCR_MASK);
+        call->pcr = pcr;
         call->link = (uint16_t)(pc + 1);
         call->pc = pc;
+        call->entry = to;
+        if (to == call->link)
+        {
+            level->count--; /* it is at its return address already (one word on may be a routine) */
+        }
         return;
     }
-    if (level->count == 0 || !is_computed_jump(operand))
+    if (level->count == 0)
     {
         return;
     }
-    const uint16_t to = g_reg->reg[pil][_P];
-    const int32_t pcr = (int32_t)(g_reg->reg_PCR[pil] & BKPT_PCR_MASK);
+    if (is_fixed_jump(operand))
+    {
+        follow_fixed_jump(level, pcr, to);
+        return;
+    }
+    if (!is_computed_jump(operand))
+    {
+        return;
+    }
     for (int i = level->count - 1; i >= 0; i--)
     {
         const CpuCall *const call = &level->calls[i];
-        if (call->pcr == pcr && (to == call->link || to == (uint16_t)(call->link + 1)))
+        if (call->pcr == pcr && is_return_of(call, to))
         {
             /* The calls inside it are over too, but only those of this program: another program on
              * the same level (its own page tables) has its own calls. */
