@@ -18,9 +18,6 @@
 *.gif binary
 *.png binary
 
-# Golden emulator output: compared byte for byte (CR LF from the guest)
-docs/house-audit/golden/* -text
-
 # Committed with CR LF or mixed line ends before the rule above existed. Kept
 # byte for byte, so the rule does not report them as modified.
 .gitignore -text
