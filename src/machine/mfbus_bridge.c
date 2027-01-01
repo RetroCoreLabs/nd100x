@@ -631,9 +631,11 @@ static MfbusCpuSlot s_cpus[MFBUS_MAX_ND5000];
  * deliberately zeroed - and the CPU simply stopped. The monitor then printed
  * nothing further, because nothing had told it a fault happened.
  *
- * P1, NOT PC, IS THE RESTART ADDRESS. A page fault and a protect violation both
+ * P1, NOT PC, IS THE RESTART ADDRESS OF A FAULT. A page fault and a protect violation both
  * mean "this instruction did not complete", so the process must resume ON it. PC
  * normally runs ahead of P1 by the time the trap is taken.
+ * A trap that is handled after an instruction is the other kind: that one did complete, and
+ * the process goes on at the next. The processor says which in trap_report_restart_PC.
  */
 /* Defined below, next to the context switch it mirrors; both park sites above
  * need it, so it is declared here rather than moved away from its pair. */
@@ -1397,7 +1399,12 @@ static bool mfbus_cpu_step_inner(MfbusCpuSlot *slot)
     uint32_t mms = (slot->cpu.trap_saved_is_write ? 0xA0000000u : 0x80000000u)
                    | (slot->cpu.trap_saved_info & 0xFFu);
 
-    uint32_t restart_p = (slot->cpu.P1 != 0u) ? slot->cpu.P1 : slot->machine.stop_addr;
+    /* Two addresses. The trapping P names the instruction that gave the trap. The restart P is
+     * where the process goes on, which for a trap handled after an instruction is the next one:
+     * that instruction is done and may not be done again. P1 was used for both until
+     * 2027-01-01. */
+    uint32_t trapping_p = (slot->cpu.P1 != 0u) ? slot->cpu.P1 : slot->machine.stop_addr;
+    uint32_t restart_p = slot->cpu.trap_report_restart_PC;
 
     /* SET THE LIVE P. The microcode's context switch at 011473B compares the loaded
      * process against the wanted one and skips BOTH the save and the load when they
@@ -1443,7 +1450,7 @@ static bool mfbus_cpu_step_inner(MfbusCpuSlot *slot)
 
     bool trap_answered =
         ndbus_servicer_answer_trap_stop(&nd->servicer, (uint16_t)slot->loaded_x5cpu, trap_number,
-                                        restart_p, slot->machine.stop_data, mms,
+                                        trapping_p, restart_p, slot->machine.stop_data, mms,
                                         (uint16_t)slot->cpu.trap_saved_psn);
     ndbus_engine_unlock();
     if (!trap_answered)
@@ -3380,7 +3387,7 @@ static bool mfbus_park_on_answer_copy_fault(NdbusNd5000 *nd, MfbusCpuSlot *c, ui
     mfbus_write_x5pro(mfbus_slot_index(c), -1);
     bool answered =
         ndbus_servicer_answer_trap_stop(&nd->servicer, (uint16_t)c->loaded_x5cpu, trap_number,
-                                        restart_p, fault_addr, mms,
+                                        restart_p, restart_p, fault_addr, mms,
                                         (uint16_t)c->cpu.trap_saved_psn);
     ndbus_engine_unlock();
 
