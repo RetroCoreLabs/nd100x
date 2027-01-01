@@ -245,6 +245,17 @@ void cpu_debugger_wait_begin(void)
 {
 }
 
+static bool g_start_held;
+void cpu_set_start_held(bool held)
+{
+    g_start_held = held;
+}
+
+bool cpu_start_is_held(void)
+{
+    return g_start_held;
+}
+
 void cpu_debugger_wait_end(const volatile int *stop_flag)
 {
     (void)stop_flag;

@@ -13,6 +13,10 @@ The shell's wait for a line is now marked as a wait in which the debugger may ha
 uses), so each request is answered at once, and the next command line waits until the debugger
 has let go of the CPU.
 
+"continue" from the debugger starts the held program, and a step runs one instruction of it. The
+shell's prompt gives way, as after RUN-PROGRAM of a program that starts by itself, and comes back
+when the program has ended.
+
 Standard input is a pseudo-terminal, as a person at the shell has. The emulator is ND100X_EXE (set
 by CTest) or the build/bin/nd100x next to this repository."""
 
@@ -33,10 +37,10 @@ EXE = os.environ.get("ND100X_EXE") or os.path.join(HERE, "..", "build", "bin", "
 ANSWER_SECONDS = 3.0
 
 
-def held_bpun(word):
-    """A tape with one word at 0400 and the action word 1: loaded, P = 0400, not started."""
-    w = struct.pack(">H", word)
-    return b"400/!" + b"\x01\x00" + b"\x00\x01" + w + w + b"\x00\x01"
+def held_bpun(*words):
+    """A tape with the words from 0400 on and the action word 1: loaded, P = 0400, not started."""
+    return (b"400/!" + struct.pack(">HH", 0o400, len(words)) + struct.pack(">%dH" % len(words), *words)
+            + struct.pack(">HH", sum(words) & 0xFFFF, 1))
 
 
 def free_port():
@@ -90,59 +94,96 @@ class Client:
 
 
 class ShellDebugger(unittest.TestCase):
+    def held(self, *words):
+        """Start the shell, hold the program at its start and attach a client."""
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        os.mkdir(os.path.join(root.name, "SYSTEM"))
+        with open(os.path.join(root.name, "HELD.BPUN"), "wb") as f:
+            f.write(held_bpun(*words))
+        self.out_path = os.path.join(root.name, "out.txt")
+        port = free_port()
+        self.master, slave = pty.openpty()
+        self.addCleanup(os.close, self.master)
+        with open(self.out_path, "wb") as out:
+            self.p = subprocess.Popen([os.path.abspath(EXE), "--shell", "--nd100-root=.", "--debugger",
+                                       "--debugger-no-pause", "--port=%d" % port],
+                                      stdin=slave, stdout=out, stderr=out, cwd=root.name,
+                                      start_new_session=True)
+        os.close(slave)
+        self.addCleanup(self.end)
+        self.wait_for("Type 'HELP'")
+        os.write(self.master, b"RUN-PROGRAM HELD\r")
+        self.wait_for("CPU held")
+        self.c = Client(port, self.p)
+        self.addCleanup(self.c.close)
+        for command, arguments in (("initialize", {"adapterID": "nd100"}), ("attach", {}),
+                                   ("configurationDone", {})):
+            self.ask(command, **arguments)
+
+    def end(self):
+        if self.p.poll() is None:
+            self.p.kill()
+            self.p.wait()
+
+    def text(self):
+        with open(self.out_path, "rb") as f:
+            return f.read().decode("latin-1")
+
+    def wait_for(self, what, times=1):
+        limit = time.time() + 30
+        while self.text().count(what) < times and time.time() < limit and self.p.poll() is None:
+            time.sleep(0.05)
+        self.assertGreaterEqual(self.text().count(what), times, self.text())
+
+    def ask(self, command, **arguments):
+        seconds, m = self.c.ask(command, **arguments)
+        self.assertIsNotNone(m, "%s: no answer\n%s" % (command, self.text()))
+        self.assertTrue(m["success"], "%s: %r\n%s" % (command, m, self.text()))
+        self.assertLess(seconds, ANSWER_SECONDS, "%s took %.1f s" % (command, seconds))
+        return m
+
+    def register(self, name):
+        return self.ask("evaluate", expression=name, context="watch")["body"]["result"]
+
+    def leave(self):
+        """The shell takes a line once the debugger has let go, and ends."""
+        self.c.ask("disconnect", terminateDebuggee=False)
+        os.write(self.master, b"EXIT\r")
+        self.p.wait(30)
+        self.assertEqual(self.p.returncode, 0, self.text())
+
     def test_requests_at_the_prompt_after_a_held_program(self):
-        with tempfile.TemporaryDirectory() as root:
-            os.mkdir(os.path.join(root, "SYSTEM"))
-            with open(os.path.join(root, "HELD.BPUN"), "wb") as f:
-                f.write(held_bpun(0o124000))  # JMP *
-            out_path = os.path.join(root, "out.txt")
-            port = free_port()
-            master, slave = pty.openpty()
-            with open(out_path, "wb") as out:
-                p = subprocess.Popen([os.path.abspath(EXE), "--shell", "--nd100-root=.", "--debugger",
-                                      "--debugger-no-pause", "--port=%d" % port],
-                                     stdin=slave, stdout=out, stderr=out, cwd=root, start_new_session=True)
+        self.held(0o124000)  # JMP *
+        m = self.ask("readMemory", memoryReference="0400", count=2)
+        # the word RUN-PROGRAM put at 0400 (JMP * = 124000B), as bytes high first
+        self.assertEqual(m["body"]["data"], "qAA=", m)
+        self.leave()
 
-            def text():
-                with open(out_path, "rb") as f:
-                    return f.read().decode("latin-1")
+    def test_continue_starts_the_held_program(self):
+        self.held(0o170407, 0o153000)  # SAA 7; MON 0, the program's end
+        prompts = self.text().count("@")
+        self.ask("continue", threadId=1)
+        self.wait_for("@", prompts + 1)  # the program has ended: the prompt is back
+        self.leave()
 
-            def wait_for(what):
-                limit = time.time() + 30
-                while what not in text() and time.time() < limit and p.poll() is None:
-                    time.sleep(0.05)
-                self.assertIn(what, text())
+    def test_step_in_the_held_program(self):
+        self.held(0o170407, 0o170410, 0o124000)  # SAA 7; SAA 10; JMP *
+        self.ask("stepIn", threadId=1)
+        limit = time.time() + 5
+        while "000401" not in self.register("PC") and time.time() < limit:
+            time.sleep(0.05)
+        self.assertIn("000401", self.register("PC"))
+        self.assertIn("000007", self.register("A"))
 
-            c = None
-            try:
-                wait_for("Type 'HELP'")
-                os.write(master, b"RUN-PROGRAM HELD\r")
-                wait_for("CPU held")
-                c = Client(port, p)
-                for command, arguments in (("initialize", {"adapterID": "nd100"}), ("attach", {}),
-                                           ("configurationDone", {}),
-                                           ("readMemory", {"memoryReference": "0400", "count": 2})):
-                    seconds, m = c.ask(command, **arguments)
-                    self.assertIsNotNone(m, "%s: no answer\n%s" % (command, text()))
-                    self.assertTrue(m["success"], "%s: %r\n%s" % (command, m, text()))
-                    self.assertLess(seconds, ANSWER_SECONDS, "%s took %.1f s" % (command, seconds))
-                # the word RUN-PROGRAM put at 0400 (JMP * = 124000B), as bytes high first
-                self.assertEqual(m["body"]["data"], "qAA=", m)
-                # the shell still takes a line once the debugger has let go
-                c.ask("disconnect", terminateDebuggee=False)
-                c.close()
-                c = None
-                os.write(master, b"EXIT\r")
-                p.wait(30)
-            finally:
-                if c is not None:
-                    c.close()
-                if p.poll() is None:
-                    p.kill()
-                    p.wait()
-                os.close(master)
-                os.close(slave)
-            self.assertEqual(p.returncode, 0, text())
+    def test_continue_with_no_program_is_refused(self):
+        self.held(0o153000)  # MON 0
+        prompts = self.text().count("@")
+        self.ask("continue", threadId=1)
+        self.wait_for("@", prompts + 1)
+        _, m = self.c.ask("continue", threadId=1)
+        self.assertFalse(m["success"], m)
+        self.leave()
 
 
 if __name__ == "__main__":

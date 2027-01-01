@@ -1890,6 +1890,24 @@ void cpu_debugger_wait_end(const volatile int *stop_flag)
 #endif
 }
 
+void cpu_set_start_held(bool held)
+{
+#ifdef WITH_DEBUGGER
+    nd_atomic_store_bool(&ND100_CPU->start_held, held);
+#else
+    (void)held;
+#endif
+}
+
+bool cpu_start_is_held(void)
+{
+#ifdef WITH_DEBUGGER
+    return nd_atomic_load_bool(&ND100_CPU->start_held);
+#else
+    return false;
+#endif
+}
+
 bool cpu_debugger_in_wait(void)
 {
 #ifdef WITH_DEBUGGER

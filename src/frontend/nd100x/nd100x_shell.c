@@ -493,6 +493,7 @@ static int load_program_path(const char *filepath)
 
     printf("Loading %s...\n", filepath);
 
+    cpu_set_start_held(false); /* the load replaces the program that was held */
     Nd100Loaded ld;
     const Nd100LoadResult lr = nd100_run_load(filepath, true, &ld, why, sizeof why);
     if (lr == ND100_LOAD_FAILED)
@@ -537,6 +538,7 @@ static int load_program_path(const char *filepath)
         printf("Loaded. Action=%s (non-autostart): P set to %s, CPU held.\n",
                shell_word(act, sizeof act, ld.action), shell_word(at, sizeof at, ld.start));
         printf("Use the debugger to run it, or load an autostart image.\n");
+        cpu_set_start_held(true);
         return 0;
     }
 
@@ -824,6 +826,16 @@ static bool stop_asked(void)
     return s_stop && *s_stop;
 }
 
+/* The shell waits for a command line (read_line). Not so at a password question: a command is
+ * being carried out then, and the program waits until it is done. */
+static bool s_at_prompt;
+
+/* The debugger has started the program RUN-PROGRAM holds at its start ("continue" or a step). */
+static bool held_program_started(void)
+{
+    return s_at_prompt && cpu_start_is_held() && cpu_get_run_mode() == CPU_RUNNING;
+}
+
 /* The 7-bit bytes of a typed line as the terminal driver takes them (52B, capital letters). */
 static void typed_line(char *line)
 {
@@ -834,13 +846,13 @@ static void typed_line(char *line)
     }
 }
 
-/* Waits until standard input can be read, or the host's stop flag is set (false). Looked at ten
- * times a second: the signal may have come just before the wait, or to another thread. */
+/* Waits until standard input can be read (true), or the host's stop flag is set or the debugger
+ * starts the held program (false). Looked at ten times a second: the signal may have come just before the wait, or to another thread. */
 static bool wait_for_input(void)
 {
 #ifndef _WIN32
     struct pollfd pfd = {.fd = STDIN_FILENO, .events = POLLIN};
-    while (!stop_asked())
+    while (!stop_asked() && !held_program_started())
     {
         const int got = poll(&pfd, 1, 100);
         if (got > 0 || (got < 0 && errno != EINTR))
@@ -853,11 +865,11 @@ static bool wait_for_input(void)
 #endif
     }
 #endif
-    return !stop_asked();
+    return !stop_asked() && !held_program_started();
 }
 
 #ifdef HAVE_READLINE
-/* readline's next key; EOF at the end of the input and when the host asks for the end. */
+/* readline's next key; EOF at the end of the input and when the wait ends without one. */
 static int next_key(FILE *in)
 {
     while (wait_for_input())
@@ -936,7 +948,7 @@ static char *read_typed_line(const char *prompt)
     }
     rl_getc_function = next_key;
     char *const line = readline(prompt);
-    if (line && stop_asked())
+    if (line && (stop_asked() || held_program_started()))
     {
         free(line); /* half typed */
         return NULL;
@@ -977,10 +989,14 @@ static char *read_typed_line(const char *prompt)
  * (cpu_debugger_wait_begin). Before, a debugger request waited for a grant only machine_run gives,
  * and attach, configurationDone and readMemory failed after 10 s each (tests/test_shell_debugger.py).
  * The line is carried out only when the debugger has let go of the CPU (cpu_debugger_wait_end).
+ * NULL also when the debugger has started the held program (held_program_started): a line that was
+ * half typed is dropped. On Windows the wait for a key cannot be ended, so the program starts
+ * when the next line has been typed.
  */
 static char *read_line(const char *prompt)
 {
     cpu_debugger_wait_begin();
+    s_at_prompt = true;
     char *const line = read_typed_line(prompt);
     cpu_debugger_wait_end(s_stop);
     return line;
@@ -1155,6 +1171,7 @@ int nd100x_shell_run(const char *nd100_root, const char *script_path)
 
 int nd100x_shell_continue(void)
 {
+    cpu_set_start_held(false); /* the program has run */
     return shell_loop(s_root, NULL);
 }
 
@@ -1195,6 +1212,16 @@ static int shell_loop(const char *nd100_root, const char *script_path)
     while (1)
     {
         char *line = stop_asked() ? NULL : read_line(SHELL_PROMPT);
+        const bool started = held_program_started();
+        s_at_prompt = false;
+        if (started && !stop_asked())
+        {
+#ifdef HAVE_READLINE
+            free(line);
+#endif
+            printf("\nStarted by the debugger - handing control to the ND-100...\n\n");
+            return SHELL_RESULT_RUN;
+        }
         if (!line)
         {
             printf("\n");

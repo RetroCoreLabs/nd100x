@@ -1347,6 +1347,24 @@ void cpu_debugger_wait_end(const volatile int *stop_flag);
 bool cpu_debugger_in_wait(void);
 
 /**
+ * @brief Say that a program is loaded and held at its start, or that it is not any more.
+ *
+ * Set by the shell for a :BPUN that does not start by itself. The debugger's "continue" and steps
+ * start such a program by setting the run mode; the shell, waiting at its prompt, sees that and
+ * runs it. A program that has ended also leaves the CPU stopped, and must not start again.
+ *
+ * @param held true: a program is held at its start
+ */
+void cpu_set_start_held(bool held);
+
+/**
+ * @brief Tell if a program is loaded and held at its start (cpu_set_start_held).
+ *
+ * @return true when one is; always false without the debugger
+ */
+bool cpu_start_is_held(void);
+
+/**
  * @brief Give the debugger functions the CPU calls (NULL: none); see CpuDebuggerHooks.
  */
 void cpu_set_debugger_hooks(const CpuDebuggerHooks *hooks);
@@ -2697,6 +2715,7 @@ typedef struct Nd100Cpu
     NdAtomicInt    debugger_attached;        /* ND100X_CPU_LOCAL: the debugger is attached to this CPU */
     NdAtomicInt    debugger_in_wait;         /* the CPU thread waits in a monitor call (cpu_debugger_wait_begin) */
     uint32_t       debugger_poll;            /* instructions since the last look for a pause request */
+    NdAtomicInt start_held;    /* a program is held at its start (cpu_set_start_held) */
     const uint8_t *pages_here; /* a dump: a bit for every physical page of 1024 words it holds; NULL: all */
 } Nd100Cpu;
 

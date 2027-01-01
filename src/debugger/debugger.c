@@ -1437,10 +1437,17 @@ static int cmd_check_cpu_events(DAPServer *server)
     return 0;
 }
 
+/* The CPU is stopped and no program waits at its start: "continue" and the steps are refused. */
+static bool nothing_to_start(void)
+{
+    return cpu_get_run_mode() == CPU_STOPPED && !cpu_start_is_held();
+}
+
 static void ensure_cpu_running(void)
 {
     CPURunMode run_mode = cpu_get_run_mode();
-    if ((run_mode == CPU_PAUSED) || (run_mode == CPU_BREAKPOINT))
+    // CPU_STOPPED: a program the shell holds at its start (nothing_to_start has looked)
+    if ((run_mode == CPU_PAUSED) || (run_mode == CPU_BREAKPOINT) || (run_mode == CPU_STOPPED))
     {
         // CPU is paused, so we need to resume it
         cpu_set_run_mode(CPU_RUNNING);
@@ -1709,6 +1716,10 @@ int debugger_step_cpu(DAPServer *server, StepType step_type)
     if (!server)
     {
         return -1;
+    }
+    if (nothing_to_start())
+    {
+        return dap_server_refuse(server, "No program is loaded that can run");
     }
     s_line_step.active = false;
     if ((step_type == STEP_OVER || step_type == STEP_IN) &&
@@ -2248,8 +2259,17 @@ static int cmd_continue(DAPServer *server)
         cpu_set_run_mode(CPU_RUNNING);
         return 0;
     }
+    if (nothing_to_start())
+    {
+        return dap_server_refuse(server, "No program is loaded that can run");
+    }
+    if (run_mode == CPU_STOPPED)
+    {
+        cpu_set_run_mode(CPU_RUNNING); // the shell sees it at its prompt and runs the program
+        return 0;
+    }
 
-    return 1; // Error
+    return 1; // it runs already
 }
 
 /**
@@ -5991,6 +6011,10 @@ static int cmd_disconnect(DAPServer *server)
     {
         // Kill your process/emulator/thread safely
         cpu_set_run_mode(CPU_SHUTDOWN);
+    }
+    else if (cpu_get_run_mode() == CPU_STOPPED && cpu_start_is_held())
+    {
+        // A program the shell holds at its start was not started by this client: it stays held.
     }
     else
     {

@@ -142,6 +142,19 @@ data breakpoint `dataId` prefixes:
 - `D:ADDR` — D-space only (data access / `UseAPT=true`)
 - optional `@PIL` suffix — fire only on a specific interrupt level, e.g. `I:135140@1`
 
+### Memory that cannot be read at a breakpoint
+
+A breakpoint stops before its instruction is fetched. Under SINTRAN the page may not have been
+read in from the disc yet: a memory read at the address then gives no data, and the disassembly
+shows `?????? <unreadable>`. Continue to the next stop at the address, when the page is there.
+
+### A program the shell holds at its start
+
+`RUN-PROGRAM` of a `:BPUN` that does not start by itself loads it and stays at the prompt ("CPU
+held"). Attach the debugger, set registers and breakpoints, and give continue or a step: the
+program runs, and the prompt comes back when it has ended. On Windows, press Enter at the prompt
+after the continue.
+
 ### The dump of an ended program
 
 ```bash
