@@ -165,6 +165,7 @@ typedef enum
     FLOPPY_ERR_SECTOR_NOT_FOUND = 6,
     FLOPPY_ERR_TRACK_NOT_FOUND = 7,
     FORMAT_NOT_FOUND = 8, // oct 10
+    FLOPPY_ERR_CANNOT_FORMAT = 9, // oct 11: diskette defect, impossible to format
     /*
 
         DISKETTE DEFECT (IMPOSSIBLE TO FORMAT) = oct 11

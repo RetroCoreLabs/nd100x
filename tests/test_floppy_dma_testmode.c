@@ -152,12 +152,27 @@ static int fake_write(Device *dev, const uint8_t *buffer, size_t size, uint32_t 
     return (int)size;
 }
 
+static bool fake_protected; /* the write protect tab of the diskette in unit 0 */
+
 static int fake_info(Device *dev, size_t *image_size, bool *is_write_protected, int unit)
 {
     (void)dev;
     *image_size = (unit == 0) ? IMAGE_BYTES : 0;
-    *is_write_protected = false;
+    *is_write_protected = fake_protected;
     return 0;
+}
+
+/* Are the image bytes [from, from + count) all `value`? */
+static bool image_is(uint32_t from, uint32_t count, uint8_t value)
+{
+    for (uint32_t k = from; k < from + count; k++)
+    {
+        if (fake_image[k] != value)
+        {
+            return false;
+        }
+    }
+    return true;
 }
 
 /* ---------------- tiny assert harness ----------------------------------- */
@@ -212,12 +227,13 @@ static void run_test(Device *dev, int test, uint8_t poh, uint16_t pom_pol)
 #define ST_RFT 0x0008    /* bit 3: ready for transfer */
 #define ST_OR 0x0010     /* bit 4: OR of errors */
 
-/* Build a command block at cb_addr and run a normal floppy command (bit 8 only).
- * Format 3 = 1024 bytes/sector, bit 2 = double sided. */
-static void run_command(Device *dev, uint32_t cb_addr, uint16_t command, uint16_t disk_address,
-                        uint16_t mem_address, uint16_t sector_count)
+/* Build a command block at cb_addr and run a normal floppy command (bit 8 only), with the
+ * format field (command word bits 8-11) given: bits 0-1 sector size, bit 2 double sided,
+ * bit 3 double density. */
+static void run_command_format(Device *dev, uint32_t cb_addr, uint16_t command, uint16_t format,
+                               uint16_t disk_address, uint16_t mem_address, uint16_t sector_count)
 {
-    fake_mem[cb_addr + 0] = (uint16_t)(command | (0x7 << 8)); /* format 7: 1024 B/s, DS */
+    fake_mem[cb_addr + 0] = (uint16_t)(command | (format << 8));
     fake_mem[cb_addr + 1] = disk_address;
     fake_mem[cb_addr + 2] = 0;
     fake_mem[cb_addr + 3] = mem_address;
@@ -229,6 +245,13 @@ static void run_command(Device *dev, uint32_t cb_addr, uint16_t command, uint16_
     dev->Write(dev, dev->startAddress + FLOPPY_DMA_LOAD_POINTER_LO, (uint16_t)cb_addr);
     dev->Write(dev, dev->startAddress + FLOPPY_DMA_LOAD_CONTROL, CW_EXECUTE);
     dev->Tick(dev);
+}
+
+/* The same with format 7: 1024 bytes/sector, double sided. */
+static void run_command(Device *dev, uint32_t cb_addr, uint16_t command, uint16_t disk_address,
+                        uint16_t mem_address, uint16_t sector_count)
+{
+    run_command_format(dev, cb_addr, command, 0x7, disk_address, mem_address, sector_count);
 }
 
 /* Error code from status word 1 (command block +6), bits 9-14. */
@@ -639,6 +662,46 @@ int main(void)
         run_test(dev, 8, 0x00, 0x0071);
         CHECK(data_out(dev) == 0 && (status(dev) & ST_RFT) != 0, "T8: no Z80 ports -> DLO 0");
     }
+
+    /* --- 16. FORMAT TRACK and FORMAT FLOPPY write the diskette: every sector gets the
+       card's filling, E5H in single density and 40H in double (ROM 12B4H, 12E9H). --- */
+    for (uint32_t k = 0; k < IMAGE_BYTES; k++)
+    {
+        fake_image[k] = (uint8_t)(k * 7 + 3);
+    }
+    /* Logical 611 is in track 38, side 0: sectors 608 to 615. Format 7 is single density. */
+    run_command(dev, cb, FLOPPY_FUNC_FORMAT_TRACK, 611, 0, 1);
+    CHECK(error_code(cb) == 0, "FORMAT TRACK: no error");
+    CHECK(image_is(608 * 1024, 8 * 1024, 0xE5), "FORMAT TRACK in single density: the whole track is E5H");
+    CHECK(fake_image[608 * 1024 - 1] == (uint8_t)((608 * 1024 - 1) * 7 + 3) &&
+              fake_image[616 * 1024] == (uint8_t)(616 * 1024 * 7 + 3),
+          "FORMAT TRACK leaves the tracks beside it alone");
+    run_command_format(dev, cb, FLOPPY_FUNC_FORMAT_TRACK, 017, 616, 0, 1);
+    CHECK(error_code(cb) == 0 && image_is(616 * 1024, 8 * 1024, 0x40),
+          "FORMAT TRACK in double density: the whole track is 40H");
+    run_command(dev, cb, FLOPPY_FUNC_FORMAT_TRACK, 1232, 0, 1); /* track 77 */
+    CHECK(error_code(cb) == FLOPPY_ERR_TRACK_OUT_OF_RANGE, "FORMAT TRACK at track 77: error 030");
+
+    /* Another sector size than the image file has room for: the file would be another
+       diskette the next time it is opened, so it ends as a diskette that cannot be formatted. */
+    run_command_format(dev, cb, FLOPPY_FUNC_FORMAT_FLOPPY, 0, 0, 0, 0);
+    CHECK(error_code(cb) == FLOPPY_ERR_CANNOT_FORMAT, "FORMAT FLOPPY to 512 bytes, one side: error 011");
+    CHECK(fake_image[0] == 3 && image_is(608 * 1024, 8 * 1024, 0xE5), "and nothing is written");
+
+    fake_protected = true;
+    run_command_format(dev, cb, FLOPPY_FUNC_FORMAT_FLOPPY, 017, 0, 0, 0);
+    CHECK(error_code(cb) == WRITE_PROTECTED, "FORMAT FLOPPY of a write protected diskette: error 016");
+    run_command_format(dev, cb, FLOPPY_FUNC_FORMAT_TRACK, 017, 0, 0, 1);
+    CHECK(error_code(cb) == WRITE_PROTECTED, "FORMAT TRACK of a write protected diskette: error 016");
+    CHECK(fake_image[0] == 3, "and nothing is written");
+    fake_protected = false;
+
+    run_command_format(dev, cb, FLOPPY_FUNC_FORMAT_FLOPPY, 017, 0, 0, 0);
+    CHECK(error_code(cb) == 0, "FORMAT FLOPPY: no error");
+    CHECK(image_is(0, IMAGE_BYTES, 0x40), "FORMAT FLOPPY in double density: 77 tracks, both sides, all 40H");
+    run_command_format(dev, cb, FLOPPY_FUNC_READ_DATA, 017, 1231, 0x4000, 1);
+    CHECK(error_code(cb) == 0 && fake_mem[0x4000] == 0x4040 && fake_mem[0x4000 + 511] == 0x4040,
+          "the last sector reads back as the filling");
 
     if (dev->Destroy)
     {

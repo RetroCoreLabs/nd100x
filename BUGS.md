@@ -365,7 +365,8 @@ with LOKI's controller in the same emulator (`nd100x_loki_discs`) it provokes al
 | Sector size or density other than the diskette's | error 12, the diskette's format in status 2 (0E9CH, 1E97H) | read as asked |
 | Formats 3, 7, 12, 16 (octal) | error 13 (0A8DH) | accepted |
 | Deleted records: write deleted, write EOF, find EOF | marked on the diskette; a plain read of one ends with error 17 (0EC1H) | acknowledged, nothing done |
-| Format floppy, format track, copy floppy | done; filled with 40H, in single density E5H (12B4H, 12E9H) | acknowledged, nothing done |
+| Format floppy, format track | done; filled with 40H, in single density E5H (12B4H, 12E9H) | done the same way. A format with another sector size or number of sides than the image file has ends as error 11: the file is known by its size, so it would be another diskette the next time it is opened |
+| Copy floppy | done (1468H) | acknowledged, nothing done |
 | Identify (70 octal) | not in the command table (0AF9H): error 43 | OK |
 | Sectors on a track | 26 of 128 bytes, 15 of 256, 8 of 512 in single density; 26, 15, 8 of 256, 512, 1024 in double (0B1BH) | 26 for all under 512 bytes |
 | CRC error in a read | tried five times, the transfer goes on, error 5 at the end (0ED9H, 0BBEH) | stops |

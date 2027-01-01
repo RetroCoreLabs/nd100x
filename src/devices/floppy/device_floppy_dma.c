@@ -51,6 +51,8 @@ static uint32_t sectors_per_track(uint32_t bytes_pr_sector);
 static void damage_clear(FloppyDMAData *data, uint8_t unit, uint32_t first, uint32_t count,
                          uint32_t bytes_pr_sector, bool double_sided);
 static void damage_clear_unit(FloppyDMAData *data, uint8_t unit);
+static uint8_t format_sectors(Device *self, FloppyDMAData *data, bool whole, uint32_t format,
+                              uint32_t bytes_pr_sector, bool double_sided);
 
 /// <summary>
 /// Floppy Disk Controller - 3112
@@ -652,6 +654,76 @@ static void logical_to_physical(uint32_t logical, uint32_t bytes_pr_sector, bool
     *sector = (uint8_t)(logical % spt + 1);
     *side = double_sided ? (uint8_t)(q & 1) : 0;
     *track = (uint8_t)(double_sided ? (q >> 1) : q);
+}
+
+/*
+ * Format floppy and format track, as the card's program does them (ROM 12B4H, 12E9H): every
+ * sector of the diskette (tracks 0 to 76, 10D9H-1111H), or of the one track that holds the
+ * command's disk address, is written with the card's filling: E5H in single density, 40H in
+ * double (format bit 3). The sectors are written to the image file through the write callback.
+ *
+ * An image file is known by its size (see the read format command), so a format with another
+ * sector size or number of sides would make the file another diskette the next time it is
+ * opened. Such a format ends as error 11 octal, a diskette that cannot be formatted, and
+ * writes nothing. A file of another size than the two ND formats is formatted as asked.
+ *
+ * Returns the error code for status word 1 (FLOPPY_ERR_OK when every sector is written).
+ */
+static uint8_t format_sectors(Device *self, FloppyDMAData *data, bool whole, uint32_t format,
+                              uint32_t bytes_pr_sector, bool double_sided)
+{
+    if (data->diskFileSize == 0 || !self->blockCallbacks.writeFunc)
+    {
+        return DRIVE_NOT_READY;
+    }
+    if (data->readOnly)
+    {
+        return WRITE_PROTECTED;
+    }
+
+    bool known = false;
+    uint32_t media_bytes_pr_sector = 0;
+    bool media_double_sided = false;
+    if (data->diskFileSize == 315392)
+    {
+        known = true;
+        media_bytes_pr_sector = 512;
+    }
+    else if (data->diskFileSize >= 1261568)
+    {
+        known = true;
+        media_bytes_pr_sector = 1024;
+        media_double_sided = true;
+    }
+    if (known && (bytes_pr_sector != media_bytes_pr_sector || double_sided != media_double_sided))
+    {
+        return FLOPPY_ERR_CANNOT_FORMAT;
+    }
+
+    const uint32_t spt = sectors_per_track(bytes_pr_sector);
+    const uint32_t tracks = whole ? 77u * (double_sided ? 2u : 1u) : 1u;
+    uint32_t first = whole ? 0u : data->commandBlock.fields.diskAddress;
+    first -= first % spt;
+
+    uint8_t *track = (uint8_t *)malloc((size_t)spt * bytes_pr_sector);
+    if (!track)
+    {
+        return RAM_ERROR;
+    }
+    memset(track, (format & 0x8u) ? 0x40 : 0xE5, (size_t)spt * bytes_pr_sector);
+
+    uint8_t error = FLOPPY_ERR_OK;
+    for (uint32_t t = 0; t < tracks; t++)
+    {
+        int written = self->blockCallbacks.writeFunc(self, track, spt, first + t * spt, data->drive);
+        if (written < 0 || (uint32_t)written != spt)
+        {
+            error = FLOPPY_ERR_CANNOT_FORMAT;
+            break;
+        }
+    }
+    free(track);
+    return error;
 }
 
 // First logical sector in [first, first + count) of this unit that carries a damage mark,
@@ -1468,7 +1540,15 @@ static void execute_floppy_go(Device *self)
 
     case FLOPPY_FUNC_FORMAT_FLOPPY:
         LOG(LOG_CAT_FLOPPY, LOG_DEBUG, "Starting FormatFloppy on drive position %d\r\n", position);
-        damage_clear_unit(data, data->drive); // a format rewrites every sector (marks only)
+        data->status1.bits.errorCode =
+            track_out_of_range ? FLOPPY_ERR_TRACK_OUT_OF_RANGE
+                               : format_sectors(self, data, true,
+                                                (data->commandBlock.fields.commandWord >> 8) & 0xFu,
+                                                bytes_pr_sector, double_sided);
+        if (data->status1.bits.errorCode == FLOPPY_ERR_OK)
+        {
+            damage_clear_unit(data, data->drive); // every sector is rewritten: the marks go
+        }
         dev_queue_io_delay(self, IODELAY_FLOPPY, (IODelayedCallback)read_end, data->drive,
                            self->interruptLevel);
         break;
@@ -1541,8 +1621,16 @@ static void execute_floppy_go(Device *self)
         // The disk address is the logical address of the track's first sector; the track is
         // rewritten, so its test 16-18 marks go (TPE PROVOKE-ERRORS repairs its test track
         // this way after a provoked CRC error).
-        damage_clear(data, data->drive, data->commandBlock.fields.diskAddress,
-                     sectors_per_track(bytes_pr_sector), bytes_pr_sector, double_sided);
+        data->status1.bits.errorCode =
+            track_out_of_range ? FLOPPY_ERR_TRACK_OUT_OF_RANGE
+                               : format_sectors(self, data, false,
+                                                (data->commandBlock.fields.commandWord >> 8) & 0xFu,
+                                                bytes_pr_sector, double_sided);
+        if (data->status1.bits.errorCode == FLOPPY_ERR_OK)
+        {
+            damage_clear(data, data->drive, data->commandBlock.fields.diskAddress,
+                         sectors_per_track(bytes_pr_sector), bytes_pr_sector, double_sided);
+        }
         dev_queue_io_delay(self, IODELAY_FLOPPY, (IODelayedCallback)read_end, data->drive,
                            self->interruptLevel);
         break;
