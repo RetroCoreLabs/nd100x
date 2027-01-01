@@ -1,3 +1,4 @@
+<!-- front -->
 # nd100x
 
 [![Build & Release](https://github.com/RetroCoreLabs/nd100x/actions/workflows/build-release.yml/badge.svg)](https://github.com/RetroCoreLabs/nd100x/actions/workflows/build-release.yml)
@@ -5,21 +6,89 @@
 [![Latest Release](https://img.shields.io/github/v/release/RetroCoreLabs/nd100x?include_prereleases&sort=semver)](https://github.com/RetroCoreLabs/nd100x/releases/latest)
 ![Platforms](https://img.shields.io/badge/platforms-Linux%20%7C%20Windows%20%7C%20macOS%20%7C%20RISC--V%20%7C%20WebAssembly-blue)
 
-ND-100/CX minicomputer emulator written in C. Full CPU emulation with MMS1/MMS2 memory management, SMD, Winchester, SCSI and floppy disk controllers, HDLC networking, DAP debugger, telnet server, and a glassmorphism browser UI via WebAssembly.
+**Run a Norsk Data ND-100, a Norwegian minicomputer from the 1970s, on your own PC or in a web page.**
 
-For more information about the ND-100 series of minicomputers: <https://www.ndwiki.org/wiki/ND-100>
+<a href="https://retrocorelabs.github.io/nd100x"><img src="docs/images/readme/button-try.svg" alt="Try it in your browser" height="42"></a> <a href="https://github.com/RetroCoreLabs/nd100x/releases/latest"><img src="docs/images/readme/button-download-plain.svg" alt="Download" height="42"></a> <a href="#get-started"><img src="docs/images/readme/button-get-started.svg" alt="Get started" height="42"></a>
+<!-- /front -->
 
-[Try it online](#try-it-in-your-browser) · [Quick start](#quick-start) · [Status](#status) · [ND-500(0)](#nd-5000-support) · [Building](#building-the-project) · [Releases](#releases-github-actions) · [About the ND-100](#about-the-nd-100)
+One session in an emulated ND-100 with an ND-5000 beside it: SINTRAN III starts, and the editors, the word processor, the charts and the
+drawings of the time are all at work.
 
-## Try it in your browser
+![A tour: SINTRAN III starts, PED edits a command file, LED shows a PLANC program and its help, S3-CONFIG shows the system settings, NOTIS-WP edits a letter, NOTIS-BG draws two charts, and NOTIS-DRAW shows its symbols.](docs/images/readme/tour.gif)
 
-Run the emulator directly at **<https://retrocorelabs.github.io/nd100x>** — no download or install required. WebAssembly build with full terminal, debugger, and SINTRAN OS inspection tools.
+## Why
 
-## Quick start
+Few ND-100 machines still run, and their disks and manuals are spread around the world. nd100x lets anybody start one. It follows the
+hardware closely enough to run the original operating systems and programs unchanged.
 
-**Pre-built binaries** for Linux (x64, arm64), Windows (x64), macOS (arm64), and RISC-V (Milk-V Duo, musl) are on the [Releases page](../../releases).
+## What you can do
 
-**Build from source on Linux:**
+### Use the original programs
+
+| ![A bar chart of car sales drawn by NOTIS-BG.](docs/images/readme/notis-bg.png) | ![The symbols of NOTIS-DRAW, from a butterfly to a terminal.](docs/images/readme/notis-draw.png) | ![A letter about California in NOTIS-WP.](docs/images/readme/notis-wp.png) |
+|---|---|---|
+| NOTIS-BG, business charts | NOTIS-DRAW, drawings | NOTIS-WP, word processing |
+| ![A command file in the editor PED.](docs/images/readme/ped.png) | ![A PLANC program in the editor LED.](docs/images/readme/led.png) | ![The settings of SINTRAN III in S3-CONFIG.](docs/images/readme/s3-config.png) |
+| PED, the editor of the ND-100 | LED, the editor of the ND-5000 | S3-CONFIG, the system settings |
+
+PED and S3-CONFIG are on the disk you get below, and LED is on the disk for [the ND-5000](docs/nd5000.md). NOTIS-WP is on floppies in the
+F12 menu. NOTIS-BG and NOTIS-DRAW are not among the downloads.
+
+### Write a program
+
+A four-line BASIC program draws a curve:
+
+![A user logs in as SYSTEM, types a short BASIC program, and it prints a curve of stars.](docs/images/readme/start.gif)
+
+### Use it in a web page
+
+No download or install required: the WebAssembly build has the full terminal, a debugger, and SINTRAN OS inspection tools.
+
+![nd100x in a web page: the terminal window lists the files of user SYSTEM.](docs/images/readme/main.png)
+
+### Run it on a PC or on a very small computer
+
+It runs on Windows, Linux and macOS, on a Raspberry Pi with a screen, and on a Milk-V Duo, a RISC-V board the size of a stick of gum.
+
+| ![SINTRAN III on a small screen connected to a Raspberry Pi 3B.](docs/images/raspberry-pi-3b.png) | ![A Milk-V Duo board with its USB cable.](docs/images/milk-v-duo.png) |
+|---|---|
+| Raspberry Pi 3B | Milk-V Duo |
+
+### Insert the original floppies
+
+Press F12, search among more than 1,100 Norsk Data floppies, and insert one while the machine runs. This one holds games, and
+[Dungeon](docs/user-guide.md#play-dungeon-from-a-floppy) from 1984 is one of them:
+
+![The F12 menu: a search for games finds a floppy, it is inserted, and the game Dungeon starts from it.](docs/images/readme/floppy.gif)
+
+### And more
+
+- **Other systems:** NORD TSS from 1973, and 2.11BSD Unix.
+- **ND-500 programs:** put [an ND-5000 processor beside the ND-100](docs/nd5000.md).
+- **Several users:** let others log in [over telnet](docs/user-guide.md#telnet-server-native).
+- **Single programs:** run one from [the command line](docs/user-guide.md#interactive-shell), without starting an operating system.
+- **Your own programs:** [assemble them](docs/user-guide.md#assembling-your-own-programs), and debug them step by step.
+
+## Get started
+
+**In your browser:** open [nd100x](https://retrocorelabs.github.io/nd100x), press Esc when SINTRAN III is running, type `SYSTEM` and press Enter twice.
+There is no password.
+
+**On your PC:**
+
+1. **Download the program** from the [Releases page](https://github.com/RetroCoreLabs/nd100x/releases/latest) and unpack it. There are pre-built binaries for Linux (x64, arm64), Windows (x64),
+   macOS (arm64), and RISC-V (Milk-V Duo, musl).
+2. **Get a disk:** [SMD0.IMG.bz2](https://github.com/RetroCoreLabs/nd100x/raw/main/images/SMD0.IMG.bz2), 5.4 MB. Unpack it and put `SMD0.IMG` beside the program.
+3. **Start it,** and log in as above:
+
+   ```
+   nd100x --boot=smd
+   ```
+
+Now try `LIST-FILES ,,` to see what is on the disk. `STOP-SYSTEM` ends it.
+
+<details>
+<summary>Build it from the source code on Linux</summary>
 
 ```bash
 sudo apt install -y build-essential cmake git libcurl4-openssl-dev libncurses-dev
@@ -29,37 +98,13 @@ make release
 build_release/bin/nd100x --boot=smd
 ```
 
-## Interactive shell
+</details>
 
-Load and run BPUN files directly from the command line without the GUI:
+## How it works
 
-```bash
-# Quick start: load programs from a directory
-./build/bin/nd100x --monitor --nd100-root=/path/to/bpun/files
+![The original software runs on the emulated ND-100 and its devices, and those run on your computer.](docs/images/readme/how-it-works.svg)
 
-# In the shell:
-@ LIST-FILES :PROG,TERMINAL  # SINTRAN III's LIST-FILES: user SYSTEM's :PROG files
-@ RUN-PROGRAM kernel.bpun    # Load and run
-@ SHOW-REGISTERS             # Inspect CPU state
-@ EXIT                       # Leave shell
-```
-
-**Features:**
-- ✅ CLI-driven BPUN loading (no GUI required)
-- ✅ Batch automation via scripts (`--script`)
-- ✅ INI file configuration (`[runtime]` section)
-- ✅ Readline support (history, editing)
-- ✅ Works on headless systems and CI/CD
-
-**Documentation:** See **[SHELL_MODULE.md](docs/SHELL_MODULE.md)** for comprehensive guide, API reference, and examples. Quick-start examples at **[SHELL_EXAMPLES.md](tools/examples/shell/SHELL_EXAMPLES.md)**.
-
-## Origins
-
-This project (nd100x) is a fork of nd100em, started in 2025 by Ronny Hansen.
-It remains under the GNU General Public License (GPL v2 or later).
-
-Based on nd100em version 0.2.4 by Per-Olof Astrom, Roger Abrahamsson, Zdravko Dimitrov, and Goran Axelsson.
-The original project can be found at <https://github.com/tingox/nd100em> and <https://www.ndwiki.org/wiki/ND100_emulator_project>.
+ND-100/CX minicomputer emulator written in C. Full CPU emulation with MMS1/MMS2 memory management, SMD, Winchester, SCSI and floppy disk controllers, HDLC networking, DAP debugger, telnet server, and a glassmorphism browser UI via WebAssembly.
 
 ## Status
 
@@ -70,9 +115,9 @@ The emulator is under active development.
 * Full ND-100/CX instruction set implemented (including BCD opcodes).
 * All test programs validate the CPU, Memory Management and Devices.
 * Boots SINTRAN L from SMD in 6-7 seconds on a modern machine.
-* Optional ND-5000 on the octobus: runs ND-500 `:DOM` and `:PSEG`/`:DSEG` programs under SINTRAN (see [ND-500(0) support](#nd-5000-support)).
+* Optional ND-5000 on the octobus: runs ND-500 `:DOM` and `:PSEG`/`:DSEG` programs under SINTRAN (see [ND-500(0) support](docs/nd5000.md)).
 
-## Improvements
+### Improvements
 
 This project continues from nd100em version 0.2.4 and includes significant enhancements:
 
@@ -102,513 +147,25 @@ This project continues from nd100em version 0.2.4 and includes significant enhan
   * Refactored folder structure
   * Automatic function header generation via [mkptypes](https://github.com/OrangeTide/mkptypes) (by Eric R. Smith)
 
-## Project Goals
-
-* Focus on ND-100 CPU and controllers.
-  * The newer CPU's (ND-110 and ND-120) is mostly hardware/performance improvements, with some new opcodes to support SINTRAN and COBOL running with better performance.
-  * Focus on getting these opcodes into this emulator has very low priority, as SINTRAN doesnt require an ND-110 or ND-120 CPU.
-* Refactor, re-structure and modernize code so its easier to extend
-* Multiple frontends and build targets
-  * Native Linux, Windows and macOS builds
-  * WebAssembly (WASM) Glass UI for running the emulator in the browser
-  * RISC-V cross-compilation
-  * DAP debugger integration for step-by-step debugging
-* Planned
-  * Ethernet device emulation
-  * SCSI CD-ROM and floppy targets (the SCSI hard disk and streamer are implemented)
-
-## Project Structure
-
-The project is organized into several key components:
-
-* `src/cpu/` - CPU emulation implementation
-* `src/devices/` - Device emulation (I/O, peripherals)
-* `src/machine/` - Machine state and main emulation loop
-* `src/ndlib/` - Supporting library functions (loading BPUN and a.out formats++)
-* `src/debugger/` - DAP Debugger supporting functionality
-* `src/frontend/` - User interface and emulator frontend(s)
-* `tools/` - Development and build tools
-* `images/` - Norsk-Data SMD disk, floppy and BPUN files.
-* `build/` - Build output directory
-
-## Building
-
-Full, per-platform build instructions live in **[docs/HOWTO_BUILD.md](docs/HOWTO_BUILD.md)**:
-what to install and how to build on Linux (Debian/Ubuntu, Fedora, Arch, Alpine),
-macOS, the BSDs, Windows (w64devkit or MSYS2), WebAssembly and RISC-V, plus the
-build options and a troubleshooting section.
-
-Quick start on Ubuntu/Debian:
-
-```bash
-sudo apt install -y build-essential cmake git pkg-config libcurl4-openssl-dev libncurses-dev
-git clone https://github.com/RetroCoreLabs/nd100x.git
-cd nd100x && git submodule update --init --recursive
-make release                      # build_release/bin/nd100x
-build_release/bin/nd100x --version
-```
-
-Quick start on Windows: download [w64devkit](https://github.com/skeeto/w64devkit/releases)
-2.7.0 or newer, extract it, set `W64DEVKIT` to the kit folder (or use the default
-location named in `build.bat`), then run `build.bat release` from `cmd.exe` at the
-repository root. The result is `build_release\bin\nd100x.exe`, which needs no DLLs:
-downloads use WinHTTP and the MinGW runtime is linked in. Details, the MSYS2
-alternative and the Windows limitations are in
-[docs/HOWTO_BUILD.md, section 6](docs/HOWTO_BUILD.md#6-windows).
-
-## Glass Web UI
-
-The emulator includes a glassmorphism browser frontend (the "Glass UI") that runs the full ND-100 emulator in your browser. The live version at **<https://retrocorelabs.github.io/nd100x>** has been upgraded to use this layout.
-
-Build and run locally:
-
-```bash
-make wasm-glass-run
-```
-
-Features include draggable/resizable floating windows, authentic Norsk Data TDV-2200/TDV-2215 terminal emulation via RetroTerm (with virtual TDV keyboard, VT100 also supported, xterm.js available by config), a full CPU debugger with breakpoints and disassembly, SINTRAN III operating system inspection tools, a hardware page table viewer, Line Printer and Paper Tape device windows, and 5 switchable color themes.
-
-The Glass UI source lives in `template-glass/` (1 HTML, 2 CSS, 35 JS modules, 1 JSON data file). For the full architecture reference, see [GLASS.md](GLASS.md).
-
-## Gateway Server
-
-The gateway (`tools/nd100-gateway/gateway.js`) bridges the browser-based WASM emulator to local resources that a browser cannot access directly: disk images on the local filesystem, TCP terminal clients (PuTTY, telnet), and HDLC serial links.
-
-```
-Remote terminal (PuTTY/telnet) --TCP--> Gateway --WebSocket--> WASM Worker
-Disk I/O sub-worker            --WebSocket--> Gateway --fs read/write--> local .IMG files
-HDLC TCP client                --TCP--> Gateway --WebSocket--> WASM Worker
-```
-
-All traffic is multiplexed over a single WebSocket connection using a binary frame protocol (first byte = message type). Disk I/O uses block-level read/write requests — full disk images are never transferred over the wire.
-
-```bash
-cd tools/nd100-gateway
-npm install
-node gateway.js --static ../../build_wasm_glass/bin --verbose
-```
-
-Configuration is in `tools/nd100-gateway/gateway.conf.json`: WebSocket port (default 8765), TCP terminal port (default 5001), HDLC channel ports, and paths to SMD/floppy disk images. The `--static` flag serves the Glass UI with the required COOP/COEP headers for SharedArrayBuffer support.
-
-## Updating Git submodules
-
-Sometimes the submodules are updated and you need to manually refresh them
-
-* git submodule update --init --recursive
-
-### Command line options
-
-Every option, with examples, is in **[docs/command-line-options.md](docs/command-line-options.md)**.
-It used to sit inline here and ran to over a hundred lines, which pushed everything after it
-out of reach. `nd100x --help` prints the same thing.
-
-### Boot types
-
-* `smd`: SMD disk boot (default). An optional unit digit selects the boot unit: `smd0`-`smd3`.
-* `wd`: Winchester MASS STORAGE LOAD — 1K words from mass storage address 0
-  into core 0 (needs `--wd0`/`--wd1`). An optional unit digit selects the boot
-  unit: `wd0`-`wd1`.
-* `scsi`: SCSI disk boot. An optional unit digit selects the boot SCSI ID: `scsi0`-`scsi6`. The boot ID must be configured as an `hdd` target with `--scsiN`.
-* `bpun`: BPUN paper tape, loaded the way the **ND-100 ROM loader** did.
-* `tape`: paper tape loaded the way the **front-panel octal tape load** did (NORD-1 style).
-* `cdc`: NORD TSS cartridge-disc boot — the front-panel LOAD button. Reads
-  physical sector 0 of the `--cdc=FILE` image into core 0 and starts at
-  address 0. (Quirk: argument validation currently still demands an
-  `--image=` for this type; pass any file, it is not read.)
-* A SINTRAN `:PROG` image is not a boot type: it runs in the shell (`--shell`, `RUN-PROGRAM`).
-* `aout`: BSD 2.11 a.out format.
-* `floppy`: Floppy disk boot.
-* `bp`: reserved (loader not implemented).
-
-#### `--boot=bpun` vs `--boot=tape` — two different historical loaders, not aliases
-
-Both accept a paper tape that begins with an octal-ASCII leader
-(`<addr>/`, one octal word per line, `<addr>!`), but they model **different
-hardware load paths** and expect **incompatible content after the `!`**:
-
-| | `--boot=bpun` (ND-100 ROM loader) | `--boot=tape` (front-panel octal load) |
-|---|---|---|
-| ASCII leader | parsed as **metadata only** — its words are *not* placed in memory | every word is **deposited into memory** at the running location counter |
-| after the `!` | a **framed binary block**: `[load address][word count][data words][checksum][action]`, copied into memory by the emulator | **raw, unframed bytes** — the emulator does not touch them |
-| start address | computed from the header cells (see the boot-entry contract in the NORD TSS docs) | the octal number immediately before the `!` |
-| the tape afterwards | fully consumed | **stays mounted in the paper-tape reader (0400)**, positioned right after the `!`, so the just-started program can read the remainder itself |
-
-Use `--boot=bpun` for every framed BPUN artifact: `mac -b` tapes, MINIT,
-TSS system tapes, TPE-MON, test programs.
-
-Use `--boot=tape` for self-loading tapes whose deposited ASCII part IS the
-loader — the NORD TSS **CDBIN distribution tape** is the canonical case:
-its ASCII part is `HLOAD`, which reads the binary `TBOOT` loader from the
-reader, and `TBOOT` then reads load blocks and *writes the disc-tagged ones
-to the system disc itself*. That only works if the tape remains in the
-reader at the exact byte after the `!`, which is what this boot type
-guarantees (exactly like the physical tape staying in the reader).
-
-The two cannot be merged: after the `!` the byte streams are mechanically
-indistinguishable, and a wrong guess would silently corrupt memory. As on
-the real machines, the operator chooses the loader.
-
-```bash
-# framed BPUN artifact (mac -b output, MINIT, system tapes):
-nd100x --boot=bpun --image=test.bpun
-
-# self-loading CDBIN install tape against the TSS system disc:
-nd100x --boot=tape --image=cdbin-boot.bpun --cdc=cdc.img
-
-# then cold boot TSS from the disc alone (the LOAD button):
-nd100x --boot=cdc --image=cdc.img --cdc=cdc.img --drum=drum.img
-```
-
-### Block devices (Floppy, SMD and SCSI)
-
-Default image file names (looked up in the current directory):
-
-* Floppy: FLOPPY.IMG
-* SMD: SMD0.IMG, SMD1.IMG, SMD2.IMG, SMD3.IMG
-
-SMD images can be overridden per unit with `--smd0=FILE` through `--smd3=FILE`.
-Other floppy images can be mounted at runtime via the F12 menu.
-
-The SCSI controller (ND-3201/3204) is opt-in: it is only added to the machine
-when at least one `--scsi0` through `--scsi6` target is given, so existing SMD
-machine configurations are unaffected. Both controllers can be enabled at the
-same time with their own disks, and the `--boot` selector picks which one to
-boot from.
-
-A SCSI target can also be a streamer: `--scsi1=tape:TAPE.IMG` puts a Tandberg
-TDC 3600 at SCSI ID 1. The image is a SIMH `.tap` file, and its size is the
-length of the tape. A blank 125 MB cartridge is a file of that size filled with
-FF bytes (FFFFFFFF is the SIMH end-of-data marker):
-
-```bash
-head -c 131072000 /dev/zero | tr '\0' '\377' > TAPE.IMG
-build/bin/nd100x --boot=smd --scsi1=tape:TAPE.IMG
-```
-
-The drive is built from the Tandberg TDC 3620/40/60 Reference Manual. What still
-differs from the real drive is listed in [BUGS.md](BUGS.md), entry C6.
-
-## Running SINTRAN in the Emulator
-
-The emulator requires a system image file (SMD0.IMG) to run. Place the image file in the project root directory.
-
-To boot a SINTRAN image from an SMD disk
-
-```bash
-build/bin/nd100x --boot=smd 
-```
-
-Read more about [how to boot sintran](SINTRAN.md)
-
-To give each copy of an image its own CPU number (needed for XMSG and COSMOS between machines), see [Making a disk image with its own CPU number](docs/CPU-NUMBER-DISK-IMAGES.md).
-
-![Boot Animation](images/boot.gif)
-
-## ND-500(0) support
-
-In this README "ND-500(0)" means the ND-500 family: the ND-500 and the ND-5000.
-
-nd100x can be an ND-100 with an ND-5000 CPU beside it. SINTRAN on the ND-100 then
-runs ND-500 domain programs - `:DOM` files and old-format `:PSEG`/`:DSEG` programs,
-such as the NC compiler, the ND linker and CPU-STAT - the way the real machine does:
-the ND-100 owns the terminal, the files and the monitor calls, and the ND-5000
-executes the program out of memory shared with the ND-100.
-
-### What it is built from
-
-The ND-500 side comes from the sibling project **nd500x**. CMake builds it into
-nd100x when it finds a checkout: `../nd500x` if that exists, otherwise the
-`external/nd500x` submodule (`git submodule update --init external/nd500x`).
-`-DND100X_ND500X_DIR=<path>` picks a checkout explicitly and
-`-DND100X_ENABLE_ND500=OFF` leaves the ND-500 out. It is off by default for the
-RISC-V (Milk-V Duo) build only, which is too small to carry both CPUs. The CMake
-configure step prints which checkout it used.
-
-The same code is in the WebAssembly build. There is no threading in the browser,
-so the ND-5000 is run from the emulator main loop there; the native Linux and
-Windows builds run each ND-5000 CPU on its own host thread. In both cases an
-ND-5000 that has not been started costs the ND-100 nothing measurable: the octobus
-card's per-instruction tick does no work until the ND-500 monitor has started a
-station (measured on a Release build, 100 million instructions: 7.8 s with no
-ND-5000 hardware, 8.1 s with the card and a configured, idle ND-5000). The browser
-build compiles and links with this support; booting an ND-5000 inside the browser
-has not been tested yet.
-
-### Configuring an ND-5000 machine
-
-An ND-5000 is added to the machine through three sections of the machine
-configuration INI. Naming a section is what enables it; deleting or commenting
-it out switches the hardware off again. `config/ND5000.ini` is a complete,
-commented example:
-
-```ini
-[machine]
-cpu = 100
-
-[controller.smd.0]
-enabled = yes
-disk0 = ND5000.IMG        ; the SINTRAN pack the machine boots
-
-[boot]
-device = smd.0.0
-
-[mfbus]                   ; shared memory (MPM-5) between the ND-100 and the ND-5000
-size      = 8             ; pool size in megabytes
-base_page = 04100B        ; ND-100 page where ND-500 address 0 appears
-
-[mfbus.part.0]            ; one memory part, as DEFINE-MEMORY-CONFIGURATION asks
-pages   = 4096            ; 4096 pages of 2 KB = the 8 MB pool
-nd100   = yes
-nd500_p = yes
-nd500_d = yes
-
-[controller.octobus.0]    ; the octobus card, IOX 100400-100407, level 13
-enabled = yes
-
-[nd5000.1]                ; the ND-5000 CPU in slot 1
-enabled = yes
-station = 070B
-```
-
-Start it with:
-
-```bash
-build/bin/nd100x --config config/ND5000.ini
-```
-
-Things to know:
-
-* **Shared memory.** `base_page` is the same number the ND-500 monitor's
-  `DEFINE-MEMORY-CONFIGURATION` asks for: give the monitor `04100B` when the INI says
-  `04100B`. The pool must not overlap installed ND-100 memory; the emulator refuses to
-  start the bus if it does.
-* **Slots and stations.** `<n>` in `[nd5000.<n>]` is the CPU slot, 1 to 4. The
-  configuration allows stations 070B to 073B, four CPUs, as the largest shipped
-  ND-5900 had; a duplicate slot is an error.
-  The ND-100 is always station 1B. Identification codes come from the hardware, never
-  from the INI.
-* **The disk.** The SMD image must be a SINTRAN pack with ND-500 support. Disk images
-  are not part of the repository (`*.IMG` is ignored); supply your own, named by
-  `disk0`.
-* **Without the ND-5000.** A configuration with none of these three sections is the
-  plain ND-100 it always was.
-
-### Using it from SINTRAN
-
-1. Boot SINTRAN and log in as **SYSTEM**. `START-SWAPPER` is restricted to the user
-   SYSTEM, so the ND-500 swapper has to be started from that login before ND-500
-   programs can run:
-
-   ```
-   @START-SWAPPER
-   ```
-
-2. Run a program from the `@` prompt with `ND` and its name. This works for `:DOM`
-   programs and for `:PSEG`/`:DSEG` programs alike:
-
-   ```
-   @ND <name of program>
-   ```
-
-   For example `@ND HELLO` runs `HELLO:DOM`. Anything after the name is passed to the
-   program as its command line.
-
-3. Or type `ND` alone to enter the ND-500 monitor and work from there:
-
-   ```
-   @ND
-   ```
-
-   `ND` is short for `ND-500-MONITOR`, the full name it expands to. Inside the
-   monitor, `LIST-DOMAIN` lists the domain programs you can start, and `HELP` lists
-   the monitor's other commands. `LIST-DOMAIN <name>` lists only the matching
-   domains, and a user name in parentheses lists another user's. The
-   [SINTRAN command reference](docs/SINTRAN-Commands.md) documents `START-SWAPPER`,
-   `LIST-DOMAIN` and the rest of the ND-500 monitor commands.
-
-The first time the monitor is entered after a cold start, SINTRAN loads the
-ND-5000's control store and prints `Loading Control Store`; the monitor can print an
-`ND-5000 timeout` line just before that. Both are expected on a fresh start.
-
-### Manuals
-
-The manuals are not part of this repository; look them up by document number (the
-[NDWiki](https://www.ndwiki.org) is a good place to start). The ones this support is
-built against:
-
-| Document | Number | Used for |
-|---|---|---|
-| ND-500 Reference Manual | ND-05.009 (4th edition) | The ND-500 instruction set, registers and status register, memory management (DIT, PST, capabilities) and traps |
-| ND-500 Loader Monitor | ND-60.136 (04A) | The ND-500 monitor, `ND-500-MONITOR`, and its monitor calls |
-| ND-5000 Hardware Description | ND-05.020.01 | The ND-5000 CPU, the octobus stations and the shared memory (MPM-5) |
-| ND-5000 Hardware Maintenance | ND-05.017.01 | Trap and fault handling on the ND-5000 |
-| SINTRAN III Users Guide | ND-60.050 | General use of SINTRAN III from the `@` prompt |
-
-The monitor commands that matter here, including `START-SWAPPER` and `LIST-DOMAIN`, are
-also reproduced in the [SINTRAN command reference](docs/SINTRAN-Commands.md) in this
-repository.
-
-## Booting TPE-MON from floppy and running test programs
-
-The emulator requires a floppy image to boot from. Place the image file in the current directory.
-
-```bash
-cp images/Nd-210523I01-XX-01D.img FLOPPY.IMG
-build/bin/nd100x --boot=floppy
-```
-
-Now you have access to test programs like CONFIG, PAGING, INSTRUCTION and more.
-
-To test the disk controllers with DISC-TEMA, the disk test program on the same floppy, see
-[Testing the SMD and Winchester controllers with DISC-TEMA](docs/DISC-TEMA-TESTING.md). It walks
-through one session on each controller with the exact screens, and shows how the two react.
-
-## I/O Devices
-
-### Paper Tape Reader (I/O 0400-0403)
-Reads BPUN tape images loaded via the `--tape` CLI option or the Glass UI file upload. Used by TPE and SINTRAN as logical device 2.
-
-`--boot=tape` also mounts here: after the octal-ASCII leader is deposited
-and started, the **remainder of the boot tape stays in this reader**,
-positioned right after the `!`, so the loaded program can read the rest of
-its own tape — see "Boot types" above.
-
-### Paper Tape Punch (I/O 0410-0413)
-Accumulates punched output in memory. In native mode, output is saved to files in the tape directory (default: `./tapes/`). In the Glass UI, a hex/ASCII display shows punched bytes with a download button.
-
-### Line Printer (I/O 0430-0433)
-CDC 9380 line printer emulation. In native mode, output is saved to files in the print directory (default: `./prints/`). In the Glass UI, a dedicated window shows printer output in real-time.
-
-### HDLC Controller
-HDLC (High-Level Data Link Control) communication controller, driven the way SINTRAN drives it: by DMA only. The COM 5025 chip is not emulated; a small model of the chip signals the DMA needs stands in for it, so programmed I/O (byte by byte through the chip) does not work (see [src/devices/hdlc/doc/com5025-removal.md](src/devices/hdlc/doc/com5025-removal.md)). Up to 4 HDLC devices can be configured, each operating as either a TCP server or client for point-to-point serial links, or on a host serial port for a USB HDLC gateway (ESP32 HDLCGW, Pi Pico RC422Dev). Frames carry a CRC-16 checksum on the line; transmit and receive interrupts on levels 12 and 13. Enable with `--hdlc=N:PORT` (server), `--hdlc=N:HOST:PORT` (client) or `--hdlc=N:serial:DEVICE[:BAUD]` (serial port, e.g. `--hdlc=1:serial:/dev/ttyACM0` or `--hdlc=1:serial:COM18`; INI `mode = serial`, `device`, `baud`; see [docs/command-line-options.md](docs/command-line-options.md)). Live status monitoring available via the F12 menu.
-
-### Virtual Screen Switching (Native)
-The emulator window shows one screen at a time: the console, one of the extra terminals, or the output of the line printer, paper tape punch or log. **Alt+N** jumps to screen N, and **Alt+1** always takes you back to the console. F12 > 2 lists the screens with their numbers, for example:
-
-```
-  [1] Console                  *
-  [2] Terminal 36              [Virtual]
-  [3] Terminal 37              [Virtual]
-  [4] Terminal 38              [Virtual]
-  [5] Terminal 39              [Inactive]
-  ...
-  [9] Line Printer             (output only)
-  [a] Paper Tape Punch         (output only)
-  [b] Log                      (output only)
-```
-
-Alt only covers 1 to 9; screens `a` and up are reached through F12 > 2. You can type on terminal screens only; the printer, punch and log screens just show output. `*` marks the screen you are looking at, `[Inactive]` means the terminal is free for telnet (see below).
-
-If your terminal program eats Alt+digit (many use it for tab switching), use F12 > 2 instead.
-
-Press **F12** for the rest of the menu: floppy browser, screen list, HDLC status, CPU speed, character set, the operator's panel switches, and About.
-
-### National Character Set (Native)
-The emulated terminal speaks 7-bit ISO 646, where national variants reuse the ASCII positions `[ \ ] { | }` for accented letters. Select a variant with `--charset=` (off, norwegian, swedish, german) or at runtime via **F12 > Character Set**, which also shows the exact byte mappings. When active, the local console renders those positions as the national letters (e.g. Norwegian `{ | }` -> `æ ø å`, `[ \ ]` -> `Æ Ø Å`) and maps national keystrokes (UTF-8 or Latin-1) back to the matching 7-bit code. This is a local-console presentation layer only — telnet/TCP traffic is always passed through as raw 7-bit and is never translated.
-
-### Telnet Server (Native)
-Start it with `--telnet[=PORT]` (default port 9000), or put `telnet = PORT` under `[runtime]` in the config file. Then `telnet localhost 9000` and pick a terminal from the menu.
-
-Out of the box you get terminals 8 to 11 over telnet. Terminals 5, 6 and 7 stay in the emulator window as screens 2 to 4 (Alt+2 to Alt+4). To use one of them over telnet instead, open F12 > 2, press R and then its number. It shows up in the telnet menu straight away. Switch to it in the window again and you get it back.
-
-**No screen on the machine** (started at boot, or as a service): add `--telnet-console`, or `telnet_console = on` under `[runtime]`. The menu then offers the console and all the terminals. Enter still picks the first free terminal, never the console; the console has its own number in the list. The newest 4 KB the console printed while nobody was connected is shown when you connect, so you see the start-up text. When the connection drops, SINTRAN does not notice: whoever connects next continues in the same console session, so log out first. There is no password, so use it only on a network you trust. In the emulator window, Alt+1 takes the console back.
-
-Both menus use the logical device number, not the terminal number, so terminal 8 is listed as `Terminal 39`. Terminals 5-7 are `Terminal 36`-`38`, 8 is `39`, and 9-11 are `48`-`50`. Start with `--verbose` and the start-up log prints the whole list.
-
-Features include:
-* Non-blocking accept with concurrent pending client handling
-* 60-second auto-disconnect for idle pending connections
-* Live monitoring of pending connections with rx/tx byte stats (via F12 menu)
-* Per-terminal rx/tx byte counters visible in the Virtual Screen Selector
-* Press Enter to auto-connect to the first available terminal
-* Race-safe selection: if two clients pick the same terminal, the second gets a "busy" message and a refreshed list instead of a silent redirect
-* Immediate disconnect with message when no terminals are free
-
-## Floppy Menu
-
-The emulator includes a built-in floppy disk browser that allows you to browse and mount floppy disk images from the ND100 floppy database.
-
-### Accessing the Menu
-
-While the emulator is running, press **F12** to open the floppy menu.
-
-![Menu Animation](images/menu.gif)
-
-### Menu Features
-
-* **Browse Database**: View all available floppy disk images from the online database
-* **Search Functionality**: Search for floppies by name, reference, or directory content
-* **Detailed Information**: View detailed information about each floppy including description, reference and directory content
-* **Mount Capability**: Mount selected floppy disks to floppy drive units 0, 1 or 2
-
-### Requirements
-
-* Internet connection (required to download floppy database).
-* Terminal that supports F12 key
-
-Floppy database is available directly at <https://ndlib.hackercorp.no/>
-
-## Automation & the floppy catalog (`--pipe`)
-
-For scripted runs — automated installs, regression tests, CI — start the emulator with `--pipe` and drive it from Python with the pexpect-style helper `tools/nd100x_expect.py`:
-
-```python
-from nd100x_expect import Nd100x
-
-with Nd100x(boot="floppy", image="TPE.img", extra_args=["--mms1"]) as vm:
-    vm.expect("TPE>", timeout=60)
-    vm.send("PAGING-C02\r"); vm.expect("Test number", timeout=30)
-    vm.send("2\r")
-    vm.expect("End of test", abort=["ABORTED"])
-```
-
-The driver also reaches the **online floppy catalog** (the same database the F12 menu uses), so a script can search it, download an image by md5 or SINTRAN directory name, and hot-swap it into the running machine — e.g. to feed successive install floppies:
-
-```python
-vm.mount_catalog(0, md5="2cb9ffb6b37d367bc9d0426cb56fdfda")   # download + mount on unit 0
-hits = vm.catalog_matches(directory="N-10-102-I")            # md5 is unique; a dir name may repeat
-```
-
-Local files can be hot-swapped too (`vm.mount(unit, path)` / `vm.eject(unit)`), and the C side exposes the same catalog over the `--pipe` control channel (`dbmount` / `dblist`). Full guide and runnable examples: **`docs/pipe-automation.md`** and **`tools/examples/`** (`mount_catalog_demo.py`, `tpe_instruction_nd120.py`).
-
-## Assembling your own programs
-
-Using the assembly tool from Ragge [nd100-as](https://github.com/ragge0/norsk_data/tree/main/nd100-as) you can compile ND assembly to a.out format and load into the emulator.
-
-This assembler is following the AT&T syntax so it differs a bit from the ND-100 MAC assembler.
-
-```asm
-lda foo
-sta bar
-opcom
-
-
-bar: .word 11
-foo: .word 22
-```
-
-Remember to end your code with 'opcom' to make the emulator stop executing your code.
-
-Overview of all [assembly instructions](docs/cpu_documentation.md)
-
-## Known unfinished work
-
-Every `TODO` and `FIXME` left in the source without an owner is catalogued in
-the [TODO and FIXME inventory](docs/TODO-INVENTORY.md) - 51 of them across 16
-files, with the file, line, enclosing function and the comment itself, so each
-can be judged on its own.
-
-A separate, optional code-quality exercise measures the source against the
-house C standard (BARR-C:2018 plus SEI CERT C). What is left of it, batched by
-how much judgement each change needs, is written up in the
-[cleanup handoff](docs/CLEANUP-TODO.md), along with how to run the rule engine
-and the validation gate. None of it is required to build or run the emulator -
-it is there for whoever wants to improve the code quality.
-
-## Multiple systems
-
-The nd100x emulator has been compuiled and tested on multiple different systems.
-For more information, read the [Tested systems](docs/SYSTEMS.md) document
+### Origins
+
+This project (nd100x) is a fork of nd100em, started in 2025 by Ronny Hansen.
+It remains under the GNU General Public License (GPL v2 or later).
+
+Based on nd100em version 0.2.4 by Per-Olof Astrom, Roger Abrahamsson, Zdravko Dimitrov, and Goran Axelsson.
+The original project can be found at <https://github.com/tingox/nd100em> and <https://www.ndwiki.org/wiki/ND100_emulator_project>.
+
+## Guides
+
+| You want to | Read |
+|---|---|
+| Use the devices, the menu and the shell | [Using nd100x](docs/user-guide.md) |
+| See every start option | [Command line options](docs/command-line-options.md) |
+| Run ND-500 programs | [An ND-5000 beside the ND-100](docs/nd5000.md) |
+| Learn SINTRAN III's commands | [SINTRAN commands](docs/SINTRAN-Commands.md) |
+| Debug a program | [Debugging](docs/HOWTO_DEBUGGING.md) |
+| Build it on your system | [Building](docs/HOWTO_BUILD.md) |
+| Work on the source code | [Working on nd100x](docs/development.md) |
 
 ## About the ND-100
 
@@ -634,48 +191,27 @@ The company is gone - it broke up in the early 1990s - but the documentation, th
 the source code have been recovered in large part, and that is what the emulator is built from.
 For more: <https://www.ndwiki.org/wiki/ND-100>
 
-## Releases (GitHub Actions)
+## Related projects
 
-Pre-built binaries for Linux, Windows, macOS, and RISC-V (Milk-V Duo) are produced automatically by `.github/workflows/build-release.yml`. The workflow runs on every push to `main` and on pull requests as a CI check, and publishes a GitHub Release whenever a tag matching `v*` is pushed.
+| Project | What it is |
+|---|---|
+| [nd500x](https://github.com/RetroCoreLabs/nd500x) | The larger ND-500, as a program of its own |
+| [sintranx](https://github.com/RetroCoreLabs/sintranx) | Runs Norsk Data programs with no emulated hardware around them |
+| [Software archive](https://github.com/RetroCoreLabs/norskdata-software-archive) | The original floppies, with a list of what is on each |
 
-| Artifact | Target | How it's built |
-|----------|--------|----------------|
-| `nd100x-linux-x64.tar.gz` | Linux x86_64 (glibc 2.35+) | `ubuntu-22.04`, apt-installed `build-essential cmake libcurl4-openssl-dev libncurses-dev`, `make release` |
-| `nd100x-linux-arm64.tar.gz` | Linux aarch64 (glibc 2.35+) | `ubuntu-22.04-arm` (GitHub-hosted ARM runner), same toolchain as x64 |
-| `nd100x-linux-riscv64.tar.gz` | RISC-V 64 Linux musl (Milk-V Duo, CV1800B/C906) | `ubuntu-22.04`, cross-compiled in the Docker image from `docker/riscv/Dockerfile` with Milk-V's `host-tools` toolchain (`riscv64-unknown-linux-musl-gcc`, `-march=rv64gc -mabi=lp64d`); tested under QEMU with `make riscv-test` |
-| `nd100x-windows-x64.zip` | Windows 64-bit | `windows-latest`, MSYS2 MINGW64 (`mingw-w64-x86_64-gcc` + `ninja`), `make release` |
-| `nd100x-macos-arm64.tar.gz` | macOS Apple Silicon | `macos-latest`, Homebrew cmake, `make release` |
-| `SHA256SUMS.txt` | All of the above | `sha256sum` over every release artifact — verify with `sha256sum -c SHA256SUMS.txt` |
-
-The Windows zip contains `nd100x.exe`, the repo's bundled `images/` directory, `README.md`, and `LICENSE`. There are no DLLs: downloads use WinHTTP (a Windows system DLL) and the MinGW runtime is linked statically. The workflow's import check (`objdump -p nd100x.exe`) fails the build if the exe imports anything that is not a Windows system DLL.
-
-The Linux and macOS tarballs bundle just the `nd100x` binary plus `images/`, `README.md`, and `LICENSE`. They link dynamically against `libcurl` and `libncurses`; on macOS both are part of the OS, on Linux install them via your distro's package manager (see [docs/HOWTO_BUILD.md](docs/HOWTO_BUILD.md)).
-
-### Cutting a release
-
-Tag-driven, no manual button pressing:
-
-```bash
-git tag v1.0.10
-git push origin v1.0.10
-```
-
-The tag push fans out to all build jobs in parallel (Linux x64/arm64, Windows x64, macOS arm64, and RISC-V Milk-V Duo). Once they finish, the `release` job downloads every artifact, repackages each one in its native format (`.zip` for Windows, `.tar.gz` for Linux/macOS/RISC-V), generates `SHA256SUMS.txt`, and publishes a GitHub Release with auto-generated release notes (commit log since the previous tag, contributor list, "What's Changed" links).
-
-If a build job fails the release is **not** published — `needs: [build-linux, build-windows, build-macos, build-riscv]` blocks the publish step until every platform succeeds, and `fail_on_unmatched_files` aborts if any expected artifact is missing.
-
-### Manual dispatch and CI runs
-
-* **Push to `main`** — runs every build job as a CI check; no release is created.
-* **Pull request to `main`** — same, plus `concurrency.cancel-in-progress: true` cancels superseded PR builds to save runner minutes.
-* **`Actions → Build & Release → Run workflow`** (`workflow_dispatch`) — manual dry build, no release published.
-
-## Contributing
+## Contributing and licence
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Documentation follows the house standards: run
 `python tools/check-docs.py` before opening a pull request.
 
-## Provenance and rights of the disk images
+Most of the code up to spring 2026 was written by hand. Since then AI tools have helped with code, tests and
+documentation, and for the last two years with reading scanned manuals, ROMs and chips. [How it is made](https://retrocorelabs.github.io/about/#how-it-is-made).
+
+GNU General Public License, version 2 or later - inherited from nd100em, see
+[Origins](#origins) above. The [LICENSE](LICENSE) file holds the GPL version 2 text, which is what
+the source file headers refer to.
+
+### Rights to the disk images
 
 - **The GPL covers the emulator source only.** The disk images in `images/` hold other people's
   software: Norsk Data's SINTRAN III, NORD TSS and ND-5000 software, 2.11BSD, and programs from
@@ -685,9 +221,3 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Documentation follows the house standard
   want an image removed, open an issue in this repository and it will be taken down.
 - **The ND-100 floating-point code** in `src/cpu/float.c` comes from Ragge's simulator and is used
   with permission, as the file says.
-
-## License
-
-GNU General Public License, version 2 or later - inherited from nd100em, see
-[Origins](#origins) above. The [LICENSE](LICENSE) file holds the GPL version 2 text, which is what
-the source file headers refer to.

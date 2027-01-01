@@ -43,6 +43,7 @@ standards/README-TEMPLATE.md:
   H1            exactly one level-1 heading, and it is the first heading in the file
   BADGES        a badge row near the top
   NAVBAR        an anchor nav bar - three or more links to #anchors on one line
+  FRONT-PAGE    a README with <!-- front -->: its sentence, buttons, picture and chapters
   INSTALL-ORDER "Install" or "Quick start" appears before "Building from source". Six of
                 the thirteen biggest READMEs surveyed have both sections and all six order
                 them that way. Nobody should read compiler instructions to find a download.
@@ -67,6 +68,7 @@ import io
 import json
 import os
 import re
+import subprocess
 import sys
 
 LINK = re.compile(r"(!?)\[([^\]]*)\]\(([^)]+)\)")
@@ -98,9 +100,9 @@ EMOJI = re.compile(
     "["
     "\U0001F300-\U0001FAFF"   # pictographs, emoticons, symbols, supplemental
     "\U0001F000-\U0001F2FF"   # mahjong through enclosed alphanumeric supplement
-    "☀-➿"           # miscellaneous symbols and dingbats
-    "️"                  # variation selector 16, the "render as emoji" marker
-    "⬀-⯿"           # miscellaneous symbols and arrows (stars, etc.)
+    "\u2600-\u27bf"           # miscellaneous symbols and dingbats
+    "\ufe0f"                  # variation selector 16, the "render as emoji" marker
+    "\u2b00-\u2bff"           # miscellaneous symbols and arrows (stars, etc.)
     "]")
 
 # Directories holding generated or third-party material rather than our documentation.
@@ -198,9 +200,37 @@ def submodule_paths(root):
     return out
 
 
+def ignored_paths(root):
+    """Paths git ignores (.gitignore), as repo-relative paths. Folders end in a slash.
+
+    An ignored file is never committed, so it never goes public and is never this
+    repository's documentation. Build output is the usual case: an ESPHome repository
+    keeps the whole ESP-IDF tree under .esphome/, whose markdown carries third-party
+    Mermaid diagrams, and reporting those made a clean repository fail with 12 findings
+    nobody here could or should fix.
+
+    UNTRACKED files that are NOT ignored are still checked - they are one `git add` away
+    from being published. If git is missing or this is not a git work tree, nothing is
+    skipped, so the check can only get stricter, never quieter.
+    """
+    try:
+        raw = subprocess.check_output(
+            ["git", "-C", root, "ls-files", "--others", "--ignored", "--exclude-standard",
+             "--directory", "-z"],
+            stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.CalledProcessError):
+        return []
+    out = []
+    for p in raw.decode("utf-8", "replace").split("\0"):
+        if p:
+            out.append("/" + p.replace("\\", "/"))
+    return out
+
+
 def markdown_files(root):
     out = []
-    skip_dirs = tuple(SKIP) + tuple(submodule_paths(root))
+    ignored = tuple(ignored_paths(root))
+    skip_dirs = tuple(SKIP) + tuple(submodule_paths(root)) + ignored
     for base, dirs, files in os.walk(root):
         for name in files:
             if not name.endswith(".md"):
@@ -383,6 +413,11 @@ def check_mermaid(root, path, report, config):
             used = set()
             for m in re.finditer(r"^\s*class\s+([\w,\s]+?)\s+(\w+)\s*;?\s*$", body, re.M):
                 used.add(m.group(2))
+            # A node can also take its class inline: `A["text"]:::role`, and the same
+            # after an edge (`A --> B:::role`). Diagrams that only use this form are
+            # correct; counting `class` lines alone reported every classDef in them dead.
+            for m in re.finditer(r":::(\w+)", body):
+                used.add(m.group(1))
             for role in sorted(used - defined):
                 add(report, config, rel, "MERMAID",
                     where + "class uses undefined role '" + role + "'")
@@ -441,12 +476,17 @@ def check_readme_structure(root, path, report, config):
     # Looking for the images rather than for the word "badge" is what makes this survive a
     # centred HTML block, which four of the surveyed repositories use.
     badges = 0
-    for line in lines[:40]:
+    front = "<!-- front -->" in text
+    # A front page carries them above its buttons: only what stands before the closing comment counts.
+    head = text.split("<!-- /front -->", 1)[0].split("\n") if front else lines[:40]
+    for line in head:
         badges += len(re.findall(r"img\.shields\.io|badge\.svg|badges\.", line))
     if badges < 2:
         add(report, config, rel, "BADGES",
-            "found " + str(badges) + " badge image(s) in the first 40 lines, expected at "
-            "least 2 (build, release, licence, downloads)")
+            "found " + str(badges) + " badge image(s) at the top, expected at least 2 "
+            "(build, release, platforms, licence)")
+    if front:
+        check_front_page(root, rel, text, heads, report, config)
 
     # --- anchor nav bar --------------------------------------------------------
     nav = False
@@ -454,7 +494,7 @@ def check_readme_structure(root, path, report, config):
         if len(re.findall(r"\]\(#[^)]+\)", line)) >= 3:
             nav = True
             break
-    if not nav:
+    if not nav and not front:
         add(report, config, rel, "NAVBAR",
             "no anchor nav bar in the first 60 lines (3 or more #links on one line)")
 
@@ -464,7 +504,7 @@ def check_readme_structure(root, path, report, config):
     first_build = None
     for t, n in h2:
         low = t.lower()
-        if first_install is None and re.search(r"\b(install|download|quick start)\b", low):
+        if first_install is None and re.search(r"\b(install|download|quick start|get started)\b", low):
             first_install = n
         if first_build is None and re.search(r"build(ing)?\s+from\s+source|^building\b", low):
             first_build = n
@@ -484,7 +524,7 @@ def check_readme_structure(root, path, report, config):
                 h2[-1][0] + "' at line " + str(h2[-1][1]) + " comes after it")
 
     # --- the two required sections --------------------------------------------
-    if not any(re.match(r"about\b", t.strip(), re.I) for t, _ in h2):
+    if not front and not any(re.match(r"about\b", t.strip(), re.I) for t, _ in h2):
         add(report, config, rel, "ABOUT",
             "no 'About <the machine or protocol>' section - a reader may never have "
             "heard of it")
@@ -501,6 +541,62 @@ def check_readme_structure(root, path, report, config):
             add(report, config, rel, "APPS-TABLE",
                 "the application '" + app + "' is not mentioned - every application "
                 "needs a row linking its own README")
+
+
+# The chapters of a front page, in their order. True means every front page has it.
+CHAPTERS = (("Which one do you need", False), ("Why", True), ("What you can do", True),
+            ("Get started", True), ("How it works", False), ("Status", True), ("Guides", True),
+            ("About", False), ("Related projects", False), ("Contributing and licence", True))
+
+
+def check_front_page(root, rel, text, heads, report, config):
+    """A README in the front page style: standards/README-TEMPLATE.md, "The chapters".
+
+    The comment <!-- front --> is what says that a README follows that style, so a README
+    that has not been rewritten yet is not reported.
+    """
+    def finding(message):
+        add(report, config, rel, "FRONT-PAGE", message)
+
+    if "<!-- /front -->" not in text:
+        finding("<!-- front --> is never closed with <!-- /front -->")
+        return
+    top = text[text.index("<!-- front -->"):text.index("<!-- /front -->")]
+    sentence = re.search(r"^\*\*(.+?)\*\*\s*$", top, re.M | re.S)
+    if not sentence:
+        finding("no one sentence in bold between the title and the buttons")
+    elif len(" ".join(sentence.group(1).split())) > 120:
+        finding("the one sentence has " + str(len(" ".join(sentence.group(1).split()))) +
+                " characters; the website and the About field take 120")
+    buttons = len(re.findall(r'<img[^>]+button-[a-z-]+\.svg', top))
+    if not 1 <= buttons <= 3:
+        finding("found " + str(buttons) + " buttons at the top, expected 1 to 3")
+    after = text[text.index("<!-- /front -->"):]
+    first = after.split("\n## ", 1)[0]
+    if not re.search(r"!\[|<img", first):
+        finding("no large picture between the buttons and the first chapter")
+
+    names = [c for c, _ in CHAPTERS]
+    last = -1
+    found = set()
+    for level, title, n in heads:
+        if level != 2:
+            continue
+        title = title.strip()
+        name = "About" if title.startswith("About ") else title
+        if name not in names:
+            finding("line " + str(n) + ": '" + title + "' is not one of the chapters")
+            continue
+        found.add(name)
+        if names.index(name) < last:
+            finding("line " + str(n) + ": '" + title + "' stands after '" + names[last] + "'")
+        last = max(last, names.index(name))
+    for name, required in CHAPTERS:
+        if required and name not in found:
+            finding("the chapter '" + name + "' is missing")
+    if "retrocorelabs.github.io/about/#how-it-is-made" not in after.split("## Contributing and licence")[-1]:
+        finding("the last chapter has no 'How it is made' text with its link; the fixed words are in "
+                "standards/README-TEMPLATE.md, 'How it is made'")
 
 
 def application_folders(root, config):
@@ -543,6 +639,16 @@ def application_folders(root, config):
 # ---------------------------------------------------------------------------- main
 
 def main():
+    # A finding quotes the offending line, and an EMOJI-HEADING finding quotes an emoji. On a
+    # Windows console the default output encoding is cp1252, which cannot write one, so the
+    # checker died with UnicodeEncodeError while PRINTING its own report - after doing all the
+    # work, and before the summary line. Measured 28 September 2026 on RetroTerm. Write UTF-8
+    # and replace what the console still cannot show, rather than crash.
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except AttributeError:
+        pass  # a stream without reconfigure (older Python, or redirected oddly): leave it
+
     root = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else ".")
     if not os.path.isdir(root):
         print("not a directory: " + root)
