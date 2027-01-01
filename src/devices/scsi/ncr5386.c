@@ -894,7 +894,7 @@ static void NCR_WriteDataRegister(NCR5386 *ncr, uint8_t value)
      * 0011 good parity, or 0100 bad parity. Bits 7 and 2-0 are not touched
      * (section 4.9).
      *
-     * Before SCSI-TV-B00 adapter test 5 found it (the former BUGS.md C3) the result was
+     * Before SCSI-TV-B00 adapter test 5 found it the result was
      * picked from command bits 3-5, which are part of the command CODE (01011),
      * so a byte with even parity reported 0000 instead of good parity.
      *
@@ -942,7 +942,7 @@ static void NCR_WriteCommandRegister(NCR5386 *ncr, uint8_t value)
          * RetroCore NCR5386SCSI.cs: it kept ONLY Paused and cleared the rest,
          * so Transfer Counter Zero went off with the counter still 0 and
          * SCSI-TV-B00 adapter test 5 found aux status 200B where the chip
-         * gives 202B after a data turnaround (the former BUGS.md C3). */
+         * gives 202B after a data turnaround. */
         ncr->aux_status_reg &= (uint8_t)~(NCR_AUX_DATA_REGISTER_FULL | NCR_AUX_PAUSED);
     }
 
