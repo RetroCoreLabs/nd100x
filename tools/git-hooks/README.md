@@ -7,4 +7,4 @@ directory by default; enable them once per clone with:
 
 | Hook | What it does |
 |---|---|
-| `commit-msg` | Rejects any commit message mentioning Claude / Anthropic / AI assistants, including Co-Authored-By trailers. Standing project rule; see CLAUDE.md. |
+| `commit-msg` | Rejects a commit message that names an AI tool, including Co-Authored-By trailers. |

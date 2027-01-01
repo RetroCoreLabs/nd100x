@@ -184,8 +184,7 @@ inspection. Note: `launch` with `stopOnEntry=false` leaves the CPU genuinely
 running (no `stopped` event until you pause or hit a breakpoint); `stopOnEntry=true`
 stops immediately with `reason: entry`.
 
-See also: `docs/DAP_INTEGRATION_GUIDE.md`, `docs/STEPPING_ANALYSIS.md`,
-`docs/MIXED_STEPPING_IMPLEMENTATION_GUIDE.md`.
+See also: `docs/DAP_INTEGRATION_GUIDE.md`.
 
 ---
 
@@ -214,19 +213,13 @@ Understanding the cost model tells you which tool to reach for on a long hunt.
   counter over the socket, keep the reads sparse. The default `--rtc=wall` keeps
   the guest clock in real time regardless of emulation speed; `--rtc=ticks`
   makes it follow the instruction count instead.
-- **Historical note (fixed 27-JUL-2026):** `machine_run()` used to sleep 100 ms
-  after every 5000-instruction batch whenever `--debugger` was enabled, capping
-  any debugger session at ~50k instructions/s (a TSS guest read its 50 Hz clock
-  at 4.9 Hz: 50000/10550 = 4.74). If a debugger-attached run measures far below
-  native speed, you are on a build older than that fix.
 
 ### Detach semantics
 
 A DAP `disconnect` with `terminateDebuggee=false` (the default for attach-mode
 clients) **detaches and leaves the emulator running**; you can re-attach later.
 Only `terminateDebuggee=true` (or the `terminate` request) shuts the emulator
-down. Before 27-JUL-2026 every disconnect killed the emulator regardless of the
-flag.
+down.
 
 ### Rule of thumb
 

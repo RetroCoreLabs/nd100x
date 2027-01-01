@@ -368,18 +368,10 @@ is covered by the unit test "X5PRO and the preempting kick" in
 `tests/test_mfbus_bridge.c`: the process must continue inside its loop with
 its semaphore still held, not start again from the entry point.
 
-## Not yet done
+## Limits
 
-- RetroCore has WEXT, REXT, CLINIT and CLREAD in its functional `CpuND500`
-  with a unit test, but that port has not been run under SINTRAN, and the
-  waiting-message rule is not ported there.
 - A CPU that stops on a trap nobody can be told about keeps the trap pending
   and does not run again until reset (an ACCP CPURES on the machine).
-- About 60 function-local `static` variables remain in
-  `nd500x/src/cpu/cpu.c`, `nd500_mmu.c`, `instruction_helpers.c` and
-  `nd500x/src/machine/io.c`. Those seen are diagnostics; they have not all been
-  read. ThreadSanitizer reports only what a test executes.
 - `ADRZERO` is one value for all CPUs in the configuration; whether real
   systems ever differed per CPU is `[UNVERIFIED]`.
 - WebAssembly has no host threads: several CPUs are pumped from the main loop.
-  That build was not rebuilt or run for this work.

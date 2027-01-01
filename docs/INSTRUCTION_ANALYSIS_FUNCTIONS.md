@@ -403,35 +403,9 @@ if (is_procedure_call(current_operand)) {
 
 ---
 
-## Future Improvements
-
-1. **Full addressing mode support in `get_jpl_target_address()`**
-   - Requires access to CPU registers (gB, gX)
-   - Requires memory read capability for indirect modes
-   - Would enable accurate target calculation for all JPL variants
-
-2. **Additional call patterns**
-   - Investigate if there are other call patterns used by different compilers
-   - Consider detection of tail calls or jump tables
-
-3. **Performance optimization**
-   - Cache instruction decoding results
-   - Avoid repeated memory reads for same PC
-
----
-
 ## References
 
 - **ND-100 CPU Documentation:** `docs/cpu_documentation.md`
 - **Instruction Set Reference:** Lines 2846-2897 (EXIT), 4899-4945 (LEAVE)
 - **Assembly Examples:** `asm/samples/hello-read.s`
 - **ND-100 Assembler:** [nd100-as](https://github.com/ragge0/norsk_data/tree/main/nd100-as)
-
----
-
-## Revision History
-
-| Date       | Version | Author | Description                                    |
-|------------|---------|--------|------------------------------------------------|
-| 2025-11-15 | 1.0     | -      | Initial documentation of instruction analysis  |
-|            |         |        | functions with corrected implementation        |

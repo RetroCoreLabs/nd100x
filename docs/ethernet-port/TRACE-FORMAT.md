@@ -1,4 +1,4 @@
-# Ethernet II differential trace format (plan rule R6)
+# Ethernet II differential trace format
 
 Both the RetroCore C# card and the nd100x C card write this format, so
 `tools/ethport/trace_diff.py` can compare them line by line.
@@ -42,7 +42,7 @@ ASCII, one event per line, fields separated by one space:
 | M68K | IACK | lvl=<level> type=<AV/SP/VEC> vec=<vector number field> | end of `Cpu_OnInterruptAck` |
 | M68K | DMA_R | a=<address & 0xFFFFFF> v=<16-bit> ok=<0/1> | LANCE word read through the card's `DmaIn` lambda (ok=0: out of DRAM, MERR raised) |
 | M68K | DMA_W | a=<address & 0xFFFFFF> v=<16-bit> ok=<0/1> | LANCE word write through the card's `DmaOut` lambda, emitted before the write |
-| NET | TX / RX | len=<n> sha1=<first 12 hex of SHA-1> | not yet emitted (Phase 6) |
+| NET | TX / RX | len=<n> sha1=<first 12 hex of SHA-1> | not emitted |
 
 Word and long 68000 accesses appear as their byte accesses, in the order
 RetroCore makes them (`MachineMemory.cs:405-421`: byte at `address`, then
@@ -63,19 +63,15 @@ access, which is unverified.
 3. The first differing line is reported with 20 lines of context from both
    files, plus its tick on both sides.
 4. Any difference is a failure. There is no tolerance setting; a known,
-   accepted difference must be written down as a rule in this file, with
-   Ronny's approval, and implemented in `trace_diff.py` as a named filter.
+   accepted difference must be written down as a rule in this file
+   and implemented in `trace_diff.py` as a named filter.
 
 Accepted differences: none yet.
 
-## Predicted problem (not yet measured)
+## Polling loops
 
 Because the two 68000 models run at different speeds relative to the
 ND-100, a firmware polling loop (68000 reading a mailbox until the ND-100
 writes it, or the ND-100 polling STATUS) will run a different number of
 times on each side. The streams will then differ in the number of
-identical repeated reads even when both cards behave correctly. If the
-first lockstep runs show this, the proposed rule is: collapse a run of
-identical consecutive R/IOX_R lines (same address, same value) into one
-line with a count, and do not compare the count. That rule is NOT active
-until Ronny approves it.
+identical repeated reads even when both cards behave correctly.

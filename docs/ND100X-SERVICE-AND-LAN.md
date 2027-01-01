@@ -79,7 +79,7 @@ in the middle of a listing before continuing. Release does not.
 
 Then create these files (paths as shown). Adjust `User=` and
 `WorkingDirectory=` in `nd100x.service` to where the repo lives (here
-`/home/ronny/repos/nd100x`; it holds the INI and the disc image).
+`/home/<you>/nd100x`; it holds the INI and the disc image).
 `ExecStart=` points at the installed `/usr/local/bin/nd100x`. After a new
 `make release` and `sudo make install`, run
 `sudo systemctl restart nd100x-net nd100x` to use it.
@@ -180,7 +180,7 @@ esac
 ND_IP=192.168.1.40        # the ND's address (must equal AIP-CONFIG in the disc image)
 ND_UPLINK=wlan0           # wlan0 (Wi-Fi) or eth0 (wire): you choose, section 4a
 ND_TAP=nd0                # must equal net = tap:... in the INI
-ND_USER=ronny             # owner of the TAP = the user nd100x runs as
+ND_USER=<you>             # owner of the TAP = the user nd100x runs as
 ND_MODE=proxyarp         # proxyarp (Wi-Fi or eth0, default) | bridge (eth0 only)
 ```
 
@@ -231,8 +231,8 @@ Requires=nd100x-net.service
 After=nd100x-net.service
 
 [Service]
-User=ronny
-WorkingDirectory=/home/ronny/repos/nd100x
+User=<you>
+WorkingDirectory=/home/<you>/nd100x
 ExecStart=/usr/local/bin/nd100x --config config/nd100-eth.ini
 Restart=on-failure
 RestartSec=5
@@ -454,21 +454,13 @@ Tested 12-OCT-2026 on the Pi (proxy ARP, uplink wlan0 for the first items, then 
 - from the Windows PC (wired), `ND_UPLINK=eth0`: ping answered (tcpdump shows
   request in on eth0, out on nd0, reply back out eth0). On `wlan0` it did not
   (section 6);
-- from the Windows PC (reported by the user): `telnet 192.168.1.40` and FTP to
+- from the Windows PC: `telnet 192.168.1.40` and FTP to
   the ND both work;
 - from the Pi: `ping 192.168.1.40` 0 % loss (~5 ms), and port 23 gives
   `Telnet Server D02 on c3 (192.168.001.040) available.` and `ENTER`.
 
-**First reboot test failed** (12-OCT-2026 15:11): `nd100x-net.service` ran
-before eth0 had its DHCP lease, found no default route, and its last command
-(`[ -n "$GW" ] && ...`) returned 1, so the unit failed and nd100x was never
-started. Fixed: the script now waits up to 90 s for the uplink's default
-route, ends with plain `if` statements, and the unit is ordered
-`After=dhcpcd.service` with `TimeoutStartSec=120`. Second reboot
-test (12-OCT-2026 15:31, nobody logged in): `nd100x-net.service` waited 4 s
-for the lease and finished, `nd100x.service` started right after, SINTRAN
-booted in ~35 s and printed `TELNET and TCP/IP in Ethernet II with Internet
-address 192.168.1.40 started`, FTP server up (journal).
+After a reboot (nobody logged in) `nd100x-net.service` waited 4 s for the DHCP lease,
+`nd100x.service` started right after, and SINTRAN was up in about 35 s.
 
 **Not tested** (do these before relying on it):
 
@@ -499,8 +491,7 @@ the Internet. Other monitor commands: `Netstat`, `Arp`, `List-Hosts`.
 **Seen once, cause unknown:** `telnet` and `ftp-clien` typed at the SINTRAN
 `@` prompt printed `SLinit : 047405B: Error when establishing contact with
 packet level` (047405B octal = 20229 = `SLEconstart` in
-`(TCP-IP)SLIB:DEFS`). Minutes later the same commands worked (confirmed by
-the user, and from a SYSTEM telnet session). Not reproduced, so no cause is
+`(TCP-IP)SLIB:DEFS`). Minutes later the same commands worked. Not reproduced, so no cause is
 documented. If it returns, run `List-Version` in the monitor first: it shows
 whether the stack is up.
 

@@ -4,30 +4,7 @@
 
 The ND100X emulator implements a sophisticated Microsoft Debug Adapter Protocol (DAP) integration that provides full-featured debugging capabilities. This analysis examines the architecture, implementation patterns, and interactions between components that enable debugging of emulated ND-100 programs.
 
-## 🆕 Latest Updates (October 2025)
-
-**Mixed-Language Debug Support Implemented!**
-
-The DAP integration has been significantly enhanced to support mixed C and assembly debugging. See new documentation:
-
-- **`docs/DAP_CAPABILITIES_ANALYSIS.md`** - Start here: the capabilities today, and the 2025 audits and changes
-- **`docs/DAP_INTEGRATION_GUIDE.md`** - Complete integration guide
-- **`docs/VSCODE_EXTENSION_UPDATES.md`** - VS Code extension changes
-- **`docs/STABS_PARSER_IMPLEMENTATION.md`** - Remaining work (STABS parser)
-
-**Key Improvements:**
-- ✅ Honest capability advertising (removed false claims)
-- ✅ Source reference system for non-disk files
-- ✅ Multi-table symbol lookup (STABS → MAP → AOUT)
-- ✅ Enhanced stack frames with source references
-- ✅ Enhanced breakpoint resolution
-- ✅ Source request command (NEW)
-- ✅ VS Code extension updated for C and assembly
-- ✅ Comprehensive documentation
-
-**What Remains:**
-- ⏳ Enhanced STABS parser (for full C debugging)
-- ⏳ Expression evaluator (for conditional breakpoints)
+What the server can do today is in `docs/DAP_CAPABILITIES_ANALYSIS.md`; how to use it is in `docs/DAP_INTEGRATION_GUIDE.md`.
 
 ## Architecture Overview
 

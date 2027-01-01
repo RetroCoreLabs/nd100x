@@ -144,7 +144,7 @@ Classification markers (edit `RECIPES` / `FAIL` / `REFUSE` in the script to exte
 
 - **FAIL**: `** ERROR` (also inside `*** ERROR`), `TPE initialization error`, `The clock does not work`,
   `No interrupt generated`, `FATAL`, `FAILED`, `MISMATCH`. Every such line is printed. On a fast host
-  the clock lines of BUGS.md I2 come at times, and the program is FAIL then.
+  the clock lines come at times (see "The clock setting for a TPE floppy"), and the program is FAIL then.
 - **SKIP**: `MANUAL DISABLE switch is ON`, `No such command`, `NO SUCH FILE NAME`
 - **PASS**: reached `End of run` / `End of test`
 
@@ -200,10 +200,10 @@ Why: the default clock (`--rtc=wall`) gives one pulse per 20 ms of PC time while
 full speed. TPE Monitor B01 starts the clock card (IOX 13 at 000163B), counts level-13
 interrupts in its own handler (002433B-002444B, counter at 002430B) and tests the count after
 152,001 instructions (read at 056347B, tested at 030566B). At full speed those take about 8 ms,
-so a pulse may not fall inside them and TPE stops with "TPE42 The clock does not work"
-(BUGS.md I2). With `--rtc=ticks` the clock pulses every 20 ms of instructions at the speed
+so a pulse may not fall inside them and TPE stops with "TPE42 The clock does not work".
+With `--rtc=ticks` the clock pulses every 20 ms of instructions at the speed
 setting, so the count does not depend on the host. The `nd120_tpe_pipe` ctest passes
-`--rtc=ticks`. The default clock of nd100x stays the wall clock (owner decision 2026-12-10).
+`--rtc=ticks`. The default clock of nd100x is the wall clock.
 
 ## 7. DISC-TEMA
 

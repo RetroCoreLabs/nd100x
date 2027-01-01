@@ -1,9 +1,8 @@
 # Running one program as a library call, and the MON handler with a context
 
-Asked by the sintranx session (sintranx `src/docs/emulator-run-program-request.md`, 2026-12-01).
 The ND-500 side is nd500x `docs/RUN-PROGRAM-LIBRARY.md`.
 
-## What changes
+## What the library gives
 
 1. **The MON handler with a context.** Next to `cpu_set_mon_handler(CpuMonHandler)`, which is
    kept, `cpu_set_mon_handler_ctx(CpuMonHandlerCtx, void *context)` and
@@ -51,7 +50,7 @@ The ND-500 side is nd500x `docs/RUN-PROGRAM-LIBRARY.md`.
    its hook. No new process-wide state: the settings are copied into the globals the machine
    already has (one machine per process).
 
-8. **The input wait is on the program's thread** (2026-12-02, sintranx S6; the same as nd500x).
+8. **The input wait is on the program's thread** (the same as nd500x).
    The calls that wait for input from an ND-100 program (1B, 21B, 50B, 310B) are not committed
    (`wait_requested`). `nd100_mon_glue_call` then sets P back to the MON, notes the wait of the
    session's console in the glue (`Nd100MonGlue.wait`, from ndmonlib's `mon_console_wait_begin`)
@@ -68,7 +67,7 @@ The ND-500 side is nd500x `docs/RUN-PROGRAM-LIBRARY.md`.
    console's wait return. No field was added to the request. The shell's own console has no wait
    function and is tried again between slices as before.
 
-9. **A call's own wait (ndmonlib `mon_wait.h`, 2026-12-02).** A call may wait for something other
+9. **A call's own wait (ndmonlib `mon_wait.h`).** A call may wait for something other
    than typed input (a window's event, a message). Its handler calls `mon_request_wait` with a
    `MonCallWait` and returns; the glue notes it (`Nd100MonGlue.call_wait`) and puts P back to the call, and `nd100_run_execute` calls
    `wait` on the program's thread, with nothing held, then makes the call again. The second
@@ -87,7 +86,7 @@ The ND-500 side is nd500x `docs/RUN-PROGRAM-LIBRARY.md`.
 
 10. **A privileged or an illegal instruction ends the run** (`ND100_RUN_FAULT`): no operating system
    is there to take the level 14 interrupt. An illegal one ends with the line SINTRAN III prints,
-   `ERROR 24 AT      5; ILLEGAL INSTRUCTION` (the address after the instruction; lane 2, 2026-12-02).
+   `ERROR 24 AT      5; ILLEGAL INSTRUCTION` (the address after the instruction).
    Illegal is every word the CPU has no instruction for, as for the interrupt itself; the ND-100
    Reference Manual (ND-06.014.2A, 3.3.9) names 1402XX, 1405XX, 1407XX, 1411XX, 1413XX, 1415XX,
    1417XX, 1421XX, 1423XX and 1425XX when they are not implemented. In a booted SINTRAN nothing
@@ -104,10 +103,10 @@ The ND-500 side is nd500x `docs/RUN-PROGRAM-LIBRARY.md`.
    8 characters, then `B` (nd-lang `docs/measurements/terminal-settings-program-end-2026-12-07.md`).
    When the program has set an escape handler with 300B, ESCAPE in 1B or 267B is no user break: the
    call is not committed and the program goes on at the handler with A 4, T 4214B, X the handler's
-   address, L 177777B, D and B as they were (ndmonlib `MonContext.escape_to_handler`, BUGS.md M84;
+   address, L 177777B, D and B as they were (ndmonlib `MonContext.escape_to_handler`;
    nd-lang `docs/measurements/user-escape-nd100-2026-12-07.md`).
    Every end then puts the terminal's echo (3B) and break (4B) strategies back, in a `mon_enter`
-   step of its own (ndmonlib `mon_terminal_program_end`, BUGS.md M82): measured for 0B and ESCAPE;
+   step of its own (ndmonlib `mon_terminal_program_end`): measured for 0B and ESCAPE;
    whether SINTRAN III does it at the end or at the next command line is not measured.
 12. **A dump of an ended program.** `ND100_RUN_FAULT`, `ND100_RUN_MON_STOP` and a stop flag of
    `ND100_RUN_STOP_DUMP` leave `NAME-001:DUMP` in the user's SINTRAN folder; no other ending does, and

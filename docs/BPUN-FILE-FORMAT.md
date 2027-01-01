@@ -1,10 +1,8 @@
 # The :BPUN file format (Bootable Punched Tape)
 
-Authoritative format description (supplied 2026-07, previously living only
-in session history). Implemented in `src/ndlib/load_bpun.c`. The costly
-mistake this document exists to prevent: the program ENTRY POINT is the
-**Start** field - entering at the Boot field (often 0) sends the CPU on a
-runaway (the MAC "hang" was exactly this, not a missing MON call).
+Implemented in `src/ndlib/load_bpun.c`. Note that the
+program ENTRY POINT is the **Start** field. Entering at the Boot field (often 0)
+sends the CPU on a runaway.
 
 ## Layout
 

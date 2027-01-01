@@ -9,8 +9,7 @@ hardware-conformance code. All paths are relative to the repo root.
 
 - **Booting SINTRAN mutates the pack.** A boot writes swap and segment data
   back to the disk image; even a "quick look" boot changes the file. NEVER
-  boot an original image - always boot a scratch copy (see
-  docs/VERIFICATION.md for the copy workflow).
+  boot an original image - always boot a scratch copy.
 - **"DIRECTORY ENTERED BY ANOTHER SYSTEM"** is not corruption. SINTRAN stamps
   the entering CPU's system number into the directory
   (`ext_last_system_number` in the ndfs library's model). If a pack was left
@@ -91,8 +90,3 @@ hardware-conformance code. All paths are relative to the repo root.
 - Establish which binary (which build directory) and which image the failure
   was observed on BEFORE reading any code. `nd100x --version` prints the git
   hash, dirty flag and build time precisely so this takes one command.
-- When an external handoff document, research note or oracle contradicts the
-  emulator, treat the claim as unverified until checked against source,
-  microcode listings or a live measurement. Handoff docs have been wrong
-  about segment-name storage, INIBU layout, FPP encodings and acceptance
-  criteria.

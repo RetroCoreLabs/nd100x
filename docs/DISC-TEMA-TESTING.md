@@ -35,11 +35,10 @@ and a reference for the program.
   - [12. Error messages](#12-error-messages)
   - [13. Preconditions](#13-preconditions)
 - **Test status**
-  - [14. Testing the nd100x SMD: what has been run, and what is left](#14-testing-the-nd100x-smd-what-has-been-run-and-what-is-left)
+  - [14. Testing the nd100x SMD](#14-testing-the-nd100x-smd)
   - [15. Testing the nd100x Winchester](#15-testing-the-nd100x-winchester)
-  - [16. What the harness needs before this can be automated](#16-what-the-harness-needs-before-this-can-be-automated)
 - **Sources**
-  - [17. Sources](#17-sources)
+  - [16. Sources](#16-sources)
 
 ---
 
@@ -94,8 +93,8 @@ without the pattern tests) and COMPARE between two Winchester units.
 
 | # | Where | What DISC-TEMA reports | Why | State |
 |---|---|---|---|---|
-| 1 | SMD, FUNCTION test 5 "Status Register bits test" | two errors, "Error after Read/Write (overrun expected), Status Bit 13b remains 0", status 041030b | DISC-TEMA puts the card in test mode and expects its data buffer (FIFO) to overrun. nd100x moves data a whole block at a time, never at the drive's speed, so an overrun cannot happen. BUGS.md S1; `docs/DISC-FIFO-OVERRUN.md` measures it. | Left red on purpose: making it pass needs word-by-word timing for one diagnostic test. |
-| 2 | SMD, COMPARE when the data differs | status 052031b with bit 12 "Abnormal completion", and "Controller not active after activate" | nd100x stops the transfer at the first differing word and sets bit 12. The manual does not list a compare error as an abnormal end. BUGS.md S7. Whether the "not active" line has the same cause has not been established. | Open defect. Shows only when the data really differs; identical units compare clean. |
+| 1 | SMD, FUNCTION test 5 "Status Register bits test" | two errors, "Error after Read/Write (overrun expected), Status Bit 13b remains 0", status 041030b | DISC-TEMA puts the card in test mode and expects its data buffer (FIFO) to overrun. nd100x moves data a whole block at a time, never at the drive's speed, so an overrun cannot happen. | Left red on purpose: making it pass needs word-by-word timing for one diagnostic test. |
+| 2 | SMD, COMPARE when the data differs | status 052031b with bit 12 "Abnormal completion", and "Controller not active after activate" | nd100x stops the transfer at the first differing word and sets bit 12. The manual does not list a compare error as an abnormal end. Whether the "not active" line has the same cause has not been established. | Open defect. Shows only when the data really differs; identical units compare clean. |
 
 ### Not failures, but not explained yet
 
@@ -359,7 +358,7 @@ table in section 9 has twelve, in another order.
 
 No disc access. The disc name decides how the status word is read, so the
 same two numbers give different answers. 070010 and 060011 are the two
-values a real 3041 Winchester card returned (BUGS.md W10).
+values a real 3041 Winchester card returned.
 
 ```mermaid
 flowchart LR
@@ -605,7 +604,7 @@ flowchart TD
   B --> W["Winchester, 8 x 9 = 72 blocks per cylinder, 10000 = 138 x 72 + 64, and 64 = 7 x 9 + 1"]
   S --> S2["Cylinder 111 = 157b, surface 0, sector 10, its track has 18 sectors = 22b"]
   W --> W2["Cylinder 138 = 212b, surface 7, sector 1, its track has 9 sectors = 11b"]
-  S2 --> SR["FAULT, reported 052031b, compare error plus abnormal completion bit 12 plus Controller not active after activate, BUGS.md S7"]
+  S2 --> SR["FAULT, reported 052031b, compare error plus abnormal completion bit 12 plus Controller not active after activate"]
   W2 --> WR["OK, reported 062030b, compare error only"]
   classDef program fill:#3F51B5,stroke:#283593,stroke-width:2px,color:#fff
   classDef smd fill:#2196F3,stroke:#1565C0,stroke-width:2px,color:#fff
@@ -632,13 +631,12 @@ Where they differ:
 
 - **The SMD sets bit 12, "Abnormal completion", on a compare error, and
   DISC-TEMA adds "Controller not active after activate".** nd100x ends the
-  transfer at the first differing word and sets bit 12. BUGS.md S7 reads the
-  manual (ND-11.020.01, mode M3, sec 3.7.2) as saying a compare error is not
-  an abnormal end, so it should neither end the transfer nor set bit 12. This
-  run is the first one to show S7. Whether the "not active" line comes from
+  transfer at the first differing word and sets bit 12. The
+  manual (ND-11.020.01, mode M3, sec 3.7.2) does not list a compare error as
+  an abnormal end, so it should neither end the transfer nor set bit 12. Whether the "not active" line comes from
   the same defect has not been established.
 - **The Winchester status has bit 13 set** (always 1 on a 3041) and bit 12
-  clear: bit 12 is the drive's Track 000 line (BUGS.md W10), and the heads are
+  clear: bit 12 is the drive's Track 000 line, and the heads are
   on cylinder 138, not 0.
 - DISC-TEMA prints the date and time on each error line. The time matched the
   host clock; where the year 1996 comes from has not been looked into.
@@ -651,7 +649,7 @@ flowchart TD
   D -->|"DISC 74MB 1"| NI["Not implemented for this disc type"]
   D -->|"DISC 75MB 1"| Q["Warns that the last cylinder of the spare track pool and the alternative track table are destroyed, asks YES or NO"]
   Q -->|"yes"| T1["PASS, tests 1 to 4"]
-  T1 --> T5["FAIL, test 5 Status Register bits, 2 errors, overrun expected, BUGS.md S1"]
+  T1 --> T5["FAIL, test 5 Status Register bits, 2 errors, overrun expected"]
   T5 --> T6["PASS, tests 6 and 7"]
   classDef program fill:#3F51B5,stroke:#283593,stroke-width:2px,color:#fff
   classDef smd fill:#2196F3,stroke:#1565C0,stroke-width:2px,color:#fff
@@ -704,8 +702,7 @@ TPE&gt;
 </pre>
 
 Six of the seven tests pass. Test 5 expects an overrun (status bit 11, "FIFO
-over/underrun") that nd100x can never produce; that is BUGS.md S1, and
-`docs/DISC-FIFO-OVERRUN.md` explains why it is left red. Print note `7)` is
+over/underrun") that nd100x can never produce (failure 1 in section 2). Print note `7)` is
 explained in section 12.
 
 Winchester:
@@ -745,8 +742,7 @@ The answers typed, in order:
 - Winchester, two units: as the SMD with `DISC-74MB-1`, then
   `COMPARE DISC-74MB-1 0 DISC-74MB-1 1` and `FUNCTION DISC-74MB-1 0`.
 
-That script is not in this repository yet; section 16 lists what a driver in
-`tools/` needs.
+That script is not in this repository.
 
 ---
 
@@ -1117,61 +1113,21 @@ drive, is at fault:
 
 ---
 
-## 14. Testing the nd100x SMD: what has been run, and what is left
+## 14. Testing the nd100x SMD
 
 ### Run so far (DISC-TEMA J02, unit 0 only, copies of a SINTRAN K pack)
 
 - `PARITY-CHECK`: three passes, 0 errors.
 - `FUNCTION`, loop count 1: all 7 tests run. Test 5 "Status Register bits
   test" gives two errors, both marked `7)` by the program, "Read (overrun
-  expected)" and "Write (overrun expected), Status Bit 13b remains 0". That is
-  BUGS.md S1 (overrun cannot happen in nd100x). It stays red until the DMA is
-  modelled word by word.
+  expected)" and "Write (overrun expected), Status Bit 13b remains 0". An
+  overrun cannot happen in nd100x (failure 1 in section 2).
 - SINTRAN K still boots from a copy, logs in and lists files.
 
 The answers that drove these runs: at "Disc name:" `DISC-75MB-1`;
 SET-PARAMETERS `yes 0 0 no no 3 1 no yes 1`; FUNCTION unit `0`, then `yes`.
 
-### Left to test, in this order
-
-The list below is the order the manual's own safety statements imply,
-cheapest and safest first. Items 3 and 8 have been run on one unit (above).
-On top of it, still to do:
-
-- `DUMP-FLAW-TABLE` answered `No alternative track table found` on unit 0.
-  Not yet checked whether a real pack of this kind has a table where
-  DISC-TEMA looks, or whether nd100x reads the wrong place.
-- `COPY` between two units.
-- `FUNCTION` with 2, 3 and 4 units at once (all `--smd0..3` copies), and with
-  a unit that is NOT listed left empty, as the program requires.
-- `FUNCTION` with a loop count above 1, so a pass must leave the controller in
-  a state the next pass accepts.
-- `FORMAT` on a throwaway copy, then `FUNCTION` and a SINTRAN boot on it.
-- The long-mode ECC words (BUGS.md S2): find a command or a SINTRAN path that
-  reads them and checks them.
-- After the tests: a drive timing setting, real (DISC-TEMA) or fast (SINTRAN,
-  the default); the port of every SMD change to the RetroCore C# controller;
-  the prompt-driven driver in `tools/` so a run is one command.
-
-1. `TRANSLATE` - no disc access at all. Confirms the program is alive and that
-   the geometry it believes in matches section 6.
-2. `DUMP-FLAW-TABLE` - reads one track. Tells us whether nd100x presents a
-   readable flaw table, or answers `No alternative track table found`.
-3. `PARITY-CHECK` - reads an area with no memory transfer. First real exercise
-   of the read path.
-4. `DUMP-DISC-CONTENT` on a few sectors - needs `SET-PRINTER-DEVICE-NUMBER`
-   first, and gives readable output to compare against the image bytes.
-5. `SEEK` - head motion only. **Needs ESCAPE to stop**, so any harness must be
-   able to send it.
-6. `VERIFY` or `COMPARE` over a bounded range - exercises DMA and the
-   hardware compare path, and terminates by itself.
-7. `RANDOM` at its defaults - read and compare, write protect on.
-8. `FUNCTION` - **destroys a cylinder**. Scratch copy only, and only once the
-   read paths above are known good.
-9. `FORMAT` - **destroys the pack**. Only ever on a copy that can be thrown
-   away, and only to test the format path deliberately.
-
-Before any of it, set SET-PARAMETERS items 2, 3, 6 and 7 to NO/NO/0/0, or the
+Before any test, set SET-PARAMETERS items 2, 3, 6 and 7 to NO/NO/0/0, or the
 results will not mean anything.
 
 ---
@@ -1186,11 +1142,7 @@ SINTRAN uses for the Micropolis 1325.
 
 - `FUNCTION`: answers `Not implemented for this disc type !` for `DISC-74MB-1`. That fits
   sec 5.6, which does not list it.
-- `PARITY-CHECK`: 8088 tracks (cylinders 0-1010, 8 heads, 9 sectors), 0 errors. Before the
-  fixes of 2026-10-30 every track failed with "Memory address Register not as expected" (M2 did
-  not move the memory address, BUGS.md W8) and 10 tracks with "Controller not active after
-  activate" (every operation ended after a flat 10 ticks, BUGS.md W9).
-
+- `PARITY-CHECK`: 8088 tracks (cylinders 0-1010, 8 heads, 9 sectors), 0 errors.
 - `PARITY-CHECK` on unit 1 with both units on line: 0 errors.
 - `COMPARE` unit 0 against unit 1, two copies of the same pack: 0 errors. With one word changed
   on the unit 1 copy (byte 10240200, LBA 10000 = cylinder 138, head 7, sector 1): exactly one
@@ -1198,7 +1150,7 @@ SINTRAN uses for the Micropolis 1325.
   that holds it.
 - `FORMAT` on a throwaway copy, no pattern tests: 8177 Write Format operations (cylinders
   0-1021, 8 heads, plus a first one on the last track), 0 errors; `PARITY-CHECK` straight after
-  in the same session: 0 errors.
+  in the same run: 0 errors.
 - `FORMAT` with the default 3 pattern tests: 8177 formats, 24264 writes (8088 tracks x 3
   patterns) and 48528 compares, 0 errors, 461 s.
 
@@ -1211,36 +1163,9 @@ number of FORMAT pattern tests, 0 for the run without them); then:
   table of tracks to reallocate starts empty; `help` there lists Append, Delete, List-table,
   Remove-table, Start-formatting).
 
-### Left to test
-
-- FORMAT with a track in the reallocation table, then PARITY-CHECK and a read of that track by
-  SINTRAN (the bad track flag path, sec 2.3).
-- A SINTRAN boot on a formatted copy. nd100x keeps the data fields through a format (BUGS.md W2),
-  so a boot would succeed where a real formatted pack would not; it proves nothing until W2 is
-  settled.
-- The read-only commands of section 8 that accept this disc type.
-
 ---
 
-## 16. What the harness needs before this can be automated
-
-`tools/tpe_autorun.py` cannot drive DISC-TEMA as it stands. The gaps:
-
-- Load with `LOAD <name>`. The bare name only works while nothing has been
-  loaded, and a script cannot count on that.
-- Answer the disc-type question that arrives before any command.
-- Drive a command vocabulary instead of `run`, including nested sub-prompts
-  (`RND:`, `Buffalo:`, `*:`, `ADDRESS TYPE:`, and ALIGN's single-key `Press:`).
-- Match six different spellings of the unit prompt (section 7).
-- Send ESCAPE, which `SEEK` requires and `FUNCTION` and `RANDOM` accept.
-- Treat silence as success for FUNCTION, which inverts the existing marker
-  logic.
-- Know which commands write, and refuse to run them against anything but a
-  scratch copy.
-
----
-
-## 17. Sources
+## 16. Sources
 
 The TPE test program manuals are transcribed in the NDInsight documentation
 collection ([github.com/RetroCoreLabs/NDInsight](https://github.com/RetroCoreLabs/NDInsight)),

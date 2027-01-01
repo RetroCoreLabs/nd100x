@@ -791,13 +791,11 @@ Already optimized with hash table:
 
 ## Related Documents
 
-- `dap-analysis.md` - Original DAP analysis
-- `DAP_CAPABILITIES_ANALYSIS.md` - The capabilities today, and the 2025 audits and changes
-- `VSCODE_EXTENSION_UPDATES.md` - VS Code extension guide
+- `dap-analysis.md` - How the debugger is built into the emulator
+- `DAP_CAPABILITIES_ANALYSIS.md` - What the server can do
 
 ## References
 
 - [Debug Adapter Protocol Specification](https://microsoft.github.io/debug-adapter-protocol/specification)
 - [STABS Debug Format Documentation](https://sourceware.org/gdb/current/onlinedocs/stabs.html)
 - [PDP-11 a.out Format](https://www.retro11.de/ouxr/211bsd/usr/man/cat5/a.out.0.html)
-

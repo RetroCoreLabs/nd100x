@@ -1,6 +1,6 @@
 # Working on nd100x
 
-How the source is laid out, how to build it, how a release is made, and what is left to do.
+How the source is laid out, how to build it, and how a release is made.
 
 ## Project Goals
 
@@ -13,9 +13,6 @@ How the source is laid out, how to build it, how a release is made, and what is 
   * WebAssembly (WASM) Glass UI for running the emulator in the browser
   * RISC-V cross-compilation
   * DAP debugger integration for step-by-step debugging
-* Planned
-  * Ethernet device emulation
-  * SCSI CD-ROM and floppy targets (the SCSI hard disk and streamer are implemented)
 
 ## Project Structure
 
@@ -97,20 +94,6 @@ If a build job fails the release is **not** published — `needs: [build-linux, 
 * **Push to `main`** — runs every build job as a CI check; no release is created.
 * **Pull request to `main`** — same, plus `concurrency.cancel-in-progress: true` cancels superseded PR builds to save runner minutes.
 * **`Actions → Build & Release → Run workflow`** (`workflow_dispatch`) — manual dry build, no release published.
-
-## Known unfinished work
-
-Every `TODO` and `FIXME` left in the source without an owner is catalogued in
-the [TODO and FIXME inventory](TODO-INVENTORY.md) - 51 of them across 16
-files, with the file, line, enclosing function and the comment itself, so each
-can be judged on its own.
-
-A separate, optional code-quality exercise measures the source against the
-house C standard (BARR-C:2018 plus SEI CERT C). What is left of it, batched by
-how much judgement each change needs, is written up in the
-[cleanup handoff](CLEANUP-TODO.md), along with how to run the rule engine
-and the validation gate. None of it is required to build or run the emulator -
-it is there for whoever wants to improve the code quality.
 
 ## Multiple systems
 

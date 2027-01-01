@@ -1,7 +1,6 @@
 # The :PROG file format
 
-Authoritative format description (supplied 2026-07, previously living only
-in session history). Implemented in `src/ndlib/load_prog.c`.
+Implemented in `src/ndlib/load_prog.c`.
 
 ## File layout
 

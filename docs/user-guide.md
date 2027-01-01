@@ -329,5 +329,10 @@ head -c 131072000 /dev/zero | tr '\0' '\377' > TAPE.IMG
 build/bin/nd100x --boot=smd --scsi1=tape:TAPE.IMG
 ```
 
-The drive is built from the Tandberg TDC 3620/40/60 Reference Manual. What still
-differs from the real drive is listed in [BUGS.md](../BUGS.md), entry C6.
+The drive is built from the Tandberg TDC 3620/40/60 Reference Manual. What differs
+from the real drive:
+
+- COPY and linked commands are refused with ILLEGAL REQUEST.
+- Filemarks count as blocks in the block addresses of READ POSITION and LOCATE. The manual does not say
+  whether the real drive does this.
+- It is always the streamer: there is no SCSI magnetic tape unit (HP 88780 / NDSTK 2925).

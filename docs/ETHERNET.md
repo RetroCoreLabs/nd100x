@@ -21,9 +21,7 @@ This document covers:
 11. [Several native nd100x on one subnet without the gateway](#11-several-native-nd100x-on-one-subnet-without-the-gateway)
 12. [FAQ](#12-faq)
 
-Every fact below that was measured says so and gives the date. Port details
-and the evidence for each part of the card are in
-`docs/ETHERNET-II-PORT-PLAN.md` and `docs/ethernet-port/PHASE-LOG.md`.
+Every fact below that was measured says so and gives the date.
 
 ---
 
@@ -507,8 +505,9 @@ the same segment with the `udp` or TCP backends.
 - **Only `--eth0` on the command line.** Thumbwheels 1-3 are INI only, which
   with the one-card limit means: the card is always thumbwheel 0 unless set
   through the INI.
-- **TPE ETHERNET-TWO**: tests 12, 24, 25 and 26 fail (in RetroCore too);
-  see section 4 of `docs/ETHERNET-II-PORT-PLAN.md`.
+- **TPE ETHERNET-TWO**: tests 12 (timer), 24 and 25 (memory parity) and 26
+  (write protect) fail. The card's parity error interrupt and write-protect
+  interrupt are not emulated.
 - **`pcap:` only on Windows**; Linux uses `tap:`. No pcap backend on
   Linux or macOS.
 

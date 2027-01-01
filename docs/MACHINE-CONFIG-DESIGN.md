@@ -1,18 +1,12 @@
-# Machine Configuration Design (nd100x / nd110x / nd120x)
+# Machine configuration (nd100x / nd110x / nd120x)
 
-Status: DESIGN DRAFT for review. No code committed against this yet.
-Author target: /path/to/nd100x
-
-This document proposes replacing the ever-growing per-device command line with a
-single, user-editable **machine configuration** expressed as an INI file, plus a
-controller registry that both the native binary and the WASM Glass UI consume.
-
-It supersedes the ad-hoc plan in the earlier SCSI/HDD chat and folds that work in
-as the *first client* of the new model.
+One emulated machine is described by one INI file: CPU, controllers, discs, what to
+boot and the runtime options. The native program and the browser version read the
+same file. Ready-made machines are in `config/`, and `config/README.md` lists them.
 
 ---
 
-## 1. Goals and hard requirements (from the user)
+## 1. What the configuration does
 
 1. **INI, text-only, easy to hand-edit.** Not JSON, not TOML. Plain `[section]` +
    `key = value`.
@@ -31,15 +25,12 @@ as the *first client* of the new model.
    build the UI, and serializes the UI back to INI. It also offers to
    **download the .ini** file so the user can run the native binary with the
    exact same machine.
-7. **CPU type is live now.** `[machine] cpu = 100|110|120`, default 100. Stored
-   in the machine model and selectable from the web window. (Behavioral
-   differences between 100/110/120 are minimal today per project goals - this
-   sets the selected CPU mode; instruction-set effects land as they are
-   implemented.)
+7. **CPU type:** `[machine] cpu = 100|110|120`, default 100. Also selectable from
+   the web window.
 8. **Only CPU + RTC + console are permanent.** Everything else - printer, paper
    tape, floppy, SMD, SCSI, HDLC, extra terminals - is a configurable peripheral/
    controller. For backward compatibility the disc + core peripherals default to
-   ON when no INI is present (today's behavior).
+   ON when no INI is present.
 
 ---
 
@@ -49,7 +40,7 @@ One descriptor per controller *type*. This table is the ONLY place that knows a
 controller's address map - the CLI parser, INI parser, validator, WASM window,
 and gateway all read from it. Adding a controller type is one new row.
 
-Descriptor fields (proposed C struct `ControllerDescriptor`):
+Descriptor fields:
 
 | field                | meaning                                                        |
 |----------------------|----------------------------------------------------------------|
@@ -63,10 +54,7 @@ Descriptor fields (proposed C struct `ControllerDescriptor`):
 | `bootable`           | may this controller be a boot device?                          |
 | `add_fn`             | fn that instantiates + configures the device (existing adders) |
 
-### Known values to seed the table (VERIFY against device source before coding)
-
-These are read from the current code; the ident derivations MUST be taken from
-each device's `Ident` implementation, not invented:
+### The controllers
 
 - **smd**  — wheel 0, IOX base `01540`, disc, 4 slots (SMD only), bootable.
   Currently added unconditionally in `DeviceManager_AddAllDevices()`
@@ -90,8 +78,7 @@ each device's `Ident` implementation, not invented:
   here only so the overlap validator knows their reserved IOX ranges.
 - **paper-tape (reader/punch) / line-printer / extra terminals** — configurable
   peripherals. Default ON when no INI is present (compatibility); representable
-  in the INI so a user can omit or tune them. Full peripheral config may land in
-  a later step; v1 focuses the config UI on disc + hdlc controllers + cpu.
+  in the INI so a user can omit or tune them.
 
 Ident codes are intentionally absent from this table: they are computed inside
 each device (from the thumbwheel) and are never surfaced to config.
@@ -141,7 +128,7 @@ instantiated (and skipped by the overlap validator). See the shipped default
 includes `[terminals]` (enabled = list of terminal numbers; console/0 always on;
 baud = line speed of every terminal, default 9600, the speed switch: 50, 75, 110, 134.5,
 150, 200, 300, 600, 1200, 1800, 2400, 4800, 9600 or 19200; typed and pasted keys reach the
-CPU no faster than that line carries them, BUGS.md T1)
+CPU no faster than that line carries them)
 and `[peripheral.*]` sections (paper-tape reader/punch, line printer).
 
 ```ini
@@ -152,7 +139,7 @@ and `[peripheral.*]` sections (paper-tape reader/punch, line printer).
 cpu = 100                 ; 100 | 110 | 120   (default 100)
 fpp = 48                  ; 32 | 48 - installed floating point unit (default 48;
                           ; 32 = optional single-precision FPP, T untouched by NLZ/DNZ)
-rtc = ticks               ; ticks | wall - RTC time base (default ticks;
+rtc = wall                ; ticks | wall - RTC time base (default wall;
                           ; ticks = one pulse per 10550 executed instructions,
                           ; wall = one pulse per 20 ms of host wall-clock time)
 
@@ -229,7 +216,7 @@ Notes:
   `default_media` (hdd for scsi; the only media for smd/floppy). A bare Windows
   path like `C:\x.img` is still a path (media prefix only honored when the text
   before the first `:` is a known media word) - same rule as today's `--scsiN`.
-- Ident never appears here or anywhere in config. `nd100x --show-config` (new)
+- Ident never appears here or anywhere in config. `nd100x --show-config`
   prints the resolved machine (controllers, wheels, IOX ranges, disks, boot).
 
 ---
@@ -257,9 +244,7 @@ nd100x.ini:46  [boot] device = scsi.0.4: SCSI ID 4 has no image.
 nd100x.ini:46  [boot] device = scsi.0.0: media is 'cdrom' but only 'hdd' can boot.
 ```
 
-Implementation: a small INI tokenizer (there is no INI lib in-tree; a ~150-line
-hand parser is enough and avoids a new dependency), feeding the descriptor-driven
-validator. Shared by native and (compiled to WASM) the browser.
+The native program and the browser version use the same parser and the same checks.
 
 ---
 
@@ -268,31 +253,27 @@ validator. Shared by native and (compiled to WASM) the browser.
 At startup, if no `--config FILE` is given:
 1. Derive base name from `argv[0]` (basename, strip directory and any `.exe`).
 2. Look for `<base>.ini` in the current working directory.
-3. If found, load it. If not found, fall back to built-in defaults (today's
-   "SMD at TW0, boot smd" behavior) so a bare `./nd100x` still boots.
+3. If found, load it. If not found, fall back to built-in defaults
+   (SMD on thumbwheel 0, boot from it) so a bare `./nd100x` still boots.
 
-`nd100x` -> `nd100x.ini`; symlink/rename to `nd110x` -> `nd110x.ini`. This pairs
-naturally with the coming CPU-type selection: an `nd110x` symlink can ship an
-`nd110x.ini` whose `[machine] cpu = 110`.
+`nd100x` -> `nd100x.ini`; symlink/rename to `nd110x` -> `nd110x.ini`. An
+`nd110x` symlink can have an `nd110x.ini` with `[machine] cpu = 110`.
 
 ---
 
-## 7. CLI relationship (what stays, what goes)
+## 7. The INI and the command line
 
-- **Hardware moves into the INI.** `--smd0..3`, `--scsi0..6`, `--hdlc=...`,
-  `--boot=...` become either (a) thin sugar that mutates the in-memory config
-  before validation, kept as *deprecated aliases* for one release, or (b)
-  removed in favor of `--config`. Recommendation: keep as aliases one release,
-  print a deprecation hint suggesting the INI equivalent.
+- **Hardware options** (`--smd0..3`, `--scsi0..6`, `--hdlc=...`, `--boot=...`) also work
+  on the command line, on top of what the INI says.
 - **Runtime options live in the `[runtime]` INI section AND on the CLI.** The
   INI provides defaults; a CLI flag (`--telnet`, `--throttle`, `--host-cpu`, `--idle-count`, `--charset`,
   `--printdir/--tapedir`, `--debugger/--port`, `--trace`, `--watch`,
   `--breakpoint`, `--max-instr`, `--ring-dump`, `--verbose`) overrides the INI
   value for that run. CLI wins so one-off debugging never requires editing the
   file.
-- **New helper flags**: `--config FILE`, `--show-config` (resolve + print the
-  machine, including derived idents), `--write-config FILE` (dump current
-  resolved machine as INI - the native equivalent of the web "download .ini").
+- **Helper flags**: `--config FILE`, `--show-config` (print the resolved machine and
+  exit), `--write-config=FILE` (write the resolved machine as an INI file, like
+  "Download .ini" in the browser).
 
 ---
 
@@ -306,52 +287,3 @@ naturally with the coming CPU-type selection: an `nd110x` symlink can ship an
 - The window's model IS the INI: it stores the INI text in localStorage
   (`nd100x-machine-ini`), parses it to render, serializes on edit.
 - **Download .ini** button writes `nd100x.ini` for use with the native binary.
-- The disc controllers' disks reuse the HDD Disk Manager (tabbed SMD/SCSI/
-  Winchester) from the earlier plan - the manager becomes the "disks" editor for
-  a selected controller instance.
-- CPU-type dropdown (100/110/120) wired to `[machine] cpu` (disabled until CPU
-  selection lands).
-
----
-
-## 9. How the in-flight SCSI/HDD work folds in
-
-Already done and still valid under this model (drive types are independent of the
-config mechanism):
-- `DRIVE_WINCHESTER` enum stub (C) + `drive_type_name`.
-- `template-glass/js/disk-types.js` shared constants.
-- OPFS block I/O threaded with `driveType` (C `machine.c` + `emu-worker.js`) so
-  SCSI unit 0 does not alias SMD unit 0.
-
-WIP / to reconcile:
-- `emu-worker.js` currently references `Module._MountSCSIFromOPFS` /
-  `_UnmountSCSI`, which are NOT yet added in `nd100wasm.c` (tree does not link as
-  WASM right now). Either add those exports (Phase 1 of the old plan) or gate the
-  references until the config work reaches the mount layer.
-
-Recommended integration order once this design is approved:
-1. Controller registry + `MachineConfig` + INI parser + validator (native C).
-2. Binary-name autoload + `--config`/`--show-config`/`--write-config`.
-3. Port existing devices (smd/floppy/scsi/hdlc) onto the registry; old flags
-   become aliases.
-4. Finish SCSI mount exports + HDD tabbed manager as the disc editor.
-5. WASM "Machine Setup" window + INI save/download.
-6. Gateway: per-controller disc images keyed by (type,wheel,unit); driveType
-   already on the wire.
-7. Docs + version bump + tag.
-
----
-
-## 10. Open items to confirm before coding
-
-1. RESOLVED: ident is machine-internal only (in each device's source), never in
-   config - not stored, not displayed. No ident table needed.
-2. RESOLVED: only CPU + RTC + console are permanent. Printer, paper tape, floppy,
-   SMD, SCSI, HDLC, extra terminals are all configurable (default ON when no INI).
-3. RESOLVED: `[runtime]` INI section is in; CLI flags override it per run.
-4. RESOLVED (default): keep old hardware flags one release as aliases that feed
-   the same model, with a deprecation hint. Revisit removal later.
-5. RESOLVED: CPU-type is live now - `[machine] cpu` selects 100/110/120 and is
-   stored in the model + web window; instruction-set effects land incrementally.
-
-All open items resolved. Ready to implement in the order listed in section 9.

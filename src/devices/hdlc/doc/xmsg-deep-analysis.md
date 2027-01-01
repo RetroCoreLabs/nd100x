@@ -910,11 +910,11 @@ This detailed analysis shows that SINTRAN implements comprehensive multi-layered
 
 ### Analysis of DCB Fragmentation in Small Messages
 
-The user observed that **small X.25 messages are split into 3 different DCBs** in their emulator, and asked whether **collecting them into one HDLC packet** could cause problems.
+**Small X.25 messages are split into 3 different DCBs** in the emulator. This section looks at whether **collecting them into one HDLC packet** could cause problems.
 
 #### **Evidence from Log Analysis**
 
-From `F:\RC\hdlc-analysis\xmsg-log.txt`, we see the pattern:
+The HDLC log shows the pattern:
 
 ```log
 Device; [21:42:43.676] HDLC DMA 1: DMA REOM position = 16, RXFlags=RSOM, REOM
@@ -984,7 +984,7 @@ The correct behavior is:
 
 ### Key SINTRAN Source Code Evidence
 
-From the **HDREC routine** (Lines 104171-104675) in `s3vs-4-L-RONNY.symb`, the receiver logic shows:
+From the **HDREC routine** (Lines 104171-104675) in the SINTRAN L source listing, the receiver logic shows:
 
 #### **Frame Processing Loop (Lines 104527-104675)**
 

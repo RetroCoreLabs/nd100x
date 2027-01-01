@@ -106,8 +106,7 @@ pins these, which a port should copy or change only on purpose:
   "ready for sending" stays set. Whether real hardware does this: NOT VERIFIED.
 - The IOX+11 device clear resets the card but copies the modem's present line inputs
   (signal detect, DSR, ring indicator, ready for sending) back in, so signal detect stays
-  in IOX+10 on a connected line (000144, 001555). Before BUGS.md H6 was fixed the clear
-  zeroed them and the modem never reported signal detect again (000104, 001515).
+  in IOX+10 on a connected line (000144, 001555).
 - Transmitter active stays set after a DMA send: the transmitter clears its own enable,
   not TXE.
 - DMA DEVICE CLEAR clears mode, sync and transmitter control, so SINTRAN's IOX+3 and +7
@@ -165,9 +164,9 @@ passes.
   came back after ESC. No login was made on the remote machine.
 - **TPE `HDLC-MEGALIN-D00`** (internal maintenance loop, ND-110CX):
   - `RUN DMA` prints DMA compare errors and loops, with and without the chip; the error
-    lists are byte-identical. A defect from before the removal: BUGS.md H2.
+    lists are byte-identical. A defect from before the removal.
   - `RUN PIO` with the chip: "No receiver interrupt"; without it: "No transmitter
-    interrupt", as section 5 says. BUGS.md H3.
+    interrupt", as section 5 says.
 
 ## 7. Not verified
 
