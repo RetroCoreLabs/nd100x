@@ -1,4 +1,4 @@
-# Ethernet II port tests (docs/ETHERNET-II-PORT-PLAN.md).
+# Ethernet II port tests.
 #
 # test_ethernet holds the ports of the RetroCore tests; every test is an
 # ETH_TEST(CsClass, CsMethod) that registers itself, and

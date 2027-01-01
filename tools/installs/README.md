@@ -10,7 +10,7 @@ answering its questions the way ND's install notes say, and then checks the resu
 | [`nd500-monitor-reentrant/`](nd500-monitor-reentrant/README.md) | ND-500-MONITOR as a reentrant subsystem (ND 211305, step 2.1) | none | ND-100 + ND-5000 |
 | [`linkage-loader-h02/`](linkage-loader-h02/README.md) | Linkage-Loader H02 (ND 210319H02) | 1, from the archive | ND-100 + ND-5000 |
 | [`linker-b01/`](linker-b01/README.md) | LINKER B01 (ND 211224B01) | 1, from the archive | ND-100 + ND-5000 |
-| [`backup-manager-b02/`](backup-manager-b02/README.md) | Backup Manager B02 (ND 211226B02) | 6, from the archive | ND-100 + ND-5000 |
+| [`backup-manager-b02/`](backup-manager-b02/install.py) | Backup Manager B02 (ND 211226B02) | 6, from the archive | ND-100 + ND-5000 |
 | [`cobol-85-k01/`](cobol-85-k01/install.py) | COBOL-85 K01 (ND 210177K01); no installer on the floppy, so ND's COPY-DOMAIN way; needs steps 2 and 3. Installs, but the compiler prints nothing yet (see the script) | 1, from the archive | ND-100 + ND-5000 |
 | [`fortran-500-k02/`](fortran-500-k02/install.py) | FORTRAN-500 K02 (ND 210190K02); copies EXCEPT-LIB-D02:NRF (ND 210511D02, a floppy without installer) to SYSTEM first, which the installer's environment check asks for. Needs step 2 | 2, from the archive | ND-100 + ND-5000 |
 | [`user-environment-c02/`](user-environment-c02/README.md) | User Environment C02, English (ND 210518C02); ND installer UE-INSTALL-C01 with UE-INSTAL-EN-C02:COM; needs XMSG started at boot; adds @UE-FUNC-C START to LOAD-MODE:BATC | 3, from the archive | ND-100 + ND-5000 |

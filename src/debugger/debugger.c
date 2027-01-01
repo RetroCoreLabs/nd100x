@@ -4683,7 +4683,7 @@ static int on_set_exception_breakpoints(DAPServer *server)
 }
 
 /// @brief Can the conditions of a breakpoint be read? If not the client is told now: a condition that
-///        cannot be read would never stop, which looks as if the program never came there (BUGS.md D10)
+///        cannot be read would never stop, which looks as if the program never came there
 /// @return true, or false with bp->verified false and bp->message the reason
 static bool conditions_are_good(DAPBreakpoint *bp, const char *condition, const char *hit_condition)
 {
@@ -4745,7 +4745,7 @@ static int cmd_set_breakpoints(DAPServer *server)
     // the old ones go. Refused here before, it left them armed and the program stopped there
     // again after "continue" (nd-lang docs/BUGS.md P4).
     // Only this source's: the breakpoints of the other source files (the other units of the
-    // program) stay (BUGS.md D6).
+    // program) stay.
     if (breakpoint_count == 0)
     {
         bkpt_manager_clear_source(source_path);
@@ -4766,7 +4766,7 @@ static int cmd_set_breakpoints(DAPServer *server)
     LOG(LOG_CAT_DAP, LOG_DEBUG, "Setting %d breakpoints in %s\n", breakpoint_count, source_path);
 
     // Clear the user breakpoints of this source only: instruction/function/data breakpoints and
-    // the breakpoints of other source files stay (BUGS.md D6)
+    // the breakpoints of other source files stay
     bkpt_manager_clear_source(source_path);
 
     // Process each breakpoint
@@ -5164,7 +5164,7 @@ static int cmd_set_data_breakpoints(DAPServer *server)
         }
 
         // A watch stops at every access of its kind. What it cannot do is refused, not dropped
-        // in silence (BUGS.md D9).
+        // in silence.
         const char *const wanted = ctx->access_types[i];
         if ((ctx->conditions && ctx->conditions[i] && ctx->conditions[i][0]) ||
             (ctx->hit_conditions && ctx->hit_conditions[i] && ctx->hit_conditions[i][0]))
@@ -5911,7 +5911,6 @@ static int cmd_pause(DAPServer *server)
     if (rc == 0)
     {
         // The CPU is held: a step that was running is over, its temporary breakpoints go
-        // (BUGS.md D3)
         bkpt_step_end();
         // The same when it had just ended and is not told of yet: the pause is the stop to report.
         if (cpu_get_stop_reason() == STOP_REASON_STEP)

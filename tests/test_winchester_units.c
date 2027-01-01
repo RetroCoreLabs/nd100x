@@ -511,7 +511,7 @@ static void run_checks(void)
         device_clear();
 
         /* The SINTRAN driver's recovery: device clear, read the block address
-         * (IOX 506), "register - 1" is the failing sector (BUGS.md W7). Two
+         * (IOX 506), "register - 1" is the failing sector. Two
          * sectors from sector 2: sector 2 is found, sector 3 fails. */
         st = transfer(0, WD_OP_READ_TRANSFER, 1, 2, 2, 0x100, 2 * WORDS, 0);
         CHECK(st & ST_ADDR_MISM, "two sectors over the flagged one: address mismatch");
@@ -631,7 +631,7 @@ static void run_checks(void)
 
         /* M2, 2 sectors: no memory cycles, but the address and the word count
          * run through (DISC-TEMA PARITY-CHECK and the SINTRAN driver both read
-         * the address back; BUGS.md W8). */
+         * the address back). */
         s_mem[0x400] = 0xBEEF;
         s_mem[0x400 + 2 * WORDS - 1] = 0xCAFE;
         st = transfer(0, WD_OP_READ_PARITY, 0, 2, 0, 0x400, (uint16_t)(2 * WORDS), 0);

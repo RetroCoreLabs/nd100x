@@ -172,7 +172,7 @@ static uint16_t terminal_tick(Device *self)
     // (ND-06.016.01 B.1, IOX 303). Until 2026-11-04 a character came every 100
     // instructions, about ten times a 9600-baud line, and a long typed line could
     // overflow SINTRAN's 64-character input ring buffer (DTxxR MAX) while the
-    // command reader was busy: BUGS.md T1.
+    // command reader was busy.
     //
     // The input channel does not wait for the output channel. "Each channel is
     // controlled independently and contains its own set of control, status and

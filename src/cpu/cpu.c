@@ -736,7 +736,7 @@ void cpu_watchpoint_triggered(uint32_t addr, bool is_write)
     ND100_CPU->watch_hit_pc = gPC;
     cpu_set_stop_reason(STOP_REASON_DATA_BREAKPOINT);
     cpu_set_run_mode(CPU_BREAKPOINT);
-    bkpt_step_end(); // a step that was running is over (BUGS.md D3)
+    bkpt_step_end(); // a step that was running is over
     if (!gDebuggerEnabled)
     {
         /* WARN, not INFO: the default level is *:warn, and at INFO a stop asked for with --watch
@@ -1108,7 +1108,7 @@ static void private_cpu_tick(void)
 bool cpu_instruction_is_jump(void)
 {
     // The debugger's own read, not the CPU's memory_fetch(): this runs on the debugger thread, and a
-    // fault in the CPU's read is a longjmp into the CPU thread's setjmp (BUGS.md D11).
+    // fault in the CPU's read is a longjmp into the CPU thread's setjmp.
     const int word = Dbg_ReadVirtualMemoryISpace(gPC);
     if (word < 0)
     {

@@ -3,7 +3,7 @@
 # commit-msg hook: reject any commit message that mentions the AI assistant.
 #
 # Standing project rule: commit messages never mention Claude, Anthropic, or
-# any AI assistant. The rule exists in CLAUDE.md but has been violated by
+# any AI assistant. The rule has been violated by
 # default-generated trailers (Co-Authored-By: Claude ...), and cleaning that
 # up costs a git filter-branch across every affected repo. This hook makes
 # the mistake impossible instead of relying on anyone remembering the rule.

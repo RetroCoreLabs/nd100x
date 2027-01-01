@@ -426,7 +426,7 @@ test: debug
 	@echo "Running tests..."
 	cd $(BUILD_DIR) && ctest --output-on-failure
 
-# Ethernet II port checks (docs/ETHERNET-II-PORT-PLAN.md, Phase 0):
+# Ethernet II port checks:
 # stub/const/matrix/test-parity scripts plus the C tests, built in build_eth.
 .PHONY: eth-check
 eth-check:

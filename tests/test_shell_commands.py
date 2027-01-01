@@ -79,8 +79,8 @@ class ShellCommands(unittest.TestCase):
         self.assertIn("STOP-SPOOLING: not carried out", out)
 
     def test_an_answer_the_shell_does_not_carry_out_is_named(self):
-        # HOLD gives ndmonlib's MON_COMMAND_WAIT (9), which --shell does not carry out (BUGS.md, "Shell:
-        # LOAD-BINARY refused with an empty reason"; LOAD-BINARY gives 10 and RT-LOADER 8 the same way):
+        # HOLD gives ndmonlib's MON_COMMAND_WAIT (9), which --shell does not carry out
+        # (LOAD-BINARY gives 10 and RT-LOADER 8 the same way):
         # the shell names the answer's number, never an empty "not carried out ()"
         out = self.shell("HOLD 1,1\nEXIT\n")
         self.assertIn("HOLD: not carried out (ndmonlib answer 9", out)

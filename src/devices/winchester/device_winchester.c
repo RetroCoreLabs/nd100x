@@ -560,7 +560,7 @@ static void wd_seek_end_later(Device *self, WDDiskInfo *disk, uint32_t ticks)
  * average seek 28 ms "including settling time", maximum seek 62 ms, 3600 rpm
  * (average latency 8.33 ms, so one revolution is 16.7 ms).
  *
- * NOT in the data sheet, and so an assumption (BUGS.md W9): the shape of the seek curve
+ * NOT in the data sheet, and so an assumption: the shape of the seek curve
  * between those three points. It is drawn as two straight lines through
  * (1 cylinder, 6 ms), (one third of the stroke, 28 ms) and (full stroke,
  * 62 ms), as the SMD model does. Whether the other drive types the card
@@ -747,8 +747,8 @@ static void wd_store_track_format(WDDiskInfo *disk, int cylinder, int head, cons
  *
  * A transfer of several sectors goes on to the next sector and, at the end of
  * a track, to the next head (the same layout the image file has, see
- * wd_disk_chs_to_lba). The manual does not say whether the card does that
- * (BUGS.md W3); it cannot go on to the next cylinder without a seek, so a
+ * wd_disk_chs_to_lba). The manual does not say whether the card does that;
+ * it cannot go on to the next cylinder without a seek, so a
  * transfer that runs off the arm's cylinder ends in address mismatch.
  */
 static bool wd_address_fields_found(WDDiskInfo *disk, int cylinder, int head, int sector, int count,
@@ -812,7 +812,7 @@ static uint16_t wd_test_pattern_word(uint32_t i)
 
 /*
  * The block address register after an operation. INFERRED from the SINTRAN
- * driver, not stated in ND-11.015.01 (BUGS.md W7): after an address mismatch
+ * driver, not stated in ND-11.015.01: after an address mismatch
  * the driver reads the register and takes "register - 1" as the failing
  * sector (WINCHESTER:NPL, IERR: "A-1=:ADMIA % SAVE FAILING BLOCK ADDRESS");
  * that is only right if the card has moved the register one sector past each
@@ -888,7 +888,7 @@ static void wd_execute_go(Device *self)
     /* A unit with no pack is a drive that is switched off or not there: no
      * ready, no clocks, no seek complete. Every operation, positioning ones
      * too, ends with "Disk fault or missing clocks" (sec 3.5 bit 7). The manual
-     * does not name the bit for a seek on an absent drive (BUGS.md W4). */
+     * does not name the bit for a seek on an absent drive. */
     if (!wd_unit_attached(self, disk))
     {
         disk->diskUnitNotReady = true;
@@ -925,7 +925,7 @@ static void wd_execute_go(Device *self)
             /* maxCylinders is the number of cylinders (sec 2.1 "Cylinders
              * total"; the layout table's MAXCY+1), so the last one is
              * maxCylinders - 1. What a real drive does when stepped past either
-             * end is not in the manual (BUGS.md W5); the arm stops there. */
+             * end is not in the manual; the arm stops there. */
             disk->cylinder += (int32_t)regs->wordCounter;
             if (disk->cylinder > disk->maxCylinders - 1)
             {
@@ -998,7 +998,7 @@ static void wd_execute_go(Device *self)
          * cylinder and the control word's head, two words per sector from
          * memory (sec 3.4.6). Phase 5 of a formatted sector is "write dummy
          * data"; what that data is, the manual does not say, so the image's
-         * data fields are left as they were (BUGS.md W2). */
+         * data fields are left as they were. */
         if (regs->deviceOperation == WD_OP_WRITE_FORMAT)
         {
             uint32_t addr = ((uint32_t)regs->memoryAddressHiBits << 16) | regs->memoryAddress;
@@ -1006,8 +1006,8 @@ static void wd_execute_go(Device *self)
             int sectors = (int)(regs->wordCounter / 2u);
             if (sectors > spt)
             {
-                /* More fields than the track has sectors: not described
-                 * (BUGS.md W2); the first track's worth is used. */
+                /* More fields than the track has sectors: not described;
+                 * the first track's worth is used. */
                 sectors = spt;
             }
             uint16_t words[2 * WD_MAX_SECTORS_PER_TRACK];
@@ -1089,7 +1089,7 @@ static void wd_execute_go(Device *self)
         }
 
         /* Zeroed: what the card writes after the last word of a count that
-         * ends inside a sector is not in the manual (BUGS.md W6); zero is used. */
+         * ends inside a sector is not in the manual; zero is used. */
         uint8_t *buffer = (uint8_t *)calloc(block_counter, (size_t)self->blockSizeBytes);
         if (!buffer)
         {
@@ -1176,7 +1176,7 @@ static void wd_execute_go(Device *self)
             {
                 /* No memory cycles (sec 3.4.3), but the address and word
                  * counters still run through the sectors as the data passes the
-                 * FIFO. Not stated in the manual (BUGS.md W8); DISC-TEMA J02
+                 * FIFO. Not stated in the manual; DISC-TEMA J02
                  * PARITY-CHECK, the card's checkout (sec 5.6), reads the memory
                  * address back after every M2 and reports "Memory address
                  * Register not as expected" when it has not moved ("Core address

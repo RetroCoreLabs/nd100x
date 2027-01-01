@@ -3,7 +3,7 @@
  *
  * The browser build gets a paste or a WebSocket frame in all at once. The terminal's input
  * queue holds TERMINAL_QUEUE_SIZE keys; the backlog holds the rest and moves them on as the
- * queue empties (BUGS.md T1). What this file checks:
+ * queue empties. What this file checks:
  *   - a drain moves no more keys than the queue has room for, so the overrun bit stays clear;
  *   - 3000 keys pushed at once, drained every 10000 instructions as the browser's Step() does,
  *     all reach the UART, in order;

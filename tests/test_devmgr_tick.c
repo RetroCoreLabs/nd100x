@@ -15,7 +15,7 @@
  *     a bit that is set or cleared between two calls;
  *   - a character queued on a terminal reaches the UART after its line time:
  *     start, data, parity and stop bits at the line speed, in instructions at
- *     the real-time rate (BUGS.md T1), also when it was queued after a long
+ *     the real-time rate, also when it was queued after a long
  *     stretch with nothing to do;
  *   - a burst of characters arrives whole, in order, one line time apart, and
  *     the free room in the queue says how many more can be queued.

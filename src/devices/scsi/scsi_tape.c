@@ -1268,8 +1268,8 @@ static void tdc_command_erase(SCSITapeDevice *tape)
  * 1D 07) "executed on TANDBERG TDC 3600 will perform no operation". The
  * Tandberg manual calls Selftest 2 an acceptance test that writes and reads
  * the cartridge, but does not say what it writes or reports (section
- * 10.1.2). Chosen by Ronny, 2026-11-01. nd100x BUGS.md C6 keeps the open
- * question of what a real drive answers.
+ * 10.1.2). OPEN: what a real drive
+ * answers has not been measured.
  */
 static void tdc_command_send_diagnostic(SCSITapeDevice *tape)
 {
@@ -1418,8 +1418,7 @@ static void tdc_command(SCSITarget *t)
     }
 
     /* Linked commands (Link bit) answer with INTERMEDIATE status and run the
-     * next CDB; that is not modelled. Refused loudly; nd100x BUGS.md names
-     * it. */
+     * next CDB; that is not modelled. Refused loudly. */
     if (control & 0x01)
     {
         LOG(LOG_CAT_SCSI, LOG_ERROR, "TAPE%d: linked command 0x%02X is not supported\n",
@@ -1594,7 +1593,7 @@ static void tdc_command(SCSITarget *t)
 
     case TDC_COPY:
         /* Copy (section 9.3.1) makes the drive an initiator that reads a disk
-         * on the same bus. Not modelled; refused loudly, nd100x BUGS.md. */
+         * on the same bus. Not modelled; refused loudly. */
         LOG(LOG_CAT_SCSI, LOG_ERROR, "TAPE%d: COPY is not supported\n", tape->unit);
         tdc_illegal(tape, TDC_X_ILCM);
         break;

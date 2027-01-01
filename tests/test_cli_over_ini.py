@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The machine flags on the command line win over a --config INI, on a real boot.
 
-BUGS.md L1 (measured 2026-11-08): with --config, a --scsi1=tape:FILE given on the same
+Measured 2026-11-08: with --config, a --scsi1=tape:FILE given on the same
 command line was dropped without a word - SINTRAN's selection of SCSI ID 1 timed out -
 while --show-config printed the drive. The boot path now resolves the machine the same
 way as --show-config (resolve_machine_config in src/frontend/nd100x/nd100x.c).

@@ -218,7 +218,7 @@ static void hdlc_reset(Device *self)
     // detect only once, when the line comes up), so zeroing our copy here would
     // lose it for good: SINTRAN's IOX+11 device clear (+11 = 000140) then left
     // +10 without signal detect forever (000104 / 001515 instead of 000144 /
-    // 001555; BUGS.md H6). So after clearing, copy the modem's present stored
+    // 001555). So after clearing, copy the modem's present stored
     // levels back. With no modem, or a line that is not up, they read 0.
     data->rxModemFlags.raw = 0;
     data->txModemFlags.raw = 0;
@@ -521,7 +521,7 @@ static void hdlc_write(Device *self, uint32_t address, uint16_t value)
                 // significant 16 bits of a buffer address ... (IOX GP + 15 (octal)) and then writing
                 // the two most significant buffer address bits (bank bits) together with the command
                 // bits" (ND-12.018.01 A.5.2). Until 2026-12-22 a 0 kept the bank of the command
-                // before, so TPE HDLC-MEGALIN-D00 did its LOAD in bank 0 from bank 7 (was BUGS.md H2).
+                // before, so TPE HDLC-MEGALIN-D00 did its LOAD in bank 0 from bank 7.
                 // The receive and transmit latches above are unchanged.
                 data->dmaBankBits = new_bank;
                 break;

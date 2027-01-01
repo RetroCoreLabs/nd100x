@@ -346,7 +346,7 @@ Nd100LoadResult nd100_run_load_reentrant(const char *name, unsigned segment, uin
      * two-page probe subsystems (MONSV, MONST: a word written through an indirect address read back) ran with it.
      * What SINTRAN's page table 2 maps at each page at this start was not read (the debugger reaches no page-table
      * words); the pages are left as machine_prog_map_two_bank and mon_nd100_reentrant_enter make them. The D and B
-     * a subsystem starts with still differ from lane 2 (BUGS.md: a reentrant subsystem starts with other D and B). */
+     * a subsystem starts with still differ from lane 2. */
 #ifdef ND100X_WITH_NDMON
     const MonSegment *const seg = mon_segment_by_number(segment);
     const bool second_bank = seg != NULL && seg->logad >= 0100u && (seg->logad - 0100u) + seg->pages > 0100u;

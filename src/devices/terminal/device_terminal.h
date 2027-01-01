@@ -239,7 +239,7 @@ int terminal_take_queued_key(Device *self);
  *        the input data register (IOX 300; the value as read, 0 when no character was ready),
  *        I written by the CPU to the input control register (IOX 303; the whole 16-bit word,
  *        six octal digits). Without the variable nothing is written.
- *        Why: BUGS.md D5 - text sent to the console was sometimes never echoed, and nothing
+ *        Why: text sent to the console was sometimes never echoed, and nothing
  *        showed where it stopped.
  * @param step One of K Q O D X C W R I.
  * @param self The terminal device, or NULL when there is none (K, D, X).

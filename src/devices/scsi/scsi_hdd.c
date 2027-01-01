@@ -591,8 +591,7 @@ static int scsihdd_mode_page_index(int page)
  * hdinfo) instead of the drive's own 36 x 512-byte default format, because a
  * block number maps to a file offset through that geometry. The other page 3
  * fields are the layout ported 2026-07-17 from RetroCore
- * SCSIHDD.CommandModeSense; where they differ from Appendix B is listed in
- * BUGS.md C5.
+ * SCSIHDD.CommandModeSense; they differ from Appendix B in places.
  */
 static void scsihdd_default_mode_page(SCSIHDDDevice *hdd, int page, uint8_t *out)
 {
@@ -779,7 +778,7 @@ static void scsihdd_mode_pages_init(SCSIHDDDevice *hdd)
  * byte (or bit) the drive lets the host change is copied into the current
  * values; the other bytes keep their value.
  *
- * Not done here (BUGS.md C5): the block descriptor's block length is not
+ * Not done here: the block descriptor's block length is not
  * taken, and a value that the drive would refuse (a non-changeable field that
  * differs, or a skew larger than the sectors per track, Appendix B) is not
  * refused.
@@ -861,7 +860,7 @@ static void scsihdd_apply_mode_select(SCSIHDDDevice *hdd)
  * per track. The C# reply (pages 0x30 Apple, 0x08, 0x04, 0x03, 0x02, 0x01,
  * 0x00, downwards) put zeros at both offsets, entry 7 got size 0, and the next
  * DISK-MM command stopped with "(CS) Error in consistency of partition block"
- * (BUGS.md C5; traced in DISK-MM at 125100-125146 and 133034-133072).
+ * (traced in DISK-MM at 125100-125146 and 133034-133072).
  *
  * An unimplemented single page (other than 0x3f) fails with CHECK CONDITION /
  * ILLEGAL REQUEST / invalid field in CDB (0x24).
@@ -916,7 +915,7 @@ static void scsihdd_command_mode_sense(SCSIHDDDevice *hdd)
         /* Current, changeable, default or saved values, by the page control
          * field (CDB byte 2 bits 7-6). DISK-MM FORMAT-INITIALIZE reads the
          * default and the saved values of pages 3 and 4 after FORMAT UNIT and
-         * compares them (BUGS.md C5). */
+         * compares them. */
         pos += scsihdd_mode_page(hdd, p, pc, &t->scsi_cmdbuf[pos]);
     }
 
@@ -1222,8 +1221,7 @@ static void scsihdd_command(SCSITarget *t)
          * with track skew 0 and cylinder skew 6 (for 18 sectors per track),
          * and of the default page 4 unchanged. That the Micropolis keeps the
          * current values as the saved ones on FORMAT UNIT is inferred from
-         * that check; its SCSI document (110011) has not been found
-         * (BUGS.md C5).
+         * that check; its SCSI document (110011) has not been found.
          *
          * FmtData (CDB byte 1 bit 4) means a defect list follows in a DATA OUT
          * phase (SCSI-2 section 8.2.1). Its 4-byte header is taken; defect
@@ -1286,7 +1284,7 @@ static void scsihdd_command(SCSITarget *t)
      *
      * Found missing by SCSI-TV-B00 device tests 4 "SCSI bus data transport"
      * and 5 "SCSI bus stress", which send READ BUFFER mode 000b to find the
-     * buffer length and then write and read back test patterns (the former BUGS.md C4).
+     * buffer length and then write and read back test patterns.
      */
     case SC_READ_BUFFER:
     case SC_WRITE_BUFFER:

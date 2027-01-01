@@ -448,8 +448,8 @@ static int ndmon_page_back(void *cpu, unsigned pit, unsigned page, char *why, si
  * page reads the terminal's background segment on the disc, the swap copy the last program left there, whichever
  * program it was (nd-lang probes MONFW then MONSW, new-planc docs/measurements/reentrant-unwritten-page-2026-12-22.md:
  * 000000B on a fresh pack, PMONFW's 062002B and 062004B after PMONFW). This machine keeps no such swap copy per
- * terminal, so after a program that left one these words are wrong (BUGS.md, "Unwritten page after 323B is always
- * 0"). The protect word is the own page's. */
+ * terminal, so after a program that left one these words are wrong: they
+ * read 0. The protect word is the own page's. */
 static int ndmon_page_unwritten(void *cpu, unsigned pit, unsigned page, char *why, size_t why_max)
 {
     (void)cpu;
@@ -1051,7 +1051,7 @@ Nd100xCommandResult nd100x_ndmon_command(const char *line, const char *const *ow
         /* Every other answer is named by its number, so an answer this shell does not carry out is
          * never hidden behind an empty reason: MON_COMMAND_NOT_SUPPORTED (-1) with its why, and also
          * RT_LOADER (8), WAIT (9, HOLD) and BINARY (10, LOAD-BINARY, PLACE-BINARY, GOTO-USER), which
-         * --shell does not carry out yet (BUGS.md, "Shell: LOAD-BINARY refused with an empty reason"). */
+         * --shell does not carry out yet. */
         printf("%s: not carried out (ndmonlib answer %d%s%s)\n", step.command ? step.command : text, r,
                step.why[0] != '\0' ? ": " : "", step.why);
         return ND100X_COMMAND_REFUSED;

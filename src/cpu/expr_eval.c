@@ -426,7 +426,7 @@ static uint16_t parse_primary(Parser *p)
              * interrupt and no longjmp to the CPU's trap point. The CPU's own read
              * (mms_read_virtual_memory) did all three from inside a breakpoint condition and
              * gave 0 for an absent page; a longjmp from the debugger thread into the CPU
-             * thread's setjmp ended nd100x with "stack smashing detected" (BUGS.md D11). */
+             * thread's setjmp ended nd100x with "stack smashing detected". */
             int word = p->check_only ? 0 : Dbg_ReadVirtualMemoryISpace(val);
             if (word < 0)
             {

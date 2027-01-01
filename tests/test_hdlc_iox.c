@@ -824,7 +824,7 @@ static void test_dma_load_dump_registers(void)
  * address bits (bank bits) together with the command bits" (ND-12.018.01 A.5.2): bank bits 0 mean
  * bank 0. The card kept the bank of the command before when they were 0, so TPE HDLC-MEGALIN-D00
  * RUN DMA did its LOAD in bank 0 from bank 7 after a DUMP there and failed words 305-337 of every
- * block (was BUGS.md H2). */
+ * block. */
 static void test_dma_load_dump_bank_zero(void)
 {
     begin("dma_load_dump_bank_zero");
@@ -1293,8 +1293,8 @@ static const IoxStep SEQ_RX_SETUP[] = {
     {'L', 0,    13,     1,       "rec:53 level 13: RX modem status change"},
     {'I', 0,    13,     IDENT_CARD1, "rec:54 IDENT level 13"},
     /* rec:55 recorded 0x0044 (000104): signal detect lost by the device
-     * clear, BUGS.md H6. Fixed: the clear keeps the line's carrier. */
-    {'R', RRTS, 0,      0000144, "rec:55 RRTS = 000144 (RxActive SD DSR; recorded 000104 before H6)"},
+     * clear. Fixed: the clear keeps the line's carrier. */
+    {'R', RRTS, 0,      0000144, "rec:55 RRTS = 000144 (RxActive SD DSR; recorded 000104 before the fix)"},
     {'W', WRTC, 001734, -1,      "rec:57 +11 <= 0x03DC"},
     {'L', 0,    13,     0,       "rec: no level 13 after the second 0x03DC"},
 };
@@ -1319,7 +1319,7 @@ static const IoxStep SEQ_SEND_DONE[] = {
 static const IoxStep SEQ_RECEIVE_DONE[] = {
     {'L', 0,    13,     1,       "rec:114 level 13: DMA RX"},
     {'I', 0,    13,     IDENT_CARD1, "rec:123 IDENT level 13"},
-    /* rec:124 recorded 0x034D (001515) without signal detect, BUGS.md H6. */
+    /* rec:124 recorded 0x034D (001515) without signal detect. */
     {'R', RRTS, 0,      0001555, "rec:124 RRTS = 001555 (recorded 001515 before H6)"},
     {'W', WRTC, 001734, -1,      "rec:126 +11 <= 0x03DC"},
     {'L', 0,    13,     0,       "rec: no level 13 after the 0x03DC re-arm"},
@@ -1351,7 +1351,7 @@ static void test_seq_rx_setup(void)
     end();
 }
 
-/* BUGS.md H6: the IOX+11 device clear (+11 = 000140 in SINTRAN's start-up)
+/* The IOX+11 device clear (+11 = 000140 in SINTRAN's start-up)
  * resets the card, but signal detect, data set ready and ring indicator are
  * inputs from the line, which a card-side clear cannot change. After the clear
  * the card must show the modem's present line state again: on a connected

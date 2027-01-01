@@ -709,7 +709,7 @@ static void sintran_receiver_setup(Card *c)
     level_is(c, 13, 1, "rx setup: level 13 (modem status change)");
     CHECK_EQ(c->name, c->ident(c, 13), c->ident_code, "rx setup: IDENT level 13");
     CHECK_EQ(c->name, c->rd(c, RRTS), 0000144,
-             "rx setup: +10 = 000144 (receiver active, SD, DSR; 000104 before BUGS.md H6)");
+             "rx setup: +10 = 000144 (receiver active, SD, DSR; 000104 before the fix)");
     c->wr(c, WRTC, 001734);
     level_is(c, 13, 0, "rx setup: no level 13 after the second 001734");
     c->rx_cursor = 0;
@@ -901,7 +901,7 @@ static void on_level13(Card *c, Card *peer)
     {
         c->level13_frame_end++;
         CHECK_EQ(c->name, rrts, 0001555,
-                 "level 13 after a frame: +10 = 001555 (001515 before BUGS.md H6)");
+                 "level 13 after a frame: +10 = 001555 (001515 before the fix)");
         int before = c->recv_count;
         harvest(c, peer);
         c->rx_frames_seen_by_irq += c->recv_count - before;
@@ -914,7 +914,7 @@ static void on_level13(Card *c, Card *peer)
          * level 13 allowed: block end, no frame end. */
         CHECK_EQ(c->name, rrts, 0000555,
                  "level 13 without frame end: only a block end inside a frame (+10 = 000555; "
-                 "000515 before BUGS.md H6)");
+                 "000515 before the fix)");
         if (c->level13_other < 8)
         {
             c->level13_other_rrts[c->level13_other] = rrts;

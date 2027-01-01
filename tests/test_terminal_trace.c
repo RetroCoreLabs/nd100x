@@ -7,7 +7,7 @@
  * Fakes as in test_terminal_carrier.c: device_terminal.c is linked in directly, so the card's
  * real register handlers write the trace through their true entry points.
  *
- * What is checked (device_terminal.h, terminal_input_trace; BUGS.md D5): with
+ * What is checked (device_terminal.h, terminal_input_trace): with
  * ND100X_INPUT_TRACE set, a CPU read of the input data register (IOX 300) writes an R line with
  * the byte read, and a CPU write of the input control register (IOX 303) writes an I line with
  * the whole 16-bit word. Before these two, a byte that reached the card but was never read by
@@ -146,7 +146,7 @@ int main(void)
     dev->startAddress = 0300; /* the console card, IOX 300-307 */
     TerminalData *data = (TerminalData *)dev->deviceData;
 
-    /* SINTRAN writes 44205B to the input control register in a boot (BUGS.md D5, measured). */
+    /* SINTRAN writes 44205B to the input control register in a boot (measured). */
     dev->Write(dev, dev->startAddress + TERMINAL_WRITE_INPUT_CONTROL, 044205);
 
     /* A character on the card, then the CPU reads the data register. */

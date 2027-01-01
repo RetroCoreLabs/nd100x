@@ -716,7 +716,7 @@ int bkpt_check_hit(void)
         // comes back at its link or one word after it). The step is over when one of them
         // fires, and also when another breakpoint stops the run first (a user breakpoint
         // inside the called routine): either way all of them go, as one left armed would end
-        // a later run where it is (BUGS.md D3). A logpoint does not stop, so it leaves them.
+        // a later run where it is. A logpoint does not stop, so it leaves them.
         // Removed after the loop: the removal frees the entries the list points to.
         if (temporary_hit || bt_type != BT_NONE)
         {

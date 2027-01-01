@@ -87,8 +87,7 @@ typedef enum
  * and sec 4.4 phase 2 compares that field "bit for bit" on every read and write.
  * The image file holds only data fields, so only tracks formatted differently
  * from the natural layout (no flag, the track's own cylinder and head, sector n
- * in slot n) are kept, in memory: they last until the emulator stops
- * (BUGS.md W2). */
+ * in slot n) are kept, in memory: they last until the emulator stops. */
 #define WD_MAX_SECTORS_PER_TRACK 32 /* the sector field is 5 bits (sec 3.3) */
 typedef struct
 {

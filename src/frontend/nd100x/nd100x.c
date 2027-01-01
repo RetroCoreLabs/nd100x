@@ -836,7 +836,7 @@ static void ndmon_console_write(void *ctx, int ch)
 // line (310B, 1B after an empty wait), and ndmonlib's look-ahead (peek_waiting) sees the bytes
 // that have come and not the ones still on the line. The look is made on every try of a waiting
 // call, which is made again on every machine step while it waits. 64 places: SINTRAN's terminal
-// input ring buffer (DTxxR MAX, nd100x BUGS.md T1); when it is full, bytes wait on the line.
+// input ring buffer (DTxxR MAX); when it is full, bytes wait on the line.
 #define NDMON_INPUT_BUFFER 64u
 static uint8_t s_ndmon_in[NDMON_INPUT_BUFFER];
 static size_t s_ndmon_in_head = 0;
@@ -1414,7 +1414,7 @@ static void host_tick(void *host)
     // Handle keyboard input. While the active terminal's input queue is full,
     // no key is taken from the keyboard or the --pipe stream: the rest of a long
     // paste waits there, as on a real terminal that sends no faster than the line
-    // carries it (terminal_tick paces the line; BUGS.md T1). One key event can
+    // carries it (terminal_tick paces the line). One key event can
     // hold up to 32 bytes, so that much room is wanted.
     bool input_full = (run_mode != CPU_PAUSED) && (run_mode != CPU_BREAKPOINT) &&
                       !menu_is_active(&menu_state) && screens[active_screen].device &&
@@ -1769,7 +1769,7 @@ int main(int argc, char *argv[])
         // the INI, then the machine flags on this command line on top of it.
         // This path used to load the INI alone, and a --scsiN, --smdN or
         // --cputype given next to --config was dropped without a word
-        // (BUGS.md L1, measured 2026-11-08 with --scsi1=tape:).
+        // (measured 2026-11-08 with --scsi1=tape:).
         if (!resolve_machine_config(&machine_config, config.iniFile, &config))
         {
             return EXIT_FAILURE;

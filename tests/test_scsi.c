@@ -19,7 +19,7 @@
  *
  * And test mode (bit 3): the memory cycle happens on the RLMAR read, at the
  * MAR before it moves on, and only with DMA enable (bit 5) set. Found by
- * SCSI-TV-B00 adapter test 3, the former BUGS.md C1.
+ * SCSI-TV-B00 adapter test 3.
  *
  * device_scsi.c is INCLUDED rather than linked: dma_bytes_read and
  * dma_bytes_written live in SCSIData, which is file-local, and the parity bug
@@ -527,8 +527,8 @@ int main(void)
      * The register sequence is the one SCSI-TV-B00 adapter test 5 sends
      * (traced with --scsi-debug): clear device, control register 4, command
      * 013B, one data byte, then the interrupt, aux and diagnostic registers.
-     * It used to give 0000 for the even-parity bytes 0, 3 and 5 and aux 200B
-     * (the former BUGS.md C3). Each byte 0-7 is tried so both parities are covered. */
+     * It used to give 0000 for the even-parity bytes 0, 3 and 5 and aux 200B.
+     * Each byte 0-7 is tried so both parities are covered. */
     scsi_reset(card);
     scsi_write_ctrl(card, SCSI_CTRL_CLEAR_DEVICE);
     card->Read(card, (int)(card->startAddress + SCSI_REG_RITRG));

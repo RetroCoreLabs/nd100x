@@ -29,8 +29,8 @@
  *   - clearing the breakpoints of one source file leaves those of another source file.
  *   - a [address] in a condition reads through the page table without the CPU's own
  *     read: a page with no permission bits leaves PGS and the internal interrupt
- *     detect register (IID) as they were, and the condition is an error, not 0
- *     (BUGS.md D11); a mapped word is read and compared.
+ *     detect register (IID) as they were, and the condition is an error, not 0;
+ *     a mapped word is read and compared.
  *
  * The program, physical words, paging off, interrupt system on:
  *   level 0:  0: SAA 2      A = 2
@@ -292,7 +292,7 @@ int main(void)
     CHECK(cpu_get_stop_reason() == STOP_REASON_NONE,
           "no temporary breakpoint is left one word after the link");
 
-    /* ---- step over a call, a user breakpoint inside the routine ends the step (BUGS.md D3) ---- */
+    /* ---- step over a call, a user breakpoint inside the routine ends the step ---- */
     fixture_call(OP_SKIP_RET);
     bkpt_manager_add(010, BP_TYPE_USER, NULL, NULL, NULL);
     CHECK(step_over_from(0) == 0, "step over the JPL is armed");
@@ -306,7 +306,7 @@ int main(void)
           "continue after the breakpoint does not stop at a temporary breakpoint of the step");
     CHECK(gPC == 3 && gA == 3, "the program ran on through word 2 to the JMP at word 3");
 
-    /* ---- setBreakpoints of one source keeps the breakpoints of another (BUGS.md D6) ---- */
+    /* ---- setBreakpoints of one source keeps the breakpoints of another ---- */
     fixture_call(OP_SKIP_RET);
     bkpt_manager_add(010, BP_TYPE_USER, NULL, NULL, NULL);
     bkpt_manager_set_source(010, "/src/B.PLNC");

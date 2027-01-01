@@ -42,7 +42,7 @@ typedef void (*TelnetInputFunc)(struct Device *device, uint8_t keycode);
 typedef void (*TelnetOutputFunc)(struct Device *device, char c);
 typedef void (*CarrierFunc)(struct Device *device, bool missing);
 // Free places in the terminal's input queue; the client thread reads no more than this
-// from the socket, so a long paste waits in TCP instead of being dropped (BUGS.md T1).
+// from the socket, so a long paste waits in TCP instead of being dropped.
 typedef size_t (*InputRoomFunc)(struct Device *device);
 
 // Terminal registration info

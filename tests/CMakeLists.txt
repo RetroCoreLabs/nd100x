@@ -270,7 +270,7 @@ if(NOT PLATFORM_WASM AND NOT PLATFORM_RISCV)
             LABELS "unit"
         )
         # Machine flags on the command line win over a --config INI on a real boot,
-        # not only in --show-config (BUGS.md L1). Short runs of the built nd100x.
+        # not only in --show-config. Short runs of the built nd100x.
         add_test(
             NAME cli_over_ini_unit
             COMMAND ${PYTHON_EXECUTABLE} ${ND100X_SOURCE_DIR}/tests/test_cli_over_ini.py
@@ -937,7 +937,7 @@ add_dependencies(test_devmgr_tick cpu devices)
 add_test(NAME devmgr_tick_tests COMMAND test_devmgr_tick)
 
 # The browser build's key backlog: keys pushed in all at once (a paste, a WebSocket
-# frame) wait until the terminal's input queue has room, none is lost (BUGS.md T1).
+# frame) wait until the terminal's input queue has room, none is lost.
 add_executable(test_terminal_backlog
     test_terminal_backlog.c
 )
@@ -1232,7 +1232,7 @@ add_dependencies(test_scsi cpu devices)
 
 add_test(NAME scsi_tests COMMAND test_scsi)
 
-# The SCSI hard disk target's READ BUFFER and WRITE BUFFER (the former BUGS.md C4).
+# The SCSI hard disk target's READ BUFFER and WRITE BUFFER.
 #
 # scsi_hdd.c is INCLUDED by the test so its static command decoder can be
 # called directly; it is therefore NOT listed here, or every function in it
@@ -1620,7 +1620,7 @@ add_dependencies(test_terminal_carrier devices)
 
 add_test(NAME terminal_carrier_tests COMMAND test_terminal_carrier)
 
-# Console input trace unit tests (BUGS.md D5): the R line for a CPU read of the input data
+# Console input trace unit tests: the R line for a CPU read of the input data
 # register and the I line for a write of the input control register. Same fakes as
 # test_terminal_carrier.c. POSIX only: the test makes its trace file with mkstemp and sets the
 # variable with setenv, which MinGW does not have; the trace code itself is the same on Windows.

@@ -94,7 +94,7 @@ static Device *terminals[MAX_TERMINALS] = {NULL};
 // Keys that came from the page or the gateway while the terminal's input queue
 // was full, one backlog per entry of terminals[]. The page pushes a paste or a
 // WebSocket frame in all at once; without this every key past the queue's 256
-// was lost (BUGS.md T1). Step() moves them on as the queue empties.
+// was lost. Step() moves them on as the queue empties.
 static TerminalBacklog terminalBacklogs[MAX_TERMINALS];
 
 /** HDLC controllers 1-4 (gateway channel = index 0-3); base addrs match devicemanager */

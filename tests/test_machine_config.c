@@ -220,7 +220,7 @@ int main(void)
     mc_check_bool("LoadFile(rtc=sometimes) rejected", !mc_load_file(&cfg, path, err, sizeof(err)));
     mc_check_bool("rtc error mentions 'rtc'", strstr(err, "rtc") != NULL);
 
-    /* ---- [terminals] baud: the line speed (BUGS.md T1) ---------------- */
+    /* ---- [terminals] baud: the line speed ---------------- */
     mc_set_defaults(&cfg);
     mc_check_bool("default terminal baud is 9600", cfg.terminalBaud == 9600.0);
     cfg.terminalBaud = 19200.0;

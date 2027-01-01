@@ -17,8 +17,7 @@ each must hold exactly the lines that were sent.
 Both machines run on copies of the disc in OUT_DIR, so the original image is never written.
 nd100x opens those copies itself (no work_dir), so the files ndtool reads afterwards are the
 ones SINTRAN wrote. With work_dir the expect library would make a second copy, nd100x would
-write that one, close() would delete it, and ndtool would read an image nobody wrote
-(BUGS.md H5).
+write that one, close() would delete it, and ndtool would read an image nobody wrote.
 
 Each machine's hdlc log (every IOX to the card, every DMA block, every level 12/13
 interrupt) is written to OUT/a.log and OUT/b.log, the screens to OUT/a.txt and OUT/b.txt.

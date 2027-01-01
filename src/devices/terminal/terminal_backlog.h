@@ -39,7 +39,7 @@
  * telnet readers of the native build take no more from their source than the queue has
  * room for (terminal_input_room), so a long paste waits at the source. The browser build
  * gets its keys pushed in - a paste or a WebSocket frame arrives all at once - so it puts
- * them here and moves them on as the queue empties (BUGS.md T1).
+ * them here and moves them on as the queue empties.
  *
  * The backlog grows as needed; it never drops a key unless memory runs out.
  */

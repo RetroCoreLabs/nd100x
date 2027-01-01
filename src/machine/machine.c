@@ -953,7 +953,7 @@ int machine_prog_map_two_bank(const char *image_file, uint32_t phys_base, bool v
      * round 4): RD2 read FL2's fill in every page 1-77B, PP2 the words of its own pages outside
      * its Bank 2. A new terminal memory is zero (nd100_run_load_empty clears the whole memory).
      * A 1-bank file: see below. Lane C's probes DMP33, PZ33, FL3 and RD3 read and wrote Bank 1
-     * after MON 33B because MON 33B leaves status bit 0 at 0 (BUGS.md L1, closed), not because
+     * after MON 33B because MON 33B leaves status bit 0 at 0, not because
      * page table 2 maps Bank 1. */
     int result = 0;
     bool bank2_loaded = false; /* a Bank 2 was loaded: page table 2 maps the 2-bank area */

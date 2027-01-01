@@ -463,7 +463,7 @@ static void make_prog_banks(const char *path, const uint16_t *b1, unsigned n1, c
  * FL2 had filled both banks, RD1 and RD2 read the fill in every page 1-77B, PP1 and PP2 the words of
  * their own pages below and above what their files hold. Here W2 writes 033333B to Bank 2 and 044444B
  * to Bank 1 at 12000B and R2 reads both back.
- * (A 1-bank :PROG after MON 33B: open in BUGS.md, see machine_prog_map_two_bank.) */
+ * (A 1-bank :PROG after MON 33B: open, see machine_prog_map_two_bank.) */
 static void prog_memory_kept(const char *root)
 {
     char path[600];
@@ -764,7 +764,7 @@ static void start_registers_and_subsystem(const char *root)
      * 2, MONSWSUB before PMONFW, new-planc docs/measurements/reentrant-unwritten-page-2026-12-22.md): page 2, which the
      * segment file holds as 051002B, read 000000B. Only the fresh-pack case: after a program that left a swap copy
      * on the terminal's background segment, lane 2 reads that copy (062002B after PMONFW), which this machine does not
-     * keep (BUGS.md, "Unwritten page after 323B is always 0"). No program before this one has made a 323B here.
+     * keep. No program before this one has made a 323B here.
      * Segment 134B, two pages at LOGAD 100B, page 1 starts 051002B: SAA 20, MON 323B (as below), LDA I 000004B,
      * MON 0B, 002000B. */
     snprintf(path, sizeof path, "%s/SEGMENTS/134.SEG", root);

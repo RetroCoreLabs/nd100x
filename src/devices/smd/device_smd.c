@@ -292,7 +292,7 @@ static bool smd_address_fields_found(DiskInfo *disk, int cylinder, int head, int
 //   G(X) = X56+X55+X49+X45+X41+X39+X38+X37+X36+X31+X22+X19+X17+X16+X15+X14
 //          +X12+X11+X9+X5+X+1,
 // in a plain 56-bit shift register that starts at zero (sec 2.8 bit 0, "reset
-// to the zero initial state"). NOT VERIFIED (BUGS.md S2): the order the bits
+// to the zero initial state"). NOT VERIFIED: the order the bits
 // enter (taken here as each word's bit 15 first), and whether the real network
 // of Fig. 5, with its three feed points X1/X2/X3, leaves the same 56 bits. Returns the 4 extra words: ECC bits 55..0, then the end-of-record
 // byte 377.
@@ -1529,7 +1529,7 @@ static void execute_go(Device *self)
             // Write word to disk buffer
             // In long mode the 4 words after each 512 are the ECC and end of
             // record the program supplies; the image file has nowhere to keep
-            // them (BUGS.md S3), so only the data is written.
+            // them, so only the data is written.
             uint32_t at = buffer_ptr++;
             if (long_mode)
             {
@@ -1558,7 +1558,7 @@ static void execute_go(Device *self)
         // before a drive is connected (step 4), and its block address is "a
         // special pattern used only in test mode" (4.4.1). The words are counted
         // and go nowhere. DISC-TEMA FUNCTION test 5 writes with cylinder 52525B:
-        // it went to the disc image, which grew from 78 MB to 2 GB (BUGS.md S12).
+        // it went to the disc image, which grew from 78 MB to 2 GB.
         if (data->controlRegister.bits.testMode)
         {
             free(buffer);

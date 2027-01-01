@@ -12,7 +12,7 @@
  * transport" and 5 "SCSI bus stress" send READ BUFFER (3Ch) in combined header
  * and data mode to learn the drive buffer length, then write and read back
  * test patterns with WRITE BUFFER (3Bh). The target answered both with
- * ILLEGAL REQUEST (the former BUGS.md C4).
+ * ILLEGAL REQUEST.
  *
  * What is checked, and where it comes from:
  *   - the four-byte READ BUFFER header: a reserved byte and the 24-bit buffer
@@ -110,7 +110,7 @@ static void mode_select(SCSIHDDDevice *hdd, const uint8_t *list, int len)
 }
 
 /*
- * Mode pages, current / changeable / default / saved (BUGS.md C5).
+ * Mode pages, current / changeable / default / saved.
  *
  * Sources: Micropolis 1370 Series product description 101689 rev D,
  * Appendix B (four pages, their lengths, defaults and CHANGEABLE column), and
