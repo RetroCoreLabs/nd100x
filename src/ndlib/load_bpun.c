@@ -132,6 +132,7 @@ static bool load_bpun_stream(FILE *bpun_stream, BPUN_Header *header)
     LoadState load_state = LOAD_STATE_PREAMBLE;
     char tmp_string[51] = {0}; // Max 50 chars + null terminator
     int tmp_string_pos = 0;
+    bool has_bootstrap = false; /* the preamble has an "address/" that the bootstrap lies at */
     uint16_t current_location_counter = 0;
     uint16_t load_address = 0;
     uint16_t last_value = 0;
@@ -158,7 +159,7 @@ static bool load_bpun_stream(FILE *bpun_stream, BPUN_Header *header)
                         load_address = (uint16_t)tmp;
                     }
                 }
-                if (load_address == header->start)
+                if (load_address == header->start || (header->hasStart && !has_bootstrap))
                 {
                     header->boot = last_value;
                 }
@@ -182,6 +183,7 @@ static bool load_bpun_stream(FILE *bpun_stream, BPUN_Header *header)
                         last_value = current_location_counter;
                         header->start = current_location_counter;
                         header->hasStart = true;
+                        has_bootstrap = true;
                         if (load_address == 0)
                         {
                             load_address = current_location_counter;
@@ -206,6 +208,7 @@ static bool load_bpun_stream(FILE *bpun_stream, BPUN_Header *header)
                     if (tmp >= 0)
                     {
                         last_value = (uint16_t)tmp;
+                        header->hasStart = true; /* the Start field, also with no bootstrap */
                     }
                     tmp_string_pos = 0;
                 }

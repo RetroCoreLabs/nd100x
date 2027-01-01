@@ -143,8 +143,27 @@ static void test_octal_preamble_has_start(void)
     CHECK(g_mem[01000] == 0123456, "data placed at 001000B");
 }
 
+/* No bootstrap, only the Start and Boot fields of docs/BPUN-FILE-FORMAT.md: "42" CR LF "0!", as
+ * the ND-100 assembler writes them. The program starts at the Start field, whatever Boot is. */
+static void test_start_field_without_a_bootstrap(void)
+{
+    static const char *const pre[] = {"42\r\n0", "42\r\n100"};
+    const uint16_t data[1] = {0123456};
+    for (size_t i = 0; i < sizeof pre / sizeof pre[0]; i++)
+    {
+        FILE *f = make_bpun(pre[i], strlen(pre[i]), 0, data, 1);
+        BPUN_Header h = {0};
+        bool ok = load_bpun_stream(f, &h);
+        fclose(f);
+        CHECK(ok, "no bootstrap %zu: parsed", i);
+        CHECK(h.hasStart, "no bootstrap %zu: the file gives a start address", i);
+        CHECK(h.boot == 042, "no bootstrap %zu: starts at %06o, 000042 expected", i, h.boot);
+    }
+}
+
 int main(void)
 {
+    test_start_field_without_a_bootstrap();
     test_empty_preamble_has_no_start();
     test_octal_preamble_has_start();
     test_program_start_is_the_bootstraps_jump();

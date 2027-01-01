@@ -92,6 +92,7 @@ typedef struct
     uint16_t count;              /* Number of 16-bit words in code stream */
     bool isFloMon;               /* Is this FloMon format (floppy-boot sector) */
     bool hasStart;               /* true when the octal preamble gave a start (a number before '/').
+                                  * Also true for a number before a line end, with no '/'.
                                   * A file whose preamble is only NUL bytes before '!' carries no
                                   * start address at all: start stays 0 and means nothing. Example:
                                   * (SYSTEM)DMAC-1915G:BPUN (63 NUL bytes, '!', load 064000B, 070000B

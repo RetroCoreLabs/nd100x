@@ -37,6 +37,9 @@ Preamble  Start  Boot  !  Address  Count  Data  Checksum  Action
 
 - Entry point = Start field. The Boot field is NOT the entry point;
   Boot = 0 is valid and common.
+- The loader's header record names the two the other way round: its `boot`
+  is the Start field of this page (where the program starts), and its
+  `start` is the address in front of the `/`, where the bootstrap lies.
 - Action == 0: autostart at Start. Action != 0: stop in OPCOM with
   P = Start (the shell maps this to CPU_STOPPED).
 - Verify Checksum against the summed Data words.
