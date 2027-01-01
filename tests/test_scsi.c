@@ -312,12 +312,26 @@ static void test_dma_error(void)
     CHECK((scsi_read_status(card) & dma_error_bits) == 0,
           "the next control word clears it (sheet 23, 11C to 2B pin 1)");
 
+    /* The chip still asked for a byte when the DMA was cut off. A master clear
+     * resets the chip and a reset of the SCSI bus (control bit 10) the disc, which
+     * was waiting for its command. The next DMA run on the same card works again. */
+    static const uint8_t inquiry6[6] = {0x12, 0, 0, 0, 6, 0};
+    scsi_reset(card);
+    scsi_write_ctrl(card, SCSI_CTRL_RESET_SCSI_BUS);
+    (void)wait_interrupt(card);
+    scsi_write_ctrl(card, 0);
+    (void)take_interrupt(card);
+    (void)io_read(card, SCSI_REG_RITRG);
+    CHECK(send_cdb(card, inquiry6, 6), "after both resets: select and COMMAND phase");
+    CHECK(dma_run(card, 0300, 6, true), "and a DMA run that ends with an interrupt");
+    st = take_interrupt(card);
+    CHECK((st & dma_error_bits) == 0, "without an error");
+    CHECK(s_mem[0300] == 0 && s_mem[0301] == 0x0501, "with its words in memory");
+
     dev_destroy(card);
     free(card);
 
-    /* The SCSI bus to memory: two words fit, the third has no memory. A new
-     * card, because the chip core keeps its data request through a reset
-     * (BUGS.md C7), so a card whose DMA was cut off cannot start the next one. */
+    /* The SCSI bus to memory: two words fit, the third has no memory. */
     card = scsi_create_device(0);
     card->blockCallbacks.readFunc = disc_read;
     card->blockCallbacks.writeFunc = disc_write;

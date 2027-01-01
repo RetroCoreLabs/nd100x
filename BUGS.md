@@ -766,19 +766,6 @@ tape and back, both "- OK", and the restored disk is identical to the tape data 
 **CD-ROM:** `--scsiN=cdrom:FILE` is parsed but not implemented (`--help` says so). No ND CD-ROM
 product has been found, and none of the SCSI-TV versions lists one.
 
-### C7. The chip core keeps its data request through a reset
-
-**Found by:** the DMA error test in `tests/test_scsi.c`: after a DMA run that was cut off, a master
-clear and a SCSI bus reset, the next DMA run never moves a byte and gives no interrupt.
-
-**What nd100x does:** `NCR_CommandChipReset` (`ncr5386.c`) does not turn the data request
-(`m_dreq_state`) off, while the card's own copy (`dataRequestFromNCR`) is cleared. The request is
-reported on a change only, so the next one is never seen. It needs a request that is left standing
-at the reset, which is what a DMA error on a transfer out of memory leaves.
-
-**Why it is open:** `ncr5386.c` is on the list of files that are not edited in this repository. The
-fix belongs there: `NCR_SetDreq(ncr, false)` in `NCR_CommandChipReset`.
-
 ### C8. Sense data of the disc: what is still not as the standard
 
 **Found by:** code reading (SCSI-2 X3T9.2 section 8.2.14).

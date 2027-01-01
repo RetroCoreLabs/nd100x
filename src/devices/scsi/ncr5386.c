@@ -151,6 +151,10 @@ static void NCR_CommandChipReset(NCR5386 *ncr)
     ncr->m_dat = 0;
     ncr->timerEnabled = false;
     ncr->timerTicks = 0;
+    /* Not in RetroCore's original: a data request still standing when the DMA was
+     * cut off ends with the reset. NCR_SetDreq reports changes only, so without
+     * this the next request would never reach the card. */
+    NCR_SetDreq(ncr, false);
 }
 
 
