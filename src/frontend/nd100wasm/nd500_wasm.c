@@ -400,6 +400,9 @@ EMSCRIPTEN_EXPORT int Nd500_Create(int mem_bytes)
     memset(&g_cpu, 0, sizeof g_cpu);
     nd500_machine_init(&g_m, (uint32_t)mem_bytes);
     nd500_cpu_init(&g_cpu, &g_m);
+    /* What runs here is NDIX, and the NDIX kernel has run with the rules of the ND-5000 only
+     * (see nd500_ndix_boot.c in nd500x). nd500x starts a processor as an ND-500 otherwise. */
+    g_cpu.generation = ND500_GENERATION_ND5000;
     nd500_cpu_reset(&g_cpu);
 
     /* Disks come from the browser, not from stdio. This must happen before the

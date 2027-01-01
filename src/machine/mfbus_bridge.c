@@ -4768,6 +4768,10 @@ bool mfbus_attach_cpu(uint8_t station_number)
     }
     nd500_machine_init_shared(&c->machine, s_pool.bytes, s_pool.size, s_share);
     nd500_cpu_init(&c->cpu, &c->machine);
+    /* The processor behind the octobus is an ND-5000: the process switch of this lane is the
+     * ND-5000's (the domain table holds the trap state), and the SINTRAN on the disc image is
+     * generated for one. nd500x starts a processor as an ND-500 when nobody says otherwise. */
+    c->cpu.generation = ND500_GENERATION_ND5000;
     nd500_cpu_reset(&c->cpu);
 
     /* ALLOCATE THE MMU TABLES. nd500_mmu_state_create() leaves the PST and the PCB
