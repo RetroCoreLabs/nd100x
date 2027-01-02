@@ -576,6 +576,37 @@ def data_breakpoint_info(m):
     check(s is not None and "data" in s["reason"] and c.word(CNT) == 1, "and the watch stops at the write", (s, r))
 
 @test()
+def addresses_in_every_form(m):
+    c = m.launched(stop=True)
+    def watch(data_id):
+        b = c.ask("setDataBreakpoints", breakpoints=[{"dataId": data_id, "accessType": "write"}])["body"]["breakpoints"][0]
+        return b["verified"]
+    def data_id(name):
+        return c.ask("dataBreakpointInfo", name=name)["body"]["dataId"]
+    for text in ("phys:71446B", "phys:071446", "P:0x7326", "phys:29478", "phys:29478D", "phys:D29478"):
+        check(data_id(text) == "P:071446", "a physical watch on %s" % text, data_id(text))
+    check(data_id("virt:60B@1") == "V:000060@1", "a virtual watch with a level", data_id("virt:60B@1"))
+    check(data_id("phys:213426B") == "P:213426", "an address with no 0 in front", data_id("phys:213426B"))
+    check(data_id("phys:8B") is None, "8B is not a number", data_id("phys:8B"))
+    for text in ("phys:71446B", "P:71446", "P:0x7326"):
+        check(watch(text), "setDataBreakpoints takes %s" % text)
+    check(not watch("phys:"), "setDataBreakpoints refuses a dataId with no address")
+    # the same word by each request: the watch stops at the write to it
+    for text in ("phys:%oB" % CNT, "phys:%d" % CNT, "P:%o" % CNT):
+        before = c.word(CNT)
+        check(watch(text), "a watch on %s" % text)
+        c.ask("continue", threadId=1)
+        s = c.stopped()
+        check(s is not None and "data" in s["reason"] and c.word(CNT) == before + 1, "stops at the write: %s" % text, s)
+    for text in ("2B", "2", "02", "2D", "0x2", "phys:2B"):
+        r = c.ask("readMemory", memoryReference=text, count=2)
+        check(base64.b64decode(r["body"]["data"]) == struct.pack(">H", dict((a, w) for a, w, _ in PROGRAM)[2]),
+              "readMemory of %s" % text, r)
+    for text, number in (("100B", 0o100), ("100D", 100), ("0x1B", 0x1B), ("60B + 1", 0o61)):
+        r = c.ask("evaluate", expression="%s == %d" % (text, number), context="watch")
+        check(r["success"] and r["body"]["result"].strip("B").lstrip("0") == "1", "%s in an expression" % text, r)
+
+@test()
 def one_answer_each(m):
     c = m.launched(stop=True)
     c.breakpoints(LEAF)

@@ -319,7 +319,27 @@ static bool lookup_register(const char *name, int len, uint16_t *value)
     return false;
 }
 
-/* Parse a number literal: decimal, octal (0-prefix), hex (0x-prefix) */
+/* The base of a number literal, and how many characters its mark at the end has: 0x1F hex, 17B and
+ * 017 octal, 15D and a number with no mark decimal. The forms of dap_parse_number (libdap), which
+ * this file cannot use: it is also built without the debugger. */
+static int literal_base(const char *start, size_t *mark_length)
+{
+    *mark_length = 0;
+    if (start[0] == '0' && (start[1] == 'x' || start[1] == 'X'))
+    {
+        return 16;
+    }
+    const size_t digits = strspn(start, "0123456789");
+    const char mark = (char)toupper((unsigned char)start[digits]);
+    if ((mark == 'B' || mark == 'D') && !isalnum((unsigned char)start[digits + 1]))
+    {
+        *mark_length = 1;
+        return mark == 'B' ? 8 : 10;
+    }
+    return (start[0] == '0' && digits > 1) ? 8 : 10;
+}
+
+/* Parse a number literal (literal_base) */
 static bool parse_number(Parser *p, uint16_t *value)
 {
     skip_ws(p);
@@ -332,20 +352,12 @@ static bool parse_number(Parser *p, uint16_t *value)
         return false;
     }
 
-    if (start[0] == '0' && (start[1] == 'x' || start[1] == 'X'))
+    size_t mark_length = 0;
+    const int base = literal_base(start, &mark_length);
+    v = strtoul(start, &end, base);
+    if (mark_length > 0 && isdigit((unsigned char)*end))
     {
-        /* Hex */
-        v = strtoul(start, &end, 16);
-    }
-    else if (start[0] == '0' && isdigit((unsigned char)start[1]))
-    {
-        /* Octal */
-        v = strtoul(start, &end, 8);
-    }
-    else
-    {
-        /* Decimal */
-        v = strtoul(start, &end, 10);
+        return false; /* 8B: a digit the base does not have */
     }
 
     if (end == start)
@@ -354,7 +366,7 @@ static bool parse_number(Parser *p, uint16_t *value)
     }
 
     *value = (uint16_t)(v & 0xFFFF);
-    p->pos = end;
+    p->pos = end + mark_length;
     return true;
 }
 

@@ -720,58 +720,21 @@ static void num_text(char *out, size_t cap, uint32_t v, int bits, bool is_signed
     nd_num_text(out, cap, v, bits, is_signed, radix_now());
 }
 
-/* A whole number typed by the user (setVariable): digits with a B suffix are octal, with an H
- * suffix or a 0x prefix hex, with a 0 prefix octal (the form read before), otherwise decimal,
- * with an optional minus sign. Returns 0, or -1 when the text is not a number. */
+/* A whole number typed by the user (setVariable): any form of dap_parse_number, with an optional
+ * minus sign. Returns 0, or -1 when the text is not a number. */
 static int num_parse(const char *text, unsigned long *out)
 {
-    char buf[40];
-    size_t n = text ? strlen(text) : 0;
-    while (n > 0 && (text[n - 1] == ' ' || text[n - 1] == '\t'))
-    {
-        n--;
-    }
-    while (n > 0 && (*text == ' ' || *text == '\t'))
+    while (*text == ' ' || *text == '\t')
     {
         text++;
-        n--;
     }
-    if (n == 0 || n >= sizeof buf)
+    const bool negative = *text == '-';
+    uint32_t value;
+    if (dap_parse_number(text + negative, strlen(text + negative), 10, &value) != 0)
     {
         return -1;
     }
-    memcpy(buf, text, n);
-    buf[n] = '\0';
-    bool neg = buf[0] == '-';
-    char *d = neg ? buf + 1 : buf;
-    size_t dl = strlen(d);
-    int base = 10;
-    if (dl > 1 && (d[dl - 1] == 'B' || d[dl - 1] == 'b'))
-    {
-        base = 8;
-        d[--dl] = '\0';
-    }
-    else if (dl > 1 && (d[dl - 1] == 'H' || d[dl - 1] == 'h'))
-    {
-        base = 16;
-        d[--dl] = '\0';
-    }
-    else if (dl > 2 && d[0] == '0' && (d[1] == 'x' || d[1] == 'X'))
-    {
-        base = 16;
-        d += 2;
-    }
-    else if (dl > 1 && d[0] == '0')
-    {
-        base = 8;
-    }
-    char *end = NULL;
-    unsigned long v = strtoul(d, &end, base);
-    if (end == d || *end != '\0')
-    {
-        return -1;
-    }
-    *out = neg ? (unsigned long)(-(long)v) : v;
+    *out = negative ? 0ul - value : value;
     return 0;
 }
 
@@ -4988,35 +4951,11 @@ static int cmd_data_breakpoint_info(DAPServer *server)
     bool valid = false;
     const char *resolved_name = NULL;
     int pil = -1; // from an "@N" suffix on the name; -1 = any level
+    DAPDataBreakpointAddressSpace space = DAP_DATA_BP_ADDR_VIRTUAL;
 
     if (ctx->name)
     {
-        // Strip address space prefix if present
-        const char *lookup_name = ctx->name;
-        if (strncmp(lookup_name, "phys:", 5) == 0)
-        {
-            lookup_name += 5;
-        }
-        else if (strncmp(lookup_name, "P:", 2) == 0)
-        {
-            lookup_name += 2;
-        }
-        else if (strncmp(lookup_name, "ispace:", 7) == 0)
-        {
-            lookup_name += 7;
-        }
-        else if (strncmp(lookup_name, "I:", 2) == 0)
-        {
-            lookup_name += 2;
-        }
-        else if (strncmp(lookup_name, "dspace:", 7) == 0)
-        {
-            lookup_name += 7;
-        }
-        else if (strncmp(lookup_name, "D:", 2) == 0)
-        {
-            lookup_name += 2;
-        }
+        const char *lookup_name = dap_take_address_space(ctx->name, &space);
 
         // Strip an "@N" PIL suffix (N = 0..15): the dataId carries it to setDataBreakpoints,
         // which parses "@PIL" (below). Before, the suffix was left on the name, so the number
@@ -5059,40 +4998,21 @@ static int cmd_data_breakpoint_info(DAPServer *server)
         }
         else
         {
-            // Fall back to parsing as numeric address (hex 0x..., octal, decimal)
-            char *endptr = NULL;
-            unsigned long val = strtoul(lookup_name, &endptr, 0);
-            if (endptr && endptr != lookup_name && *endptr == '\0')
-            {
-                address = (uint32_t)val;
-                valid = true;
-            }
+            valid = dap_parse_number(lookup_name, strlen(lookup_name), 10, &address) == 0;
         }
     }
 
     if (valid)
     {
-        // Determine address space from prefix
-        char space_char = 'V';
-        const char *space = "virtual";
-        if (ctx->name)
-        {
-            if (strncmp(ctx->name, "phys:", 5) == 0 || strncmp(ctx->name, "P:", 2) == 0)
-            {
-                space_char = 'P';
-                space = "physical";
-            }
-            else if (strncmp(ctx->name, "ispace:", 7) == 0 || strncmp(ctx->name, "I:", 2) == 0)
-            {
-                space_char = 'I';
-                space = "ispace";
-            }
-            else if (strncmp(ctx->name, "dspace:", 7) == 0 || strncmp(ctx->name, "D:", 2) == 0)
-            {
-                space_char = 'D';
-                space = "dspace";
-            }
-        }
+        static const char letters[] = {[DAP_DATA_BP_ADDR_VIRTUAL] = 'V',
+                                       [DAP_DATA_BP_ADDR_PHYSICAL] = 'P',
+                                       [DAP_DATA_BP_ADDR_ISPACE] = 'I',
+                                       [DAP_DATA_BP_ADDR_DSPACE] = 'D'};
+        static const char *const names[] = {[DAP_DATA_BP_ADDR_VIRTUAL] = "virtual",
+                                            [DAP_DATA_BP_ADDR_PHYSICAL] = "physical",
+                                            [DAP_DATA_BP_ADDR_ISPACE] = "ispace",
+                                            [DAP_DATA_BP_ADDR_DSPACE] = "dspace"};
+        const char space_char = letters[space];
 
         // Return a dataId that encodes address space + address (octal)
         // Format: "V:000040" virtual, "P:000040" physical, "I:000040" ispace, "D:000040" dspace
@@ -5112,11 +5032,12 @@ static int cmd_data_breakpoint_info(DAPServer *server)
         num_text(at, sizeof at, (uint32_t)address, 16, false);
         if (resolved_name)
         {
-            snprintf(desc, sizeof(desc), "Watch '%s' at %s address %s", resolved_name, space, at);
+            snprintf(desc, sizeof(desc), "Watch '%s' at %s address %s", resolved_name, names[space],
+                     at);
         }
         else
         {
-            snprintf(desc, sizeof(desc), "Watch %s memory at address %s", space, at);
+            snprintf(desc, sizeof(desc), "Watch %s memory at address %s", names[space], at);
         }
         ctx->description = strdup(desc);
 
@@ -5202,46 +5123,37 @@ static int cmd_set_data_breakpoints(DAPServer *server)
             continue;
         }
 
-        // Parse dataId: "V:000040", "P:000040", "I:000040", "D:000040"
-        // Optional @PIL suffix: "V:000040@1", "I:135140@0"
-        bool is_physical = false;
-        WatchpointSpace wp_space = WATCH_SPACE_ANY;
-        const char *addr_str = ctx->data_ids[i];
-
-        if (addr_str[0] == 'P' && addr_str[1] == ':')
-        {
-            is_physical = true;
-            addr_str += 2;
-        }
-        else if (addr_str[0] == 'I' && addr_str[1] == ':')
-        {
-            wp_space = WATCH_SPACE_ISPACE;
-            addr_str += 2;
-        }
-        else if (addr_str[0] == 'D' && addr_str[1] == ':')
-        {
-            wp_space = WATCH_SPACE_DSPACE;
-            addr_str += 2;
-        }
-        else if (addr_str[0] == 'V' && addr_str[1] == ':')
-        {
-            addr_str += 2;
-        }
-
-        char *endptr = NULL;
-        unsigned long val = strtoul(addr_str, &endptr, 8); // octal
-        if (!endptr || endptr == addr_str)
+        // The dataId of cmd_data_breakpoint_info: "P:000040", "I:135140@1". Its number is octal
+        // without a mark. A client may also write one itself, also with the long names of the
+        // spaces; after those the number is one a user typed, and without a mark decimal.
+        DAPDataBreakpointAddressSpace wanted_space;
+        const char *const number = dap_take_address_space(ctx->data_ids[i], &wanted_space);
+        const bool long_name = number - ctx->data_ids[i] > 2;
+        const size_t digits = strcspn(number, "@");
+        uint32_t val = 0;
+        if (dap_parse_number(number, digits, long_name ? 10 : 8, &val) != 0)
         {
             ctx->breakpoints[i].verified = false;
-            ctx->breakpoints[i].message = strdup("Invalid dataId format");
+            ctx->breakpoints[i].message = strdup("Cannot read the address in the dataId");
             continue;
+        }
+
+        const bool is_physical = wanted_space == DAP_DATA_BP_ADDR_PHYSICAL;
+        WatchpointSpace wp_space = WATCH_SPACE_ANY;
+        if (wanted_space == DAP_DATA_BP_ADDR_ISPACE)
+        {
+            wp_space = WATCH_SPACE_ISPACE;
+        }
+        else if (wanted_space == DAP_DATA_BP_ADDR_DSPACE)
+        {
+            wp_space = WATCH_SPACE_DSPACE;
         }
 
         // Parse optional @PIL suffix
         int8_t wp_pil = -1;
-        if (endptr && *endptr == '@')
+        if (number[digits] == '@')
         {
-            int p = (int)strtol(endptr + 1, NULL, 10);
+            int p = (int)strtol(number + digits + 1, NULL, 10);
             if (p >= 0 && p <= 15)
             {
                 wp_pil = (int8_t)p;
@@ -5265,7 +5177,7 @@ static int cmd_set_data_breakpoints(DAPServer *server)
         int result;
         if (is_physical)
         {
-            result = bkpt_phys_watchpoint_add((uint32_t)val, wp_type, wp_pil);
+            result = bkpt_phys_watchpoint_add(val, wp_type, wp_pil);
         }
         else
         {
@@ -5293,7 +5205,7 @@ static int cmd_set_data_breakpoints(DAPServer *server)
 
             const char *space = is_physical ? "physical" : "virtual";
             char msg[256];
-            snprintf(msg, sizeof(msg), "Watchpoint set at %s address %06lo (access: %s)\n", space,
+            snprintf(msg, sizeof(msg), "Watchpoint set at %s address %06o (access: %s)\n", space,
                      val, type_str);
             dap_server_send_output_category(server, DAP_OUTPUT_CONSOLE, msg);
         }

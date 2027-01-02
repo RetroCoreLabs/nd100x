@@ -142,6 +142,24 @@ data breakpoint `dataId` prefixes:
 - `D:ADDR` — D-space only (data access / `UseAPT=true`)
 - optional `@PIL` suffix — fire only on a specific interrupt level, e.g. `I:135140@1`
 
+The long names `phys:`, `virt:`, `ispace:` and `dspace:` are also read.
+
+### Numbers in the debugger
+
+| Typed | Read as |
+|---|---|
+| `71446B` or `071446` | octal |
+| `71446D`, `D71446` or `71446` | decimal |
+| `0x7326` | hex; after `0x` the letters B and D are digits |
+
+This holds for an address, a new value of a variable, and a number in an expression or a breakpoint
+condition (there `D71446` is not read). A number with no mark is decimal, as the Debug Adapter
+Protocol says for a typed address.
+
+One exception: in a `dataId` with a one-letter prefix, or with none, a number with no mark is octal.
+That is the form `dataBreakpointInfo` answers with (`P:071446`), and it goes back to
+`setDataBreakpoints` as it is.
+
 ### Memory that cannot be read at a breakpoint
 
 A breakpoint stops before its instruction is fetched. Under SINTRAN the page may not have been
